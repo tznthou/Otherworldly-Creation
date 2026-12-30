@@ -25,7 +25,7 @@ Most AI writing tools stop at generating text. That leaves you assembling a nove
 
 The AI side is provider-agnostic. Ollama runs locally if you'd rather nothing leaves your machine; OpenAI, Gemini, Claude, and OpenRouter are there when you want the bigger models. Switching providers doesn't change how the app behaves — they all sit behind one trait in the Rust backend.
 
-It's built on Tauri rather than Electron, which is why a 465-file app ships at 55MB and idles under 150MB of RAM. That decision is covered further down.
+It's built on Tauri rather than Electron, which is why it ships at 55MB and idles under 150MB of RAM. That decision is covered further down.
 
 ## Features
 
@@ -35,7 +35,7 @@ It's built on Tauri rather than Electron, which is why a 465-file app ships at 5
 | **Character analysis** | Big Five personality profiling from your own text, with radar charts, emotional trend lines, and consistency checks across chapters |
 | **Illustration generation** | Batch-generates images, shows them in a gallery for selection, and tracks versions. Four style modes: realistic, anime, concept art, manga |
 | **EPUB 3.0 export** | Slate.js content converted to XHTML with embedded Chinese fonts and generated covers |
-| **PDF export** | Rendered through Chrome Headless, which sidesteps the Chinese font problems that broke three earlier implementations |
+| **PDF export** | Rendered through Chrome Headless, which sidesteps the Chinese font problems that broke three earlier implementations. Needs Google Chrome installed |
 | **Focus mode** | Full-screen writing with everything else faded out. No AI panels, no sidebars |
 | **Genre templates** | Fantasy, campus romance, isekai, and sci-fi starters — each with world-building notes, character frames, and a plot outline. Or start blank |
 
@@ -45,16 +45,16 @@ It's built on Tauri rather than Electron, which is why a 465-file app ships at 5
 flowchart LR
     subgraph Frontend["React + TypeScript"]
         UI[Components / Pages]
-        Store[Redux Toolkit<br/>16 slices]
+        Store[Redux Toolkit]
         API[api/tauri.ts]
         UI <--> Store
         UI --> API
     end
 
     subgraph Backend["Rust"]
-        CMD[Commands<br/>17 modules]
+        CMD[Commands]
         SVC[Services]
-        DB[(SQLite v21)]
+        DB[(SQLite v22)]
         CMD --> SVC
         CMD --> DB
     end
@@ -71,7 +71,7 @@ flowchart LR
     SVC --> Providers
 ```
 
-Every frontend call goes through `api/tauri.ts` — never `invoke()` directly. That layer wraps responses in `APIResponse<T>`, so bypassing it means bypassing error handling.
+Components reach the backend through `api/tauri.ts` — never `invoke()` directly. That layer logs every failed command and turns whatever the backend threw into a real `Error`, so bypassing it means bypassing error handling.
 
 Full detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -80,13 +80,13 @@ Full detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Technology | Purpose | Notes |
 |------------|---------|-------|
 | Tauri v2.7 | App shell | Version pinned exactly — see the note in [docs/TOOLING.md](docs/TOOLING.md) |
-| Rust | Backend | 24,794 lines across 78 files |
-| React 18 + TypeScript | Frontend | 82,416 lines across 349 files |
-| Redux Toolkit | State | 16 slices; all shared state goes through it |
+| Rust | Backend | Commands, AI providers, database access, export |
+| React 18 + TypeScript | Frontend | Talks to the backend over Tauri IPC only |
+| Redux Toolkit | State | All shared state goes through it |
 | Slate.js | Editor | 2-second autosave, remounted per chapter |
-| SQLite | Storage | Schema v21, separate dev and production databases |
+| SQLite | Storage | Schema v22, separate dev and production databases |
 | Tailwind CSS v4 | Styling | Design tokens rebuilt for v4 in 2.0.0 |
-| Chrome Headless | PDF rendering | Falls back to lopdf when Chrome isn't found |
+| Chrome Headless | PDF rendering | Uses the Chrome already on your machine. Without it, PDF export stops with an error; there is no fallback |
 
 ## Quick Start
 
@@ -94,12 +94,7 @@ Full detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 **macOS**
 
-```bash
-curl -L -o genesis-chronicle.dmg \
-  https://github.com/tznthou/Otherworldly-Creation/releases/latest/download/genesis-chronicle.dmg
-```
-
-Open the DMG and drag the app to Applications.
+Download the `.dmg` from the [latest release](https://github.com/tznthou/Otherworldly-Creation/releases/latest), open it, and drag the app to Applications.
 
 **Windows** — download and run [the MSI installer](https://github.com/tznthou/Otherworldly-Creation/releases/latest).
 
@@ -114,8 +109,9 @@ Open the DMG and drag the app to Applications.
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22 (other major versions are outside the supported range)
 - Rust 1.77.2+
+- Google Chrome, if you want to export PDFs
 - API keys for whichever providers you plan to use
 
 ### Setup
@@ -156,16 +152,16 @@ Release tooling — version syncing, code stats, pre-release checks — is docum
 Otherworldly-Creation/
 ├── src/renderer/src/       # React frontend
 │   ├── api/                # Tauri IPC wrapper — the only way in
-│   ├── components/         # 270 files across 18 feature areas
-│   ├── pages/              # 8 top-level pages
-│   ├── hooks/              # 53 files
+│   ├── components/         # UI, grouped by feature area
+│   ├── pages/              # top-level pages
+│   ├── hooks/              # shared React hooks
 │   ├── services/           # frontend business logic
-│   └── store/              # Redux Toolkit, 16 slices
+│   └── store/              # Redux Toolkit
 ├── src-tauri/src/          # Rust backend
-│   ├── commands/           # 17 Tauri command modules
+│   ├── commands/           # Tauri commands
 │   ├── services/           # AI providers, illustration, context, translation
 │   ├── database/           # models, migrations, connection
-│   └── utils/              # PathManager and friends
+│   └── utils/              # data locations, safe file paths
 ├── docs/                   # architecture, tooling, testing
 ├── scripts/                # release automation
 ├── CHANGELOG.md            # English changelog
@@ -192,7 +188,7 @@ The detours turned out to be the interesting part.
 
 **One trait for every AI provider.** Ollama, OpenAI, Gemini, Claude, and OpenRouter all implement the same Rust trait. Adding a provider means implementing that trait and registering it — no caller changes. It also means the local-only option isn't a second-class path; Ollama goes through the same code as everything else.
 
-**API keys in the OS keyring.** They used to sit in `localStorage`. v1.2.8 moved them to Keychain / Credential Manager / Secret Service, with dual-write to localStorage as a fallback — a keyring failure degrades instead of locking you out of your own keys.
+**API keys are not encrypted yet.** They sit in the app's SQLite database as base64, which is an encoding, not protection — anyone who can read that file can read your keys. v1.2.8 added code for Keychain and Credential Manager, but no screen ever called it, and this README claimed otherwise until now. Until the app really uses the keyring, treat the database and every backup of it like a file full of passwords.
 
 ### What I learned
 

@@ -25,7 +25,7 @@
 
 AI 的部分不綁供應商。不想讓稿子離開自己電腦就用本地的 Ollama，想要更強的模型就接 OpenAI、Gemini、Claude 或 OpenRouter。切換供應商不會改變操作方式，它們在 Rust 後端共用同一個 trait。
 
-底層用 Tauri 而不是 Electron，所以 465 個檔案的應用打包起來只有 55MB，閒置時記憶體不到 150MB。這個選擇的來龍去脈寫在下面的隨想。
+底層用 Tauri 而不是 Electron，所以打包起來只有 55MB，閒置時記憶體不到 150MB。這個選擇的來龍去脈寫在下面的隨想。
 
 ## 功能
 
@@ -35,7 +35,7 @@ AI 的部分不綁供應商。不想讓稿子離開自己電腦就用本地的 O
 | **角色分析** | 從你寫的文字做 Big Five 人格分析，附雷達圖、情緒趨勢線，以及跨章節的一致性檢查 |
 | **插畫生成** | 批次生成後進圖庫讓你挑，不是生一張就直接套。支援寫實、動漫、概念藝術、漫畫四種風格，含版本追蹤 |
 | **EPUB 3.0 導出** | Slate.js 內容轉 XHTML，嵌入中文字型，可生成封面 |
-| **PDF 導出** | 走 Chrome Headless 渲染，繞開了搞掉前三套實作的中文字型問題 |
+| **PDF 導出** | 走 Chrome Headless 渲染，繞開了搞掉前三套實作的中文字型問題。電腦上要先裝 Google Chrome |
 | **專注寫作模式** | 全螢幕，其他東西全部淡出。沒有 AI 面板、沒有側邊欄 |
 | **類型模板** | 奇幻冒險、校園戀愛、異世界轉生、科幻冒險，各附世界觀、角色框架與劇情大綱。也可以開空白專案 |
 
@@ -45,16 +45,16 @@ AI 的部分不綁供應商。不想讓稿子離開自己電腦就用本地的 O
 flowchart LR
     subgraph Frontend["React + TypeScript"]
         UI[元件與頁面]
-        Store[Redux Toolkit<br/>16 個 slice]
+        Store[Redux Toolkit]
         API[api/tauri.ts]
         UI <--> Store
         UI --> API
     end
 
     subgraph Backend["Rust"]
-        CMD[命令層<br/>17 個模組]
+        CMD[命令層]
         SVC[服務層]
-        DB[(SQLite v21)]
+        DB[(SQLite v22)]
         CMD --> SVC
         CMD --> DB
     end
@@ -71,7 +71,7 @@ flowchart LR
     SVC --> Providers
 ```
 
-前端所有呼叫都經過 `api/tauri.ts`，不直接用 `invoke()`。那一層統一包上 `APIResponse<T>`，繞過它等於繞過錯誤處理。
+元件要呼叫後端一律經過 `api/tauri.ts`，不直接用 `invoke()`。命令失敗時，那一層會記進 log，再把後端丟回來的東西轉成正規的 `Error`，繞過它等於繞過錯誤處理。
 
 完整說明在 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
@@ -80,13 +80,13 @@ flowchart LR
 | 技術 | 用途 | 備註 |
 |------|------|------|
 | Tauri v2.7 | 應用外殼 | 版本精確鎖定，原因見 [docs/TOOLING.md](docs/TOOLING.md) |
-| Rust | 後端 | 78 個檔案，24,794 行 |
-| React 18 + TypeScript | 前端 | 349 個檔案，82,416 行 |
-| Redux Toolkit | 狀態管理 | 16 個 slice，共用狀態一律走這裡 |
+| Rust | 後端 | 命令、AI 供應商、資料庫存取、導出 |
+| React 18 + TypeScript | 前端 | 只透過 Tauri IPC 跟後端溝通 |
+| Redux Toolkit | 狀態管理 | 共用狀態一律走這裡 |
 | Slate.js | 編輯器 | 2 秒自動存檔，切章節時強制 remount |
-| SQLite | 資料儲存 | Schema v21，開發與正式環境分開 |
+| SQLite | 資料儲存 | Schema v22，開發與正式環境分開 |
 | Tailwind CSS v4 | 樣式 | 2.0.0 時把設計 token 改建在 v4 上 |
-| Chrome Headless | PDF 渲染 | 找不到 Chrome 時降級回 lopdf |
+| Chrome Headless | PDF 渲染 | 用電腦上已經裝好的 Chrome。沒裝的話 PDF 導出會直接報錯，沒有備援 |
 
 ## 快速開始
 
@@ -94,12 +94,7 @@ flowchart LR
 
 **macOS**
 
-```bash
-curl -L -o genesis-chronicle.dmg \
-  https://github.com/tznthou/Otherworldly-Creation/releases/latest/download/genesis-chronicle.dmg
-```
-
-開啟 DMG，把應用程式拖進「應用程式」資料夾。
+到[最新版下載頁](https://github.com/tznthou/Otherworldly-Creation/releases/latest)抓 `.dmg` 檔，打開後把應用程式拖進「應用程式」資料夾。
 
 **Windows** — 下載並執行 [MSI 安裝程式](https://github.com/tznthou/Otherworldly-Creation/releases/latest)。
 
@@ -114,8 +109,9 @@ curl -L -o genesis-chronicle.dmg \
 
 ### 環境需求
 
-- Node.js 18 以上
+- Node.js 22（其他主版本不在支援範圍）
 - Rust 1.77.2 以上
+- Google Chrome，要導出 PDF 才需要
 - 要用的 AI 供應商的 API 金鑰
 
 ### 起始設定
@@ -156,16 +152,16 @@ cargo tauri build --target x86_64-pc-windows-msvc   # Windows
 Otherworldly-Creation/
 ├── src/renderer/src/       # React 前端
 │   ├── api/                # Tauri IPC 封裝層，唯一入口
-│   ├── components/         # 270 個檔案，分 18 個功能區
-│   ├── pages/              # 8 個頂層頁面
-│   ├── hooks/              # 53 個檔案
+│   ├── components/         # 介面元件，依功能區分資料夾
+│   ├── pages/              # 頂層頁面
+│   ├── hooks/              # 共用的 React hooks
 │   ├── services/           # 前端業務邏輯
-│   └── store/              # Redux Toolkit，16 個 slice
+│   └── store/              # Redux Toolkit
 ├── src-tauri/src/          # Rust 後端
-│   ├── commands/           # 17 個 Tauri 命令模組
+│   ├── commands/           # Tauri 命令
 │   ├── services/           # AI 供應商、插畫、上下文、翻譯
 │   ├── database/           # 資料模型、遷移、連線
-│   └── utils/              # PathManager 等工具
+│   └── utils/              # 資料存放位置、安全的檔案路徑
 ├── docs/                   # 架構、工具鏈、測試
 ├── scripts/                # 發布自動化
 ├── CHANGELOG.md            # 英文更新日誌
@@ -192,7 +188,7 @@ Otherworldly-Creation/
 
 **所有 AI 供應商共用一個 trait。** Ollama、OpenAI、Gemini、Claude、OpenRouter 都實作同一個 Rust trait。要加新供應商就實作那個 trait 再註冊，呼叫端一行都不用改。這也讓「只跑本地」不是二等公民——Ollama 走的是跟其他家一模一樣的路徑。
 
-**API 金鑰移進系統 keyring。** 以前是躺在 `localStorage`。v1.2.8 改存進 Keychain / 認證管理員 / Secret Service，同時保留 localStorage 當備援——keyring 出事的時候是降級，不是把使用者鎖在自己的金鑰外面。
+**API 金鑰目前沒有加密。** 金鑰存在應用程式的 SQLite 資料庫裡，只做了 base64。那是編碼，不是保護，拿得到這個檔案的人就看得到金鑰。v1.2.8 寫好了存進 Keychain 與認證管理員的程式，但沒有任何畫面去呼叫它，這份 README 之前卻寫成已經做到了。在真的接上系統 keyring 之前，請把資料庫和它的每一份備份都當成密碼檔來保管。
 
 ### 學到什麼
 
