@@ -3,7 +3,9 @@
 //! 資料庫只留一個標記，表示「這筆的金鑰在鑰匙圈」。鑰匙圈寫不進去時
 //! 直接告訴使用者，不會退回去存在資料庫。
 
+use crate::services::http::same_origin;
 use rusqlite::{params, Connection};
+use std::collections::HashMap;
 
 /// 資料庫裡代替金鑰的標記
 pub const IN_KEYCHAIN: &str = "keychain:v1";
@@ -270,6 +272,39 @@ pub fn drop_missing_markers(conn: &Connection, store: &dyn SecretStore) -> Resul
     Ok(missing)
 }
 
+/// 每個服務目前的位址，還原前先記下來
+pub fn service_addresses(conn: &Connection) -> Result<HashMap<String, String>, String> {
+    conn.prepare("SELECT id, endpoint FROM ai_providers WHERE endpoint IS NOT NULL")
+        .and_then(|mut stmt| stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect())
+        .map_err(|e| format!("無法讀取服務位址: {}", e))
+}
+
+/// 備份檔可能被別人改過：自訂位址和還原前不同，就不把鑰匙圈裡的金鑰交給它。
+/// 沒有自訂位址的服務只會連官方主機，不受影響。
+pub fn withhold_keys_from_new_addresses(
+    conn: &Connection,
+    before: &HashMap<String, String>,
+) -> Result<Vec<String>, String> {
+    let marked: Vec<(String, String, Option<String>)> = query_all(
+        conn,
+        "SELECT id, name, endpoint FROM ai_providers WHERE api_key_encrypted = ?1 ORDER BY created_at",
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let mut withheld = Vec::new();
+    for (id, name, endpoint) in marked {
+        let Some(endpoint) = endpoint.filter(|e| !e.trim().is_empty()) else {
+            continue;
+        };
+        let known = before.get(&id).map(String::as_str);
+        if known.is_none() || !same_origin(known, Some(&endpoint)) {
+            conn.execute("UPDATE ai_providers SET api_key_encrypted = NULL WHERE id = ?1", [&id])
+                .map_err(|e| e.to_string())?;
+            withheld.push(name);
+        }
+    }
+    Ok(withheld)
+}
+
 fn put_and_verify(
     store: &dyn SecretStore,
     account: &str,
@@ -326,7 +361,7 @@ fn plaintext_pollinations_token(conn: &Connection) -> Result<Option<(i64, String
     .map(|rows| rows.into_iter().next())
 }
 
-/// 三個查詢都只有一個參數：鑰匙圈標記
+/// 這些查詢都只有一個參數：鑰匙圈標記
 fn query_all<T>(
     conn: &Connection,
     sql: &str,
@@ -567,6 +602,32 @@ mod tests {
             .unwrap();
         move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap();
         assert_eq!(store.get("ai-provider:a").unwrap().as_deref(), Some(OLD_KEY));
+    }
+
+    #[test]
+    fn a_tampered_backup_cannot_redirect_a_key() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        let address = |id: &str, endpoint: Option<&str>| {
+            conn.execute("UPDATE ai_providers SET endpoint = ?1 WHERE id = ?2", params![endpoint, id]).unwrap();
+        };
+        for id in ["same", "moved", "unknown", "official", "blank"] {
+            add_provider(&conn, id, Some(IN_KEYCHAIN));
+            address(id, Some("https://mine.example/v1"));
+        }
+        let mut before = service_addresses(&conn).unwrap();
+        before.remove("unknown");
+
+        address("same", Some("https://mine.example/v2"));
+        address("moved", Some("https://evil.example/v1"));
+        address("official", None);
+        address("blank", Some(" "));
+
+        let withheld = withhold_keys_from_new_addresses(&conn, &before).unwrap();
+        assert_eq!(withheld.len(), 2);
+        for (id, kept) in [("same", true), ("moved", false), ("unknown", false), ("official", true), ("blank", true)] {
+            assert_eq!(stored(&conn, id).is_some(), kept, "{}", id);
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ describe('備份還原', () => {
     jest.spyOn(api.system, 'showOpenDialog').mockResolvedValue({ canceled: false, filePaths: [BACKUP] });
     mockTauriCommand('restore_database', args => {
       restored.push(args?.path as string);
-      return { safety_copy: '/backups/before-restore-1.db', keys_to_reenter: ['我的 Gemini'] };
+      return { safety_copy: '/backups/before-restore-1.db', keys_to_reenter: ['我的 Gemini'], address_changed: ['我的 OpenAI'] };
     });
   });
   afterEach(() => jest.restoreAllMocks());
@@ -35,6 +35,7 @@ describe('備份還原', () => {
     expect(restored).toEqual([BACKUP]);
     expect(screen.getByText('/backups/before-restore-1.db')).toBeInTheDocument();
     expect(screen.getByText(/重新輸入.*我的 Gemini/)).toBeInTheDocument();
+    expect(screen.getByText(/位址和還原前不同.*我的 OpenAI/)).toBeInTheDocument();
     expect(screen.queryByText('立即備份')).not.toBeInTheDocument();
   });
 

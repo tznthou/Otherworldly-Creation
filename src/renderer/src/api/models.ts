@@ -246,6 +246,8 @@ export interface RestoreResult {
   safety_copy: string;
   /** 這台電腦的鑰匙圈裡沒有金鑰的服務 */
   keys_to_reenter: string[];
+  /** 備份裡的連線位址和還原前不同，金鑰沒有沿用的服務 */
+  address_changed: string[];
 }
 
 export interface UpdateAIProviderRequest {

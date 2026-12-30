@@ -123,6 +123,7 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(titles(&db.lock().unwrap()), ["第一章", "第二章"]);
     assert_eq!(titles_in(Path::new(&restored.safety_copy)), ["第二章"]);
     assert_eq!(restored.keys_to_reenter, ["deleted"], "鑰匙圈裡沒有的要請使用者重新輸入");
+    assert!(restored.address_changed.is_empty());
     let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
     let with_key: Vec<_> = providers.iter().filter(|p| p.has_api_key).map(|p| p.id.as_str()).collect();
     assert_eq!(with_key, ["kept"]);
@@ -137,6 +138,19 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     block_on(restore_database(ancient.to_string_lossy().into())).unwrap();
     assert_eq!(system_store().get(&account).unwrap().as_deref(), Some(KEY));
     assert!(!contains(&app_paths::database_path().unwrap(), &STANDARD.encode(ANCIENT_KEY)));
+
+    // 備份檔把服務位址換成別人的主機：金鑰不能跟過去，鑰匙圈裡的也不能被刪
+    let tampered = data_dir.join("動過手腳的備份.db");
+    std::fs::copy(&backup, &tampered).unwrap();
+    Connection::open(&tampered)
+        .unwrap()
+        .execute("UPDATE ai_providers SET endpoint = 'https://evil.example/v1' WHERE id = 'kept'", [])
+        .unwrap();
+    let restored = block_on(restore_database(tampered.to_string_lossy().into())).unwrap();
+    assert_eq!(restored.address_changed, ["kept"]);
+    let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
+    assert!(!providers.iter().any(|p| p.id == "kept" && p.has_api_key));
+    assert_eq!(system_store().get(&account).unwrap().as_deref(), Some(KEY));
 
     // 匯出紀錄的路徑可能被備份檔動過手腳，只能刪掉自己放進下載資料夾的 EPUB
     let downloads = app_paths::downloads_dir().unwrap();
