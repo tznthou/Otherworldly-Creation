@@ -35,42 +35,26 @@ const FONT_MEDIA_TYPE: &str = "application/vnd.ms-opentype";
 
 /// EPUB 產生選項。
 ///
-/// 整個 struct 標 `#[serde(default)]`：前端送來的形狀不只一種，缺欄位就整個
-/// 反序列化失敗、連帶匯出功能全壞。`api/tauri.ts` 的 fallback 只送
-/// `include_cover` / `font_family` / `chapter_break_style` 三個欄位，
-/// `epubService.ts` 送七個，兩邊都少於這裡的欄位數。缺的部分一律取
-/// `Default` 的值，與下方 `impl Default` 是同一份定義。
+/// 缺少的欄位取 `Default` 的值，不會因為少一個欄位就整個匯出失敗。
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EPubGenerationOptions {
     pub include_cover: bool,
-    pub custom_css: Option<String>,
     pub font_family: String,
-    pub chapter_break_style: String,
     pub author: Option<String>,
     /// 是否把內文字型嵌進 EPUB
     pub embed_font: bool,
-    // === AI 插畫整合選項 ===
     pub include_illustrations: bool,
-    pub illustration_layout: String, // "gallery", "inline", "chapter_start"
-    pub illustration_quality: String, // "original", "compressed"
-    pub character_filter: Option<Vec<String>>, // 特定角色篩選
 }
 
 impl Default for EPubGenerationOptions {
     fn default() -> Self {
         Self {
             include_cover: true,
-            custom_css: None,
             font_family: "Noto Sans TC".to_string(),
-            chapter_break_style: "page-break".to_string(),
             author: None,
             embed_font: true,
-            // AI 插畫預設選項
             include_illustrations: true,
-            illustration_layout: "gallery".to_string(),
-            illustration_quality: "original".to_string(),
-            character_filter: None,
         }
     }
 }
@@ -253,7 +237,6 @@ fn add_illustrations_to_epub<W: Write + std::io::Seek>(
         zip.start_file(&epub_path, zip_options)
             .map_err(|e| format!("建立插畫檔案失敗 {}: {}", epub_filename, e))?;
 
-        // 圖片壓縮尚未實作，illustration_quality 目前不影響輸出內容
         zip.write_all(&image_data)
             .map_err(|e| format!("寫入插畫檔案失敗 {}: {}", epub_filename, e))?;
 
@@ -406,8 +389,7 @@ pub async fn generate_epub(
     
     // 4. 準備 EPUB 生成參數
     let epub_title = project.name.clone();
-    let epub_author = options.author.clone()
-        .unwrap_or_else(|| "創世紀元用戶".to_string());
+    let epub_author = author_name(options.author.as_deref());
     
     // 5. 生成 EPUB 檔案
     // 匯出識別碼需在產生檔案前決定：檔名會帶上它，避免重複匯出互相覆寫
@@ -487,12 +469,18 @@ fn convert_chapters_to_html(chapters: &[Chapter]) -> Result<Vec<(String, String)
     Ok(html_chapters)
 }
 
+fn author_name(typed: Option<&str>) -> String {
+    match typed.unwrap_or_default().trim() {
+        "" => "創世紀元用戶".to_string(),
+        name => name.to_string(),
+    }
+}
+
 /// 轉換 Slate.js JSON 內容為 HTML
-fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
-    // 偵錯日誌
-    log::debug!("轉換 Slate.js 內容，長度 {} 位元組", slate_json.len());
-    
-    // 解析 Slate.js JSON
+pub(crate) fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
+    if slate_json.trim().is_empty() {
+        return Ok(String::new());
+    }
     let slate_value: serde_json::Value = serde_json::from_str(slate_json)
         .map_err(|e| format!("解析 Slate.js 內容失敗: {}", e))?;
     
@@ -500,7 +488,6 @@ fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
     let html = if slate_value.is_array() {
         let array = slate_value.as_array().unwrap();
         if array.is_empty() {
-            log::debug!("Slate.js 內容為空陣列");
             return Ok(String::new());
         }
         
@@ -516,7 +503,6 @@ fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
         slate_to_html_recursive(&slate_value)?
     };
     
-    log::debug!("生成的 HTML 長度: {} 字元", html.len());
     Ok(html)
 }
 
@@ -687,13 +673,6 @@ fn write_epub_archive<W: Write + std::io::Seek>(
         let _added_files = add_illustrations_to_epub(zip, scanned_illustrations)?;
 
         // 內嵌與章節開頭模式尚未實作，一律回退為集錦模式
-        if !matches!(options.illustration_layout.as_str(), "gallery") {
-            log::info!(
-                "插畫佈局模式 {} 尚未實作，改用集錦模式",
-                options.illustration_layout
-            );
-        }
-
         zip.start_file("OEBPS/illustrations.xhtml", options_zip)
             .map_err(|e| format!("建立插畫集錦頁面失敗: {}", e))?;
         let gallery_html = generate_illustrations_gallery_xhtml(illustration_files);
@@ -1219,7 +1198,7 @@ li {{
     font-weight: bold;
     color: #D4AF37;
     margin: 2em 0 1.5em 0;
-    {}
+    page-break-before: always;
 }}
 
 .cover-page {{
@@ -1264,12 +1243,7 @@ li {{
 }}
 "#,
     font_face,
-    font_stack,
-    if options.chapter_break_style == "page-break" {
-        "page-break-before: always;" 
-    } else { 
-        "" 
-    }
+    font_stack
     )
 }
 
@@ -1565,51 +1539,23 @@ mod tests {
     // === 內嵌字型 ===
 
     #[test]
-    fn every_options_shape_the_frontend_sends_deserializes() {
-        // 前端有兩個呼叫點，送出的形狀不同，兩邊的欄位數都少於 struct。
-        // 任何一種反序列化失敗，該路徑的 EPUB 匯出就整個壞掉而且無從察覺——
-        // 只驗其中一種形狀會漏掉另一條路徑。
+    fn a_blank_author_falls_back_to_the_promised_name() {
+        assert_eq!(author_name(Some("  ")), "創世紀元用戶");
+        assert_eq!(author_name(None), "創世紀元用戶");
+        assert_eq!(author_name(Some(" 林 ")), "林");
+    }
 
-        // 形狀一：epubService.ts 組出的七個欄位，沒有 embed_font
-        let from_service = r#"{
-            "include_cover": true,
-            "font_family": "Noto Sans TC",
-            "chapter_break_style": "page-break",
-            "custom_css": "body { margin: 0; }",
-            "include_illustrations": true,
-            "illustration_layout": "gallery",
-            "illustration_quality": "original"
-        }"#;
+    #[test]
+    fn options_from_the_dialog_are_respected_and_missing_ones_have_defaults() {
+        let sent: EPubGenerationOptions = serde_json::from_str(
+            r#"{"include_cover":false,"author":"","include_illustrations":false,"embed_font":false,"font_family":"PingFang TC"}"#,
+        )
+        .unwrap();
+        assert!(!sent.include_cover && !sent.include_illustrations && !sent.embed_font);
+        assert_eq!(sent.font_family, "PingFang TC");
 
-        let options: EPubGenerationOptions =
-            serde_json::from_str(from_service).expect("epubService.ts 的形狀必須能反序列化");
-        assert!(
-            options.embed_font,
-            "欄位缺席時應預設開啟內嵌，否則新功能對現有前端形同不存在"
-        );
-        // 確認不是整個 struct 都走了預設值——那樣上面那條斷言就沒有意義
-        assert_eq!(options.font_family, "Noto Sans TC");
-        assert!(options.include_illustrations);
-
-        // 形狀二：api/tauri.ts 在呼叫端沒給 options 時使用的 fallback，只有三個欄位。
-        // 三個插畫欄位都不在裡面，少了 struct 層級的 serde default 這條路徑會直接失敗。
-        let fallback = r#"{
-            "include_cover": true,
-            "font_family": "Noto Sans TC",
-            "chapter_break_style": "page-break"
-        }"#;
-
-        let options: EPubGenerationOptions =
-            serde_json::from_str(fallback).expect("tauri.ts 的 fallback 形狀必須能反序列化");
-        assert!(options.embed_font);
-        assert_eq!(
-            options.illustration_layout, "gallery",
-            "缺席欄位要取 Default 的值"
-        );
-        assert_eq!(
-            options.chapter_break_style, "page-break",
-            "有給的欄位不能被預設值蓋掉"
-        );
+        let missing: EPubGenerationOptions = serde_json::from_str("{}").unwrap();
+        assert!(missing.include_cover && missing.include_illustrations && missing.embed_font);
     }
 
     /// 解析 manifest 宣告的所有 href

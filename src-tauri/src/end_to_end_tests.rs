@@ -27,7 +27,8 @@ use crate::commands::pollinations_auth::{
     get_active_pollinations_token, get_pollinations_token_info, remove_pollinations_token,
     save_pollinations_token,
 };
-use crate::commands::pdf_chrome::{create_html_content, PdfOptionsChrome};
+use crate::commands::epub::scan_project_illustrations;
+use crate::commands::pdf_chrome::{create_html_content, PdfOptions};
 use crate::commands::system::{get_image_path, read_image_as_base64};
 use crate::database::{connection, get_db, init_database, migrations};
 use crate::services::key_store::{provider_account, system_store};
@@ -259,7 +260,13 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
 
     // PDF 只放這本書的內文與插畫
     let chapters = block_on(get_chapters_by_project_id("p1".into())).unwrap();
-    let html = create_html_content("第一本", &chapters, &PdfOptionsChrome::default(), "p1").unwrap();
+    let html = create_html_content(
+        "第一本",
+        &chapters,
+        &scan_project_illustrations("p1").unwrap(),
+        &PdfOptions::default(),
+    )
+    .unwrap();
     for expected in ["第一章", "第二章", "很久以前", "new.jpg", "old.jpg"] {
         assert!(html.contains(expected), "PDF 少了 {}", expected);
     }

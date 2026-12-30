@@ -737,14 +737,7 @@ export const tauriAPI: API = {
 
       log.debug('📚 API 調用 generate_epub，專案 ID:', projectId);
       
-      return safeInvoke('generate_epub', {
-        projectId: projectId.trim(),
-        options: options || {
-          include_cover: true,
-          font_family: 'Noto Sans TC',
-          chapter_break_style: 'page-break'
-        }
-      });
+      return safeInvoke('generate_epub', { projectId: projectId.trim(), options });
     },
 
     getExports: async (projectId) => {
@@ -770,15 +763,7 @@ export const tauriAPI: API = {
 
       log.debug('🌐 API 調用 generate_pdf_chrome (Chrome Headless)，專案 ID:', projectId);
 
-      return safeInvoke('generate_pdf_chrome', {
-        projectId: projectId.trim(),
-        options: options || {
-          page_size: 'A4',
-          font_size: 12.0,
-          margins: '20mm',
-          include_cover: true
-        }
-      });
+      return safeInvoke('generate_pdf_chrome', { projectId: projectId.trim(), options });
     },
   },
 

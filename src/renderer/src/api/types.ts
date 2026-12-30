@@ -26,10 +26,9 @@ import type {
   AIGenerationResult,
   AIGenerationRequestData,
   EPubGenerationOptions,
-  EPubResult,
+  ExportedBook,
   EPubExportRecord,
   PDFGenerationOptions,
-  PDFResult,
 } from './models';
 
 // 小說分析相關類型
@@ -163,14 +162,14 @@ export interface API {
 
   // EPUB 電子書生成
   epub: {
-    generate: (projectId: string, options?: EPubGenerationOptions) => Promise<EPubResult>;
+    generate: (projectId: string, options: EPubGenerationOptions) => Promise<ExportedBook>;
     getExports: (projectId: string) => Promise<EPubExportRecord[]>;
     deleteExport: (exportId: string) => Promise<void>;
   };
 
   // PDF 文檔生成
   pdf: {
-    generate: (projectId: string, options?: PDFGenerationOptions) => Promise<PDFResult>;
+    generate: (projectId: string, options: PDFGenerationOptions) => Promise<ExportedBook>;
   };
 
   // AI 插畫生成

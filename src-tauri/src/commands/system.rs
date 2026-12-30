@@ -1,6 +1,6 @@
 use tauri::{AppHandle, Emitter, Manager};
 use serde::{Serialize, Deserialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct UpdateCheckResult {
@@ -364,29 +364,10 @@ fn image_matches_extension(bytes: &[u8], extension: &str) -> bool {
     }
 }
 
-/// 建立一個還不存在的檔案。撞名就在檔名後面加編號，不覆蓋使用者原本的檔案。
-fn create_new_file(path: &Path) -> Result<(PathBuf, std::fs::File), String> {
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let extension = path.extension().unwrap_or_default().to_string_lossy();
-    for number in 1..=999 {
-        let candidate = match number {
-            1 => path.to_path_buf(),
-            n => path.with_file_name(format!("{} ({}).{}", stem, n, extension)),
-        };
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
-            Ok(file) => return Ok((candidate, file)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("無法寫入 {}: {}", candidate.display(), e)),
-        }
-    }
-    Err("同名的檔案太多了，請換一個資料夾".to_string())
-}
-
 /// 把插畫存到使用者選的資料夾
 #[tauri::command]
 pub async fn save_export_file(data_url: String, output_path: String) -> Result<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
-    use std::io::Write;
 
     let path = match output_path.strip_prefix("~/") {
         Some(rest) => dirs::home_dir().ok_or("無法取得使用者的家目錄")?.join(rest),
@@ -408,12 +389,8 @@ pub async fn save_export_file(data_url: String, output_path: String) -> Result<S
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("無法建立資料夾 {}: {}", parent.display(), e))?;
     }
-    let (saved, mut file) = create_new_file(&path)?;
-    if let Err(e) = file.write_all(&bytes) {
-        let _ = std::fs::remove_file(&saved);
-        return Err(format!("無法寫入 {}: {}", saved.display(), e));
-    }
-    Ok(saved.to_string_lossy().into_owned())
+    crate::utils::export_file::write_new_file(&path, &mut bytes.as_slice())
+        .map(|saved| saved.to_string_lossy().into_owned())
 }
 
 fn existing_file(path: &str) -> Result<PathBuf, String> {
@@ -636,6 +613,7 @@ mod tests {
     use super::*;
     use crate::services::http::test_server::{reply, serve};
     use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::path::Path;
     use tauri::async_runtime::block_on;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
@@ -685,13 +663,6 @@ mod tests {
             let saved = export(bytes, &dir.path().join(name)).unwrap();
             assert_eq!(std::fs::read(saved).unwrap(), bytes);
         }
-    }
-
-    #[test]
-    fn a_folder_that_cannot_be_written_is_reported_as_such() {
-        let dir = tempfile::tempdir().unwrap();
-        let error = create_new_file(&dir.path().join("missing/a.png")).unwrap_err();
-        assert!(error.contains("無法寫入"), "{}", error);
     }
 
     #[test]
