@@ -246,7 +246,7 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
               <div className="flex items-center space-x-2 mb-2">
                 <span className="text-text-primary font-medium">啟用智能多維度上下文優化</span>
                 <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-clay-orange/20 text-clay-orange border border-clay-orange/40">
-                  <Icon name="Rocket" variant="solid" className="w-3 h-3" />
+                  <Icon name="RocketLaunch" variant="solid" className="w-3 h-3" />
                   最新功能
                 </div>
               </div>

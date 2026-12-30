@@ -1,3 +1,4 @@
+import type { IconName } from '../../components/UI/Icon';
 import { AppSettings } from '../../store/slices/settingsSlice';
 import { AppDispatch } from '../../store/store';
 
@@ -6,7 +7,7 @@ export type SettingsTab = 'general' | 'ui' | 'backup' | 'database' | 'update' | 
 export interface SettingsTabConfig {
   id: string;
   name: string;
-  iconName: string;
+  iconName: IconName;
   iconVariant: 'outline' | 'solid';
 }
 

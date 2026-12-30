@@ -283,7 +283,7 @@ const Dashboard: React.FC = () => {
         {/* 完成率卡片 */}
         <div className="bg-bg-light/50 backdrop-blur-sm rounded-3xl p-8 border border-warm-gold/10 hover:-translate-y-1 hover:shadow-lg transition-all duration-300">
           <div className="mb-3">
-            <Icon name="Target" variant="outline" className="w-8 h-8 text-warm-gold" />
+            <Icon name="ViewfinderCircle" variant="outline" className="w-8 h-8 text-warm-gold" />
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">完成率</p>
           <p className="font-serif-tc text-4xl font-bold text-warm-gold">

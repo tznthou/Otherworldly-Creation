@@ -6,7 +6,7 @@ import { setCurrentModel, fetchAvailableModels, checkOllamaService, generateText
 import { api } from '../../api';
 import AIHistoryPanel from '../AI/AIHistoryPanel';
 import { useAppSelector as useAppSelectorTyped } from '../../hooks/redux';
-import { Icon } from '../UI/Icon';
+import { Icon, type IconName } from '../UI/Icon';
 
 // 導入新的modular架構
 import { useAIGeneration } from '../../hooks/useAIGeneration';
@@ -98,7 +98,7 @@ const parameterExplanations: Record<string, ParameterConfig> = {
 interface PresetConfig {
   name: string;
   description: string;
-  iconName: string;
+  iconName: IconName;
   iconVariant: 'outline' | 'solid';
   values: {
     temperature: number;
@@ -113,7 +113,7 @@ const quickPresets: Record<string, PresetConfig> = {
   conservative: {
     name: "保守穩重",
     description: "適合正式文體、商業小說、歷史題材",
-    iconName: "Target",
+    iconName: "ViewfinderCircle",
     iconVariant: "solid",
     values: { temperature: 0.4, topP: 0.7, presencePenalty: 0.2, maxTokens: 600, generationCount: 1 }
   },
@@ -196,7 +196,7 @@ const QuickPresets: React.FC<{
   return (
     <div className={`mb-4 ${className}`}>
       <div className="text-sm text-gray-300 mb-2 flex items-center gap-2">
-        <Icon name="Rocket" variant="solid" className="w-4 h-4" />
+        <Icon name="RocketLaunch" variant="solid" className="w-4 h-4" />
         快速預設
       </div>
       <div className="grid grid-cols-3 gap-2">

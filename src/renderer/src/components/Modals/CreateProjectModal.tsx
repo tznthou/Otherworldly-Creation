@@ -3,7 +3,7 @@ import { useAppDispatch } from '../../hooks/redux';
 import { createProject } from '../../store/slices/projectsSlice';
 import { closeModal } from '../../store/slices/uiSlice';
 import { fetchAllTemplates } from '../../store/slices/templatesSlice';
-import { Icon } from '../UI/Icon';
+import { Icon, type IconName } from '../UI/Icon';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -12,7 +12,7 @@ const log = createLogger('CreateProjectModal');
 interface ProjectType {
   id: 'blank' | 'isekai' | 'school' | 'scifi' | 'fantasy';
   name: string;
-  iconName: string;
+  iconName: IconName;
   iconVariant: 'outline' | 'solid';
   description: string;
   color: string;
@@ -64,7 +64,7 @@ const projectTypes: ProjectType[] = [
 interface NovelLength {
   id: 'short' | 'medium' | 'long';
   name: string;
-  iconName: string;
+  iconName: IconName;
   iconVariant: 'outline' | 'solid';
   description: string;
   estimatedChapters: string;

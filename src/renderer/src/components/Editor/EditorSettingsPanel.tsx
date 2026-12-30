@@ -408,7 +408,7 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
   );
 
   const tabs = [
-    { id: 'font', label: '字體', iconName: 'LanguageIcon', iconVariant: 'outline' as const },
+    { id: 'font', label: '字體', iconName: 'Language', iconVariant: 'outline' as const },
     { id: 'layout', label: '排版', iconName: 'Squares2X2', iconVariant: 'outline' as const },
     { id: 'theme', label: '主題', iconName: 'PaintBrush', iconVariant: 'solid' as const },
     { id: 'behavior', label: '行為', iconName: 'Cog6Tooth', iconVariant: 'outline' as const }

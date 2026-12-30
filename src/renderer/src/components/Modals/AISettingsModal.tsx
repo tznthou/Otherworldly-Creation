@@ -4,7 +4,7 @@ import { closeModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
 import { setActiveProvider, setCurrentModel, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
 import ConfirmDialog from '../UI/ConfirmDialog';
-import { Icon } from '../UI/Icon';
+import { Icon, type IconName } from '../UI/Icon';
 import { api } from '../../api';
 import { createLogger } from '../../utils/logger';
 import type {
@@ -352,7 +352,7 @@ const AISettingsModal: React.FC = () => {
     }
   };
 
-  const getProviderIcon = (type: string): { name: string; variant: 'outline' | 'solid' } => {
+  const getProviderIcon = (type: string): { name: IconName; variant: 'outline' | 'solid' } => {
     switch (type) {
       case 'openai': return { name: 'CpuChip', variant: 'outline' };
       case 'gemini': return { name: 'Sparkles', variant: 'solid' };

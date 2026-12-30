@@ -11,7 +11,7 @@ import { fetchCharactersByProjectId } from '../../store/slices/charactersSlice';
 import PersonalityRadarChart from '../Charts/PersonalityRadarChart';
 import EmotionTrendChart from '../Charts/EmotionTrendChart';
 import ConsistencyScoreChart from '../Charts/ConsistencyScoreChart';
-import { Icon } from '../UI/Icon';
+import { Icon, type IconName } from '../UI/Icon';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -36,7 +36,7 @@ interface CharacterAnalysisModalProps {
 }
 
 interface Suggestion {
-  iconName: string;
+  iconName: IconName;
   iconVariant?: 'outline' | 'solid';
   title: string;
   description: string;
@@ -198,7 +198,7 @@ const CharacterAnalysisModal: React.FC<CharacterAnalysisModalProps> = ({
   };
 
   // 標籤按鈕配置
-  const tabs: { key: AnalysisTab; label: string; iconName: string; iconVariant: 'outline' | 'solid' }[] = [
+  const tabs: { key: AnalysisTab; label: string; iconName: IconName; iconVariant: 'outline' | 'solid' }[] = [
     { key: 'overview', label: '概覽', iconName: 'ChartBar', iconVariant: 'outline' },
     { key: 'personality', label: '人格分析', iconName: 'User', iconVariant: 'outline' },
     { key: 'language', label: '語言風格', iconName: 'ChatBubbleLeftRight', iconVariant: 'outline' },
@@ -216,7 +216,7 @@ const CharacterAnalysisModal: React.FC<CharacterAnalysisModalProps> = ({
 
     if (result.confidence < 0.7) {
       suggestions.push({
-        iconName: 'Target',
+        iconName: 'ViewfinderCircle',
         iconVariant: 'outline',
         title: '提升角色一致性',
         description: '角色在某些章節中的表現存在不一致，建議檢查核心人格設定，確保在所有場景下保持相同的反應模式。',
@@ -453,7 +453,7 @@ const CharacterAnalysisModal: React.FC<CharacterAnalysisModalProps> = ({
                       </div>
                       <div className="text-center">
                         <div className="flex justify-center mb-2">
-                          <Icon name="Brain" variant="outline" className="w-10 h-10 text-warm-gold" />
+                          <Icon name="LightBulb" variant="outline" className="w-10 h-10 text-warm-gold" />
                         </div>
                         <p className="text-sm text-gray-500">人格特徵</p>
                       </div>
@@ -501,7 +501,7 @@ const CharacterAnalysisModal: React.FC<CharacterAnalysisModalProps> = ({
 
                         <div className="bg-bg-dark/80/30 rounded-xl p-6">
                           <h4 className="text-warm-gold font-bold mb-4 flex items-center gap-2">
-                            <Icon name="Target" variant="outline" className="w-5 h-5" />
+                            <Icon name="ViewfinderCircle" variant="outline" className="w-5 h-5" />
                             人格特徵
                           </h4>
                           <div className="space-y-3 text-sm">

@@ -8,7 +8,7 @@ import { Card } from '../UI/Card';
 import { Button } from '../UI/Button';
 import LoadingSpinner from '../UI/LoadingSpinner';
 import { Badge } from '../UI/Badge';
-import { Icon } from '../UI/Icon';
+import { Icon, type IconName } from '../UI/Icon';
 import { plotAnalysisService, PlotSuggestion, ChapterTrendAnalysis } from '../../services/plotAnalysisService';
 import { PlotAnalysis } from '../../utils/nlpUtils';
 import { addNotification } from '../../store/slices/notificationSlice';
@@ -136,7 +136,7 @@ const PlotAnalysisModal: React.FC<PlotAnalysisModalProps> = ({
   };
 
   // 標籤按鈕配置
-  const tabs: { key: AnalysisTab; label: string; iconName: string; iconVariant: 'outline' | 'solid' }[] = [
+  const tabs: { key: AnalysisTab; label: string; iconName: IconName; iconVariant: 'outline' | 'solid' }[] = [
     { key: 'overview', label: '總覽', iconName: 'ChartBar', iconVariant: 'outline' },
     { key: 'conflicts', label: '衝突分析', iconName: 'BoltSlash', iconVariant: 'outline' },
     { key: 'pace', label: '節奏分析', iconName: 'MusicalNote', iconVariant: 'outline' },

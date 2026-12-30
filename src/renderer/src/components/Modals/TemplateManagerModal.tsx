@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal, openModal, setSelectedTemplate } from '../../store/slices/uiSlice';
 import { fetchAllTemplates } from '../../store/slices/templatesSlice';
-import { Icon } from '../UI/Icon';
+import { Icon, type IconName } from '../UI/Icon';
 import { NovelTemplate, TEMPLATE_TYPES } from '../../types/template';
 
 const TemplateManagerModal: React.FC = () => {
@@ -31,14 +31,14 @@ const TemplateManagerModal: React.FC = () => {
     dispatch(openModal('templateApplication'));
   };
 
-  const getTemplateIcon = (type: string): { name: string; variant: 'outline' | 'solid' } => {
+  const getTemplateIcon = (type: string): { name: IconName; variant: 'outline' | 'solid' } => {
     const icons = {
-      isekai: { name: 'Sparkles', variant: 'solid' as const },
-      school: { name: 'Heart', variant: 'solid' as const },
-      scifi: { name: 'RocketLaunch', variant: 'solid' as const },
-      fantasy: { name: 'Bolt', variant: 'solid' as const }
+      isekai: { name: 'Sparkles' as const, variant: 'solid' as const },
+      school: { name: 'Heart' as const, variant: 'solid' as const },
+      scifi: { name: 'RocketLaunch' as const, variant: 'solid' as const },
+      fantasy: { name: 'Bolt' as const, variant: 'solid' as const }
     };
-    return icons[type as keyof typeof icons] || { name: 'BookOpen', variant: 'outline' as const };
+    return icons[type as keyof typeof icons] || { name: 'BookOpen' as const, variant: 'outline' as const };
   };
 
   const getTemplateColor = (type: string) => {

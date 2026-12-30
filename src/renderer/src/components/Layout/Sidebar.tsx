@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { toggleSidebar, openModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
-import { Icon } from '../UI/Icon';
+import { Icon, type IconName } from '../UI/Icon';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -20,7 +20,7 @@ const Sidebar: React.FC = () => {
   interface MenuItem {
     id: string;
     label: string;
-    iconName: string;
+    iconName: IconName;
     iconVariant: 'outline' | 'solid';
     path?: string | null;
     disabled?: boolean;

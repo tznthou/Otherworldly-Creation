@@ -78,9 +78,9 @@ const Statistics: React.FC = () => {
       <div className="mb-8">
         <nav className="flex space-x-8">
           {[
-            { id: 'overview', label: '總覽', iconName: 'ArrowTrendingUp', iconVariant: 'solid' as const },
-            { id: 'projects', label: '專案統計', iconName: 'BookOpen', iconVariant: 'solid' as const },
-            { id: 'trends', label: '趨勢分析', iconName: 'ChartBar', iconVariant: 'solid' as const }
+            { id: 'overview', label: '總覽', iconName: 'ArrowTrendingUp' as const, iconVariant: 'solid' as const },
+            { id: 'projects', label: '專案統計', iconName: 'BookOpen' as const, iconVariant: 'solid' as const },
+            { id: 'trends', label: '趨勢分析', iconName: 'ChartBar' as const, iconVariant: 'solid' as const }
           ].map((tab) => (
             <button
               key={tab.id}
@@ -400,7 +400,7 @@ const Statistics: React.FC = () => {
             <div className="space-y-4">
               <div className="bg-accent-gold/10 border border-accent-gold/20 rounded-lg p-4">
                 <div className="flex items-center mb-2 gap-2">
-                  <Icon name="Target" variant="solid" className="w-5 h-5 text-warm-gold" />
+                  <Icon name="ViewfinderCircle" variant="solid" className="w-5 h-5 text-warm-gold" />
                   <span className="font-medium text-warm-gold">每日目標</span>
                 </div>
                 <p className="text-sm text-text-secondary">
