@@ -17,7 +17,8 @@ services/         ──┘                          ├──▶ services/     
                                                │     ├── ai_providers/
                                                │     ├── illustration/
                                                │     ├── context/
-                                               │     └── keyring_service
+                                               │     ├── http
+                                               │     └── key_store
                                                │
                                                └──▶ database/     SQLite v22
                                                      ├── models
@@ -54,10 +55,11 @@ services/         ──┘                          ├──▶ services/     
 
 | 模組 | 內容 |
 |------|------|
-| `ai_providers/` | `trait.rs` 定義供應商抽象，`ollama.rs` / `openai.rs` / `gemini.rs` / `claude.rs` / `openrouter.rs` 各自實作，`security.rs` 處理金鑰安全 |
+| `ai_providers/` | `trait.rs` 定義供應商抽象，`ollama.rs` / `openai.rs` / `gemini.rs` / `claude.rs` / `openrouter.rs` 各自實作，`security.rs` 檢查生成參數的範圍 |
 | `illustration/` | Pollinations 與 Gemini／OpenRouter 的圖像 API |
 | `context/` | 超長上下文優化器，處理 10 萬字以上的文件壓縮 |
-| `keyring_service.rs` | 作業系統原生金鑰儲存（v1.2.8 加入） |
+| `key_store.rs` | 金鑰放進系統鑰匙圈，搬走舊的明文，備份副本去金鑰 |
+| `http.rs` | 對外連線的共同規則：逾時、大小上限、轉址與服務位址檢查 |
 
 ### AI 供應商抽象
 
@@ -145,13 +147,9 @@ Windows 上曾因為兩個路徑函式無條件附加 `.jpg` 而產生 `uuid.jpg
 
 ## 安全性
 
-API 金鑰透過 `SettingsService.getSecureApiKey()` / `setSecureApiKey()` 存取，底層走作業系統原生 keyring：
+金鑰只放在作業系統的鑰匙圈，資料庫只留「有設定」的標記，後端也不會把金鑰傳回畫面。鑰匙圈不能用時會明說，不改存明文。
 
-- macOS：Keychain
-- Windows：認證管理員
-- Linux：Secret Service
-
-首次使用時自動從 localStorage 遷移。採雙寫策略（keyring 為主、localStorage 為備），keyring 不可用時自動降級，不會把使用者鎖在門外。
+規則在 [SECURITY.md](SECURITY.md)，做法在 [金鑰怎麼保管](KEYRING_IMPLEMENTATION_SUMMARY.md)。
 
 ## 相關文件
 

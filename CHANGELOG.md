@@ -41,6 +41,25 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Sorting the gallery by service or model had no effect
 - "Create variant", "Switch character" and "Manage versions" did nothing useful when clicked, so they are gone
 - When the gallery cannot be read, it says why and offers a retry instead of looking empty
+- Resetting settings, deleting templates and similar actions now wait for your answer. They used to run while the question was still on screen
+- Chapters can be renamed again, right in the list
+- Saving in AI settings never stored the default service
+- The AI writing panel was pushed off screen in narrower windows
+- Dialog backdrops had turned solid black
+- EPUB and PDF export preselect the project you are working on
+
+### Security
+- API keys now live only in the system keychain (macOS Keychain, Windows Credential Manager). They used to sit in the database, encoded but not encrypted. The first launch of this version moves them over
+- Backups no longer contain keys. **Older backup files still do. If you ever shared one or kept it somewhere others can read, replace those keys and delete the file**
+- Keys are never sent to the interface and never appear in logs or error messages
+- Changing a service address requires entering the key again. A restored backup that points a service at another host does not get the key either
+- Connections that carry a key must be encrypted, unless the service runs on your own computer or local network
+- Every connection has a time limit and a size limit, and redirects cannot carry a key to another site
+- Images load only from the app's own image folder, and external links can only open web pages
+- Packages with known vulnerabilities are updated, with a weekly automatic check from now on
+
+### Known limitations
+- After each update, macOS asks for permission the first time a key is read, because the app is not signed. Choose "Always Allow"
 
 ## [2.0.1] - 2025-11-05
 

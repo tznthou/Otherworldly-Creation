@@ -45,6 +45,17 @@ Rust 端的 `tauri` 版本與 NPM 端的 `@tauri-apps/*` 套件版本必須精�
 - `npm list @tauri-apps/api` 確認 `package-lock.json` 的實際版本
 - `Cargo.toml` 的 plugin 版本與 NPM 對應套件一致
 
+## 依賴稽核
+
+`.github/workflows/audit.yml` 每週一檢查前後端套件的已知漏洞，改到鎖定檔的 PR 也會跑。本機執行：
+
+```bash
+npm audit --omit=dev --audit-level=high
+(cd src-tauri && cargo audit)
+```
+
+暫時不處理的項目寫在 `src-tauri/.cargo/audit.toml`，每一條都要寫原因。不要全量 `cargo update`，會動到精確鎖定的 Tauri 套件；只更新有漏洞的那一個：`cargo update -p 套件名`。
+
 ## 程式碼統計
 
 ```bash

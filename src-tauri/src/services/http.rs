@@ -253,7 +253,10 @@ mod tests {
             "http://localhost.example.com",
             "file:///etc/passwd",
             "javascript:alert(1)",
+            "ftp://example.com",
             "https://user:pass@example.com",
+            "https://user@example.com",
+            "https://:pass@example.com",
             "api.example.com",
         ] {
             assert!(check_endpoint(Some(bad), true).is_err(), "{}", bad);
