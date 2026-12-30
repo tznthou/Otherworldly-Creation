@@ -285,7 +285,7 @@ export const RelationshipEditor: React.FC<RelationshipEditorProps> = ({
             {/* 關係描述 */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-sm font-medium text-gray-700">
+                <label className="block text-sm font-medium text-gray-300">
                   關係描述 <span className="text-red-500">*</span>
                 </label>
                 <span className="text-xs text-gray-400">

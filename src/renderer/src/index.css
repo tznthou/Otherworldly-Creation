@@ -37,17 +37,6 @@
   --default-ring-color: var(--color-blue-500);
   
   /* 創世紀元主題色彩系統 */
-  --color-cosmic-50: #f0f4ff;
-  --color-cosmic-100: #e0e9ff;
-  --color-cosmic-200: #c7d6ff;
-  --color-cosmic-300: #a5b8ff;
-  --color-cosmic-400: #8191ff;
-  --color-cosmic-500: #6366f1;
-  --color-cosmic-600: #4f46e5;
-  --color-cosmic-700: #4338ca;
-  --color-cosmic-800: #3730a3;
-  --color-cosmic-900: #312e81;
-  --color-cosmic-950: #0A1128;
 
   --color-gold-50: #fffbeb;
   --color-gold-100: #fef3c7;
@@ -428,11 +417,7 @@
   }
   
   body {
-    @apply bg-cosmic-950 text-white;
-    background-image: 
-      radial-gradient(circle at 20% 80%, rgba(120, 119, 198, 0.3) 0%, transparent 50%),
-      radial-gradient(circle at 80% 20%, rgba(255, 215, 0, 0.15) 0%, transparent 50%),
-      radial-gradient(circle at 40% 40%, rgba(106, 13, 173, 0.2) 0%, transparent 50%);
+    @apply bg-bg-dark text-white;
     min-height: 100vh;
   }
   
@@ -442,7 +427,7 @@
   }
   
   ::-webkit-scrollbar-track {
-    @apply bg-cosmic-900;
+    @apply bg-bg-dark;
   }
   
   ::-webkit-scrollbar-thumb {
@@ -472,42 +457,16 @@
     @apply bg-red-900/20 hover:bg-red-900/30 text-red-400 font-sans-tc border border-red-500/30 hover:border-red-500/50
            px-6 py-2 rounded-2xl transition-all duration-300 hover:-translate-y-0.5;
   }
-  
-  /* 輸入框樣式 */
-  .input-primary {
-    @apply bg-bg-dark border border-warm-gold/20 text-text-primary placeholder-text-secondary font-sans-tc
-           px-4 py-2 rounded-2xl focus:outline-none focus:border-warm-gold/50 focus:ring-2 focus:ring-warm-gold/30
-           transition-all duration-300;
-  }
-
-  .textarea-primary {
-    @apply bg-bg-dark border border-warm-gold/20 text-text-primary placeholder-text-secondary font-sans-tc
-           px-4 py-2 rounded-2xl focus:outline-none focus:border-warm-gold/50 focus:ring-2 focus:ring-warm-gold/30
-           transition-all duration-200 resize-none;
-  }
-  
-  /* 卡片樣式 */
+    /* 卡片樣式 */
   .card {
-    @apply bg-cosmic-900/50 backdrop-blur-sm border border-cosmic-700 rounded-xl p-6
+    @apply bg-bg-light/50 border border-warm-gold/10 rounded-xl p-6
            shadow-xl hover:shadow-2xl transition-all duration-300;
   }
   
   .card-hover {
     @apply hover:border-gold-500/50 hover:shadow-gold-500/10;
   }
-  
-  /* 魔法陣動畫 */
-  .magic-circle {
-    @apply absolute opacity-10 pointer-events-none;
-    animation: magic-circle 20s linear infinite;
-  }
-  
-  /* 浮動動畫 */
-  .float-animation {
-    animation: float 6s ease-in-out infinite;
-  }
-  
-  /* 發光效果 */
+    /* 浮動動畫 */  /* 發光效果 */
   .glow-effect {
     @apply shadow-lg;
     box-shadow: 0 0 20px rgba(255, 215, 0, 0.3);
@@ -516,51 +475,10 @@
   .glow-effect:hover {
     box-shadow: 0 0 30px rgba(255, 215, 0, 0.5);
   }
-  
-  /* 脈衝發光效果 */
-  .pulse-glow {
-    animation: pulse-glow 2s ease-in-out infinite alternate;
-  }
-  
-  /* 閃爍效果 */
-  .twinkle {
-    animation: twinkle 3s ease-in-out infinite;
-  }
-  
-  /* 漸現效果 */
-  .fade-in {
-    animation: fade-in 0.5s ease-out;
-  }
-  
-  /* 滑入效果 */
-  .slide-in-left {
-    animation: slide-in-left 0.3s ease-out;
-  }
-  
-  .slide-in-right {
+    /* 閃爍效果 */  /* 漸現效果 */  /* 滑入效果 */  .slide-in-right {
     animation: slide-in-right 0.3s ease-out;
   }
-  
-  .slide-in-up {
-    animation: slide-in-up 0.3s ease-out;
-  }
-  
-  /* 縮放效果 */
-  .scale-in {
-    animation: scale-in 0.2s ease-out;
-  }
-  
-  /* 旋轉發光效果 */
-  .rotate-glow {
-    animation: rotate-glow 4s linear infinite;
-  }
-  
-  /* 呼吸效果 */
-  .breathe {
-    animation: breathe 4s ease-in-out infinite;
-  }
-  
-  /* 標題樣式 */
+    /* 縮放效果 */  /* 旋轉發光效果 */  /* 呼吸效果 */  /* 標題樣式 */
   .title-cosmic {
     @apply font-cosmic text-gold-500 tracking-wider;
     text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
@@ -569,77 +487,28 @@
   /* 導航樣式 */
   .nav-item {
     @apply flex items-center px-4 py-3 rounded-lg transition-all duration-200
-           hover:bg-cosmic-800 hover:text-gold-400 cursor-pointer
+           hover:bg-bg-light hover:text-gold-400 cursor-pointer
            min-w-0 overflow-hidden;
   }
   
   .nav-item.active {
     @apply bg-gold-500/20 text-gold-400 border-r-2 border-gold-500;
   }
-  
-  /* 編輯器樣式 */
-  .editor-container {
-    @apply bg-cosmic-900/30 border border-cosmic-700 rounded-lg p-4
-           focus-within:border-gold-500 transition-all duration-200;
-  }
-  
-  /* 載入動畫 */
-  .loading-dots {
-    @apply inline-flex space-x-1;
-  }
-  
-  .loading-dots span {
+    /* 載入動畫 */  .loading-dots span {
     @apply w-2 h-2 bg-gold-500 rounded-full animate-pulse;
     animation-delay: calc(var(--i) * 0.2s);
   }
-  
-  /* 工具提示 */
-  .tooltip {
-    @apply absolute z-50 px-2 py-1 text-xs bg-cosmic-800 text-white rounded
-           border border-cosmic-600 shadow-lg pointer-events-none;
-  }
-  
-  /* 模態框 */
-  .modal-overlay {
-    @apply fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center;
-  }
-  
-  .modal-content {
-    @apply bg-cosmic-900 border border-cosmic-700 rounded-xl shadow-2xl
+    /* 模態框 */  .modal-content {
+    @apply bg-bg-dark border border-warm-gold/10 rounded-xl shadow-2xl
            max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto;
   }
 }
 
 /* 工具類 */
-@layer utilities {
-  .text-shadow {
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
-  }
-  
-  .text-glow {
+@layer utilities {  .text-glow {
     text-shadow: 0 0 10px currentColor;
   }
-  
-  .backdrop-cosmic {
-    backdrop-filter: blur(10px);
-    background: rgba(10, 17, 40, 0.8);
-  }
-  
-  /* 隱藏滾動條但保持功能 */
-  .scrollbar-hide {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-  
-  .scrollbar-hide::-webkit-scrollbar {
+    /* 隱藏滾動條但保持功能 */  .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
-  
-  /* 選擇文字樣式 */
-  .selectable {
-    -webkit-user-select: text;
-    -moz-user-select: text;
-    -ms-user-select: text;
-    user-select: text;
   }
-}

@@ -14,28 +14,6 @@ interface AIState {
   generating: boolean;
   currentModel: string | null;
   availableModels: string[];
-  modelSizes: Record<string, number>;
-  serviceStatus: {
-    service: {
-      available: boolean;
-      version?: string;
-      error?: string;
-    };
-    models: {
-      count: number;
-      list: string[];
-    };
-    lastChecked: Date | null;
-  } | null;
-  modelsInfo: {
-    success: boolean;
-    models: Array<{
-      name: string;
-      size: number;
-      modified_at: string;
-    }>;
-    error?: string;
-  } | null;
   
   // Multi-provider state
   providers: AIProvider[];
@@ -56,13 +34,10 @@ const initialState: AIState = {
   // Legacy Ollama support (for backward compatibility)
   isOllamaConnected: false,
   isInitializing: false,
-  serviceStatus: null,
   
   // Model management
   availableModels: [],
-  modelsInfo: null,
   currentModel: null,
-  modelSizes: {},
   
   // Generation state
   generating: false,
@@ -89,84 +64,6 @@ export const checkOllamaService = createAsyncThunk(
       });
       return rejectWithValue(false);
     }
-  }
-);
-
-// 延遲初始化 AI 服務（背景執行，不阻塞 UI）
-export const initializeAIServiceLazy = createAsyncThunk(
-  'ai/initializeAIServiceLazy',
-  async (_, { dispatch }) => {
-    try {
-      log.debug('Redux: 開始延遲 AI 服務初始化...');
-      
-      // 先快速檢查 Ollama 服務
-      const isConnected = await dispatch(checkOllamaService()).unwrap();
-      
-      if (isConnected) {
-        // 如果連接成功，背景載入模型列表
-        log.debug('Redux: Ollama 已連接，載入模型列表...');
-        await dispatch(fetchModelsInfo());
-      }
-      
-      return isConnected;
-    } catch (error) {
-      log.warn('Redux: 延遲 AI 初始化失敗:', error);
-      // 不返回錯誤，允許應用程式繼續運行
-      return false;
-    }
-  }
-);
-
-export const fetchServiceStatus = createAsyncThunk(
-  'ai/fetchServiceStatus',
-  async (_, { rejectWithValue }) => {
-    try {
-      log.debug('Redux: 獲取服務狀態...');
-      const status = await api.ai.getServiceStatus();
-      log.debug('Redux: 服務狀態結果:', status);
-      return status;
-    } catch (error) {
-      log.error('Redux: 獲取服務狀態失敗:', error);
-      return rejectWithValue(null);
-    }
-  }
-);
-
-export const fetchAvailableModels = createAsyncThunk(
-  'ai/fetchAvailableModels',
-  async (_, { rejectWithValue }) => {
-    try {
-      log.debug('Redux: 獲取可用模型...');
-      const models = await api.ai.listModels();
-      log.debug('Redux: 可用模型結果:', models);
-      return models;
-    } catch (error) {
-      log.error('Redux: 獲取可用模型失敗:', error);
-      return rejectWithValue([]);
-    }
-  }
-);
-
-export const fetchModelsInfo = createAsyncThunk(
-  'ai/fetchModelsInfo',
-  async (_, { rejectWithValue }) => {
-    try {
-      log.debug('Redux: 獲取模型詳細資訊...');
-      const modelsInfo = await api.ai.getModelsInfo();
-      log.debug('Redux: 模型詳細資訊結果:', modelsInfo);
-      return modelsInfo;
-    } catch (error) {
-      log.error('Redux: 獲取模型詳細資訊失敗:', error);
-      return rejectWithValue(null);
-    }
-  }
-);
-
-export const checkModelAvailability = createAsyncThunk(
-  'ai/checkModelAvailability',
-  async (modelName: string) => {
-    const result = await api.ai.checkModelAvailability(modelName);
-    return { modelName, ...result };
   }
 );
 
@@ -339,106 +236,6 @@ const aiSlice = createSlice({
         forgetModelsWithoutProvider(state);
       })
 
-      // initializeAIServiceLazy
-      .addCase(initializeAIServiceLazy.fulfilled, (state, action) => {
-        state.isOllamaConnected = action.payload;
-        if (!action.payload) forgetModelsWithoutProvider(state);
-      })
-      .addCase(initializeAIServiceLazy.rejected, (state) => {
-        // 延遲初始化失敗不影響應用程式運行
-        state.isOllamaConnected = false;
-      })
-
-      // fetchServiceStatus
-      .addCase(fetchServiceStatus.fulfilled, (state, action) => {
-        const payload = action.payload as { 
-          service?: { available?: boolean; version?: string; error?: string };
-          models?: { count?: number; list?: string[] };
-        };
-        state.serviceStatus = {
-          service: {
-            available: payload.service?.available || false,
-            version: payload.service?.version,
-            error: payload.service?.error
-          },
-          models: {
-            count: payload.models?.count || 0,
-            list: payload.models?.list || []
-          },
-          lastChecked: new Date()
-        };
-        state.isOllamaConnected = payload.service?.available || false;
-        if (!payload.service?.available) forgetModelsWithoutProvider(state);
-      })
-      .addCase(fetchServiceStatus.rejected, (state, action) => {
-        state.error = action.error.message || '獲取服務狀態失敗';
-        state.isOllamaConnected = false;
-      })
-      
-      // fetchAvailableModels
-      .addCase(fetchAvailableModels.fulfilled, (state, action) => {
-        state.availableModels = action.payload;
-        // 🔧 修復：在多提供商模式下不自動選擇模型
-        // 保留向後兼容性：只有在沒有多提供商時才自動選擇
-        if (!state.currentModel && action.payload.length > 0 && state.providers.length === 0) {
-          // 僅在單提供商（舊Ollama）模式下自動選擇
-          state.currentModel = action.payload[0];
-        }
-      })
-      .addCase(fetchAvailableModels.rejected, (state, action) => {
-        state.error = action.error.message || '獲取模型列表失敗';
-        state.availableModels = [];
-      })
-
-      // fetchModelsInfo
-      .addCase(fetchModelsInfo.fulfilled, (state, action) => {
-        interface ModelInfo { name: string; size: number; modified_at: string; }
-        const payload = action.payload as { success?: boolean; models?: ModelInfo[]; error?: string } | ModelInfo[];
-        
-        if (Array.isArray(payload)) {
-          // 直接返回模型列表的情況
-          state.modelsInfo = {
-            success: true,
-            models: payload,
-            error: undefined
-          };
-          state.availableModels = payload.map(m => m.name);
-          // 🔧 修復：僅在單提供商模式下自動選擇
-          if (!state.currentModel && payload.length > 0 && state.providers.length === 0) {
-            state.currentModel = payload[0].name;
-          }
-        } else {
-          // 返回包含 success 字段的對象
-          state.modelsInfo = {
-            success: payload.success || true,
-            models: payload.models || [],
-            error: payload.error
-          };
-          const models = payload.models || [];
-          if (models.length > 0) {
-            state.availableModels = models.map(m => m.name);
-            // 🔧 修復：僅在單提供商模式下自動選擇
-            if (!state.currentModel && state.providers.length === 0) {
-              state.currentModel = models[0].name;
-            }
-          } else {
-            state.availableModels = [];
-          }
-        }
-      })
-      .addCase(fetchModelsInfo.rejected, (state, action) => {
-        state.error = action.error.message || '獲取模型資訊失敗';
-        state.modelsInfo = null;
-      })
-
-      // checkModelAvailability
-      .addCase(checkModelAvailability.fulfilled, (state, action) => {
-        // 可以在這裡處理特定模型的可用性狀態
-        if (!action.payload.isAvailable && state.currentModel === action.payload.modelName) {
-          state.currentModel = null;
-        }
-      })
-      
       // Multi-provider reducers
       // fetchAIProviders
       .addCase(fetchAIProviders.fulfilled, (state, action) => {

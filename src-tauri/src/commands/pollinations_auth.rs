@@ -4,9 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::database::connection::create_connection;
-use crate::services::illustration::pollinations_api::{
-    PollinationsApiService, PollinationsModel, PollinationsRequest,
-};
+use crate::services::image_ai::{ImageClient, ImageService};
 use crate::services::key_store::{
     system_store, SecretStore, IN_KEYCHAIN, POLLINATIONS_ACCOUNT,
 };
@@ -76,7 +74,8 @@ fn remove_token(conn: &mut Connection, store: &dyn SecretStore) -> Result<bool, 
     Ok(removed > 0)
 }
 
-fn active_token(conn: &Connection, store: &dyn SecretStore) -> Result<Option<String>, String> {
+/// 後端產圖時使用
+pub fn active_token(conn: &Connection, store: &dyn SecretStore) -> Result<Option<String>, String> {
     let stored: Option<String> = conn
         .query_row(
             "SELECT api_token FROM pollinations_tokens
@@ -93,12 +92,6 @@ fn active_token(conn: &Connection, store: &dyn SecretStore) -> Result<Option<Str
         // 還沒能搬進鑰匙圈的舊資料
         _ => Ok(stored),
     }
-}
-
-/// 後端產圖時使用
-pub fn get_active_pollinations_token() -> Result<Option<String>, String> {
-    let conn = create_connection().map_err(|e| e.to_string())?;
-    active_token(&conn, system_store())
 }
 
 /// 儲存 Pollinations API token
@@ -122,39 +115,26 @@ pub async fn remove_pollinations_token() -> Result<bool, String> {
     remove_token(&mut conn, system_store())
 }
 
-/// 實際產一張小圖來確認 token 能不能用。沒有傳 token 時測已經存好的那組。
+async fn check(client: ImageClient) -> TokenTestResult {
+    match client.check_key().await {
+        Ok(true) => TokenTestResult { valid: true, message: "金鑰可以使用".to_string() },
+        Ok(false) => TokenTestResult { valid: false, message: "金鑰已經停用或過期".to_string() },
+        Err(e) => TokenTestResult { valid: false, message: e.to_string() },
+    }
+}
+
+/// 問服務這把金鑰能不能用，不產圖。沒有傳金鑰時測已經存好的那組。
 #[tauri::command]
 pub async fn test_pollinations_token(token: Option<String>) -> Result<TokenTestResult, String> {
     let token = match token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
         Some(token) => token,
-        None => get_active_pollinations_token()?.ok_or("請先輸入 API token")?,
-    };
-    let service = PollinationsApiService::with_token(token).map_err(|e| e.to_string())?;
-    let outcome = service
-        .generate_image(PollinationsRequest {
-            prompt: "test".to_string(),
-            width: Some(256),
-            height: Some(256),
-            model: Some(PollinationsModel::GptImage),
-            seed: Some(42),
-            ..Default::default()
-        })
-        .await;
-
-    Ok(match outcome {
-        Ok(_) => TokenTestResult { valid: true, message: "token 可以使用".to_string() },
-        Err(e) => {
-            let detail = e.to_string();
-            let message = if detail.contains("401") {
-                "token 無效或已過期".to_string()
-            } else if detail.contains("403") {
-                "這組 token 沒有使用這個模型的權限".to_string()
-            } else {
-                format!("沒有測出結果：{}", detail)
-            };
-            TokenTestResult { valid: false, message }
+        None => {
+            let conn = create_connection().map_err(|e| e.to_string())?;
+            active_token(&conn, system_store())?.ok_or("請先輸入金鑰")?
         }
-    })
+    };
+    let client = ImageClient::new(ImageService::Pollinations, Some(token), None).map_err(|e| e.to_string())?;
+    Ok(check(client).await)
 }
 
 #[cfg(test)]

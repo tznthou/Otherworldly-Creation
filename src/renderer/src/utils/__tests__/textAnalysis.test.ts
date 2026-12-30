@@ -1,7 +1,5 @@
 import type { Descendant } from 'slate';
-import {
-  analyzeChapterDialogues, analyzePace, detectConflictPoints, slateToPlainText,
-} from '../nlpUtils';
+import { cluesIn, extractDialogues, linesOf, rhythmOf, slateToPlainText } from '../nlpUtils';
 
 const paragraphs = (...texts: string[]) =>
   texts.map(text => ({ type: 'paragraph', children: [{ text }] })) as unknown as Descendant[];
@@ -9,11 +7,11 @@ const paragraphs = (...texts: string[]) =>
 const cast = [{ id: 'ming', name: '小明' }, { id: 'mei', name: '林美', aliases: ['阿美'] }];
 
 const speakers = (...texts: string[]) => {
-  const { characterDialogues, unassignedDialogues } = analyzeChapterDialogues(paragraphs(...texts), 'c1', cast);
-  return {
-    ...Object.fromEntries([...characterDialogues].map(([id, lines]) => [id, lines.map(line => line.dialogue)])),
-    ...(unassignedDialogues.length ? { unknown: unassignedDialogues.map(line => line.dialogue) } : {}),
-  };
+  const spoken: Record<string, string[]> = {};
+  for (const { speakerId = 'unknown', dialogue } of extractDialogues(slateToPlainText(paragraphs(...texts)), cast)) {
+    (spoken[speakerId] ??= []).push(dialogue);
+  }
+  return spoken;
 };
 
 describe('誰說了這句話', () => {
@@ -32,22 +30,48 @@ describe('誰說了這句話', () => {
   });
 });
 
-describe('中文斷句', () => {
-  it('每個句子各算各的，不會整段當成一句', () => {
-    const found = detectConflictPoints('他們爭吵。天亮了。敵人發動攻擊！');
-    expect(found.map(({ context }) => context.trim()).sort()).toEqual(['他們爭吵。', '敵人發動攻擊！'].sort());
-    expect(found.find(({ context }) => context.includes('敵人'))?.position).toBe('他們爭吵。天亮了。'.length);
+describe('一個角色在各章的台詞', () => {
+  const chapter = (id: string, ...texts: string[]) => ({ id, title: id, content: paragraphs(...texts) });
+
+  it('寫明是誰說的和附近提到的分開，沒有台詞的章節不列', () => {
+    expect(linesOf(cast[1], cast, [
+      chapter('一', '林美說：「走吧。」', '阿美推開門。', '「誰？」'),
+      chapter('二', '小明說：「等等。」'),
+      chapter('三', '「早。」林美說。'),
+    ])).toEqual([
+      { id: '一', title: '一', said: ['走吧。'], nearby: ['誰？'] },
+      { id: '三', title: '三', said: ['早。'], nearby: [] },
+    ]);
   });
 
-  it('短句緊湊、長句緩慢', () => {
-    const fast = analyzePace('他跑。她追。門撞開。他跳下去。'.repeat(20));
-    const slow = analyzePace(`${'那是一座很久以前就已經荒廢而且再也沒有任何人願意提起的安靜古老城市'}。`.repeat(20));
-    expect(fast.overallPace).toBe('fast');
-    expect(slow.overallPace).toBe('slow');
+  it('別人說的話提到這個角色，不算他的', () => {
+    expect(linesOf(cast[1], cast, [chapter('一', '老闆看著林美，說：「歡迎。」', '老闆說：「林美，坐。」')])
+      .flatMap(({ nearby }) => nearby)).toEqual([]);
+  });
+});
+
+describe('衝突和伏筆的線索', () => {
+  it('每個句子各算各的，照稿子的順序', () => {
+    expect(cluesIn('他們爭吵。天亮了。敵人發動攻擊！原來那是預言。')).toEqual([
+      { kind: 'conflict', label: '人際', words: ['爭吵'], sentence: '他們爭吵。' },
+      { kind: 'conflict', label: '外在', words: ['攻擊', '敵人'], sentence: '敵人發動攻擊！' },
+      { kind: 'setup', label: '事件', words: ['預言'], sentence: '原來那是預言。' },
+      { kind: 'payoff', label: '人物', words: ['原來'], sentence: '原來那是預言。' },
+    ]);
+  });
+
+  it('沒有就是沒有', () => {
+    expect(cluesIn('天亮了。')).toEqual([]);
+  });
+});
+
+describe('節奏', () => {
+  it('算出平均句長和對話比例，空白不算字', () => {
+    expect(rhythmOf('他跑。她追。\n 「走！」')).toEqual({ sentences: 3, sentenceLength: 3, dialogueShare: 0.4 });
   });
 
   it('沒有內容時不會算出 NaN', () => {
-    expect(analyzePace('').paceScore).toBeGreaterThan(0);
+    expect(rhythmOf('')).toEqual({ sentences: 0, sentenceLength: 0, dialogueShare: 0 });
   });
 });
 

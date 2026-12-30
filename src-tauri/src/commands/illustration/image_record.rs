@@ -49,7 +49,7 @@ pub struct ImageRecord {
     pub in_trash: bool,
 }
 
-fn local_file(stored: Option<String>) -> Option<String> {
+pub fn local_file(stored: Option<String>) -> Option<String> {
     stored.filter(|s| {
         !s.trim().is_empty() && !s.starts_with("http://") && !s.starts_with("https://")
     })
@@ -85,7 +85,7 @@ pub fn find_image_record(conn: &Connection, image_id: &str) -> Result<ImageRecor
     Err(format!("找不到圖片: {}", image_id))
 }
 
-/// 列出屬於某個專案、而且沒有被刪除的圖片檔名
+/// 列出屬於某個專案、已經採用而且沒有被刪除的圖片檔名
 ///
 /// 所有專案的圖片放在同一個目錄，匯出 EPUB 或 PDF 時必須靠這份清單篩選，
 /// 否則匯出任一本書都會夾帶其他作品尚未公開的插畫。
@@ -97,7 +97,7 @@ pub fn project_image_filenames(
     for table in ImageTable::ALL {
         let sql = format!(
             "SELECT {} FROM {} WHERE project_id = ?1 AND deleted_at IS NULL
-               AND COALESCE(is_permanently_deleted, 0) = 0",
+               AND COALESCE(is_permanently_deleted, 0) = 0 AND COALESCE(status, '') <> 'draft'",
             table.file_column(),
             table.name(),
         );
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn project_filenames_exclude_other_projects_and_deleted_images() {
+    fn project_filenames_exclude_other_projects_deleted_images_and_drafts() {
         let conn = test_db();
         for table in ImageTable::ALL {
             let n = table.name();
@@ -190,6 +190,9 @@ mod tests {
             insert_image(&conn, table, &format!("{n}-gone"), "p1", Some(&format!("{n}-gone.jpg")));
             conn.execute(&format!("UPDATE {n} SET deleted_at = CURRENT_TIMESTAMP WHERE id = '{n}-trash'"), []).unwrap();
             conn.execute(&format!("UPDATE {n} SET is_permanently_deleted = 1 WHERE id = '{n}-gone'"), []).unwrap();
+            insert_image(&conn, table, &format!("{n}-draft"), "p1", Some(&format!("{n}-draft.jpg")));
+            conn.execute(&format!("UPDATE {n} SET status = 'draft' WHERE id = '{n}-draft'"), []).unwrap();
+            conn.execute(&format!("UPDATE {n} SET status = NULL WHERE id = '{n}-mine'"), []).unwrap();
         }
 
         let mut names: Vec<_> = project_image_filenames(&conn, "p1").unwrap().into_iter().collect();

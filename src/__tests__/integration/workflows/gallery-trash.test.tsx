@@ -30,13 +30,9 @@ const image = (id: string) => ({
   model: 'flux',
   width: 1024,
   height: 768,
-  enhance: false,
   status: 'completed',
   created_at: '2026-08-05T00:00:00Z',
-  is_favorite: false,
   provider: 'pollinations',
-  is_free: true,
-  is_confirmed: true,
 });
 
 function fakeBackend(ids: string[], undeletable: string[] = []) {
@@ -55,7 +51,7 @@ function fakeBackend(ids: string[], undeletable: string[] = []) {
     message: `${verb} ${done.length} 張${failed.length ? '，1 張失敗: 檔案被鎖住' : ''}`,
   });
 
-  mockTauriCommand('get_illustration_history', () => ({ success: true, illustrations: live }));
+  mockTauriCommand('get_illustration_history', () => live);
   mockTauriCommand('get_deleted_illustrations', args => {
     calls.push(['get_deleted_illustrations', args]);
     return trash.map(i => ({

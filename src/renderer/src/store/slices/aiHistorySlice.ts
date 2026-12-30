@@ -31,17 +31,6 @@ const initialState: AIHistoryState = {
 };
 
 // 異步 thunks
-export const createAIHistory = createAsyncThunk(
-  'aiHistory/create',
-  async (history: Omit<AIGenerationHistory, 'id' | 'createdAt' | 'selected'>) => {
-    const result = await api.aiHistory.create({
-      ...history,
-      selected: false
-    });
-    return result;
-  }
-);
-
 export const queryAIHistory = createAsyncThunk(
   'aiHistory/query',
   async (params: {
@@ -98,24 +87,6 @@ const aiHistorySlice = createSlice({
     },
   },
   extraReducers: (builder) => {
-    // 創建歷史記錄
-    builder
-      .addCase(createAIHistory.pending, (state) => {
-        state.isLoading = true;
-        state.error = null;
-      })
-      .addCase(createAIHistory.fulfilled, (state, action) => {
-        state.isLoading = false;
-        state.histories.unshift(action.payload);
-        if (action.payload.projectId === state.currentProjectHistories[0]?.projectId) {
-          state.currentProjectHistories.unshift(action.payload);
-        }
-      })
-      .addCase(createAIHistory.rejected, (state, action) => {
-        state.isLoading = false;
-        state.error = action.error.message || '創建 AI 歷史記錄失敗';
-      });
-
     // 查詢歷史記錄
     builder
       .addCase(queryAIHistory.pending, (state) => {

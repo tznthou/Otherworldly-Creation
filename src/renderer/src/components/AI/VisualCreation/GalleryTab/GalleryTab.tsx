@@ -1,16 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { convertFileSrc } from '@tauri-apps/api/core';
 import { SafeImage } from '../../../UI/SafeImage';
 import SimpleErrorBoundary from '../../../UI/SimpleErrorBoundary';
 import type { RootState, AppDispatch } from '../../../../store/store';
 import type { IllustrationHistoryItem } from '../../../../types/illustration';
-import { setSelectedImageIds } from '../../../../store/slices/visualCreationSlice';
+import { draftsHandled, fetchDrafts, setSelectedImageIds } from '../../../../store/slices/visualCreationSlice';
 import { addNotification } from '../../../../store/slices/notificationSlice';
 import { api } from '../../../../api';
 import { formatDateTime } from '../../../../utils/dateUtils';
-import { logger } from '../../../../services/logService';
-import BatchExportPanel from '../panels/BatchExportPanel';
 import { EbookPreparationPanel } from '../EbookPreparation/EbookPreparationPanel';
 import { createPortal } from 'react-dom';
 import DeleteConfirmationModal from '../DeleteConfirmation/DeleteConfirmationModal';
@@ -19,6 +16,9 @@ import { useGalleryData } from '../../../../hooks/gallery/useGalleryData';
 import GalleryHeader, { type GallerySort } from './components/GalleryHeader';
 import { GalleryContent } from './components/GalleryContent';
 import TrashPanel from './components/TrashPanel';
+import ExportImagesDialog from './components/ExportImagesDialog';
+import { serviceName } from '../../../../utils/illustrationLabels';
+import { illustrationName } from '../../../../utils/illustrationName';
 import { createLogger } from '../../../../utils/logger';
 
 // 創建模組專用 logger
@@ -32,7 +32,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   const dispatch = useDispatch<AppDispatch>();
   
   // Redux 狀態
-  const { isExporting, exportProgress, selectedImageIds } = useSelector((state: RootState) => state.visualCreation);
+  const { drafts, selectedImageIds } = useSelector((state: RootState) => state.visualCreation);
   const currentProject = useSelector((state: RootState) => state.projects.currentProject);
   const characters = useSelector((state: RootState) => state.characters.characters);
   
@@ -48,8 +48,8 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   // 本地狀態
   const selectedImages = useMemo(() => new Set(selectedImageIds), [selectedImageIds]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [filterProvider, setFilterProvider] = useState<'all' | 'pollinations' | 'imagen'>('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'completed' | 'failed'>('all');
+  const [filterProvider, setFilterProvider] = useState('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | IllustrationHistoryItem['status']>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState<GallerySort>('date');
 
@@ -67,12 +67,12 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   // 項目角色映射
   const projectCharacters = characters.filter(c => c.projectId === currentProject?.id);
 
-  // 當專案變更時重新獲取數據
+  // 換書，或是草稿有變動（畫好、採用、丟掉）時重新讀
   useEffect(() => {
     if (currentProject) {
       fetchIllustrationHistory();
     }
-  }, [currentProject, fetchIllustrationHistory]);
+  }, [currentProject, fetchIllustrationHistory, drafts]);
 
   // 過濾和排序插畫
   const getFilteredIllustrations = () => {
@@ -111,6 +111,8 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   };
 
   const filteredIllustrations = getFilteredIllustrations();
+  const selectedDrafts = illustrationHistory.filter(item => item.status === 'draft' && selectedImages.has(item.id));
+  const providers = [...new Set(illustrationHistory.map(item => item.provider))];
   
   const handlePreviewImage = useCallback((imageId: string) => {
     setPreviewImage(illustrationHistory.find(item => item.id === imageId) ?? null);
@@ -143,6 +145,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       const deleted = new Set(response.deletedImageIds);
       updateIllustrationHistory(prev => prev.filter(item => !deleted.has(item.id)));
       dispatch(setSelectedImageIds(response.failedImageIds));
+      dispatch(draftsHandled(response.deletedImageIds));
       dispatch(addNotification({
         type: response.failedCount === 0 ? 'success' : 'error',
         title: response.failedCount === 0 ? '刪除完成' : '有圖片沒刪掉',
@@ -229,7 +232,32 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       return;
     }
 
+    if (selectedDrafts.length > 0) {
+      dispatch(addNotification({
+        type: 'warning',
+        title: '選到的圖裡有草稿',
+        message: `有 ${selectedDrafts.length} 張還是草稿，匯出電子書時不會放進去。先按「採用草稿」再排版`,
+      }));
+      return;
+    }
+
     setShowEbookPreparationPanel(true);
+  };
+
+  const handleAdoptSelected = async () => {
+    const ids = selectedDrafts.map(({ id }) => id);
+    try {
+      const adopted = await api.illustration.adopt(ids);
+      dispatch(draftsHandled(adopted));
+      dispatch(addNotification(adopted.length === ids.length
+        ? { type: 'success', title: `已採用 ${adopted.length} 張`, message: '匯出電子書時會放進去' }
+        : { type: 'error', title: '有草稿沒有採用', message: `採用了 ${adopted.length} 張，另外 ${ids.length - adopted.length} 張已經不是草稿`, duration: 0 }));
+      refetchData();
+    } catch (error) {
+      dispatch(addNotification({
+        type: 'error', title: '沒有採用', message: error instanceof Error ? error.message : String(error), duration: 0,
+      }));
+    }
   };
 
   const handleCloseEbookPreparation = () => {
@@ -280,27 +308,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
     };
   }, [previewImage, handlePreviewNavigation, handleClosePreview]);
 
-  // 準備數據
   const selectedImageIdsArray = Array.from(selectedImages);
-  const availableImages = filteredIllustrations.map(item => {
-    const imageUrl = item.full_path ? convertFileSrc(item.full_path) : '';
-
-    // 🔍 圖片路徑診斷 - 使用結構化日誌 (v1.3.3)
-    logger.imageDebug('GalleryTab', '生成 availableImages', {
-      id: item.id,
-      image_url: item.image_url,
-      image_path: item.image_path,
-      local_file_path: item.local_file_path,
-      full_path: item.full_path,
-      finalUrl: imageUrl
-    });
-
-    return {
-      id: item.id,
-      url: imageUrl || '',
-      name: item.display_name || item.original_prompt.slice(0, 30).replace(/[^\w\s-]/g, '').trim() || `illustration_${item.id}`
-    };
-  });
 
   return (
     <div className={`gallery-tab flex flex-col h-full min-h-screen ${className}`}>
@@ -320,8 +328,9 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
         viewMode={viewMode}
         setViewMode={setViewMode}
         toggleSelectAll={toggleSelectAll}
-        isExporting={isExporting}
-        exportProgress={exportProgress}
+        providers={providers}
+        selectedDraftCount={selectedDrafts.length}
+        onAdoptSelected={handleAdoptSelected}
         onOpenEbookPreparation={handleOpenEbookPreparation}
         onOpenBatchExport={handleOpenBatchExport}
         onDeleteSelected={handleDeleteSelected}
@@ -350,7 +359,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       {/* 使用提示 */}
       <div className="flex-shrink-0 mt-3 text-xs text-text-secondary">
         <p>💡 <strong>圖庫說明：</strong></p>
-        <p>• 點擊圖像可以選擇，支持批量操作（導出、刪除等）</p>
+        <p>• 點圖片可以選取，可以一次匯出、刪除好幾張</p>
         <p>• 搜索會比對提示詞和圖片名稱</p>
         <p>• 滑鼠移到圖片上，按 🔍 看大圖，ESC 關閉，← → 切換</p>
         <p>• 切換網格/列表視圖以適應不同的瀏覽需求</p>
@@ -402,7 +411,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
               {/* 圖像區域 */}
               <div className="flex-1 p-6 pb-0">
                 <SafeImage
-                  localFilePath={previewImage.full_path || previewImage.image_path}
+                  localFilePath={previewImage.full_path || previewImage.image_path || undefined}
                   alt={previewImage.original_prompt}
                   className="w-full h-full object-contain max-h-[60vh] rounded"
                   onLoad={() => log.debug('預覽圖像載入完成')}
@@ -416,14 +425,12 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1 min-w-0 mr-4">
                     <h3 className="text-lg font-semibold text-white mb-2 line-clamp-2">
-                      {previewImage.display_name || previewImage.enhanced_prompt || previewImage.original_prompt}
+                      {illustrationName(previewImage)}
                     </h3>
                     
                     <div className="flex flex-wrap gap-2 mb-3">
-                      <span className={`px-2 py-1 rounded-full text-xs ${
-                        previewImage.is_free ? 'bg-green-600 text-white' : 'bg-warm-gold text-white'
-                      }`}>
-                        {previewImage.provider === 'pollinations' ? 'Pollinations' : 'Imagen'}
+                      <span className="px-2 py-1 rounded-full text-xs bg-gold-600 text-bg-dark">
+                        {serviceName(previewImage.provider)}
                       </span>
                       <span className="px-2 py-1 rounded-full text-xs bg-bg-light text-white">
                         {previewImage.model}
@@ -448,45 +455,10 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
         </div>
       )}
       
-      {/* 批次導出模態框 */}
       {showBatchExportModal && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          onClick={handleCloseBatchExport}
-        >
-          <div 
-            className="relative w-full max-w-4xl max-h-[90vh] bg-bg-dark rounded-lg shadow-2xl border border-warm-gold/10 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between p-4 border-b border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm">
-              <div className="flex items-center space-x-3">
-                <div className="text-2xl">📦</div>
-                <div>
-                  <h2 className="text-xl font-serif-tc text-warm-gold">批次導出系統</h2>
-                  <p className="text-sm text-text-secondary/80">導出 {selectedImages.size} 張圖片，享受企業級批次處理體驗</p>
-                </div>
-              </div>
-              <button
-                onClick={handleCloseBatchExport}
-                className="w-8 h-8 flex items-center justify-center bg-bg-dark/80 hover:bg-bg-light text-white rounded-full transition-colors"
-                title="關閉"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="flex-1 overflow-auto">
-              <div className="p-6">
-                <BatchExportPanel
-                  selectedImageIds={selectedImageIdsArray}
-                  availableImages={availableImages}
-                  className="shadow-none border-none"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+        <ExportImagesDialog imageIds={selectedImageIdsArray} onClose={handleCloseBatchExport} />
       )}
-      
+
       {/* 電子書排版預備面板 */}
       {showEbookPreparationPanel && currentProject && createPortal(
         <div
@@ -514,7 +486,10 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
         <TrashPanel
           projectId={currentProject.id}
           onClose={() => setShowTrash(false)}
-          onChanged={refetchData}
+          onChanged={() => {
+            refetchData();
+            dispatch(fetchDrafts(currentProject.id));
+          }}
         />
       )}
 

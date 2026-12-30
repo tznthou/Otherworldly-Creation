@@ -26,8 +26,8 @@ interface UIState {
     epubGeneration: boolean; // EPUB 生成模態框
     pdfGeneration: boolean; // PDF 生成模態框
     aiIllustration: boolean; // AI 插畫生成模態框
-    characterAnalysis: boolean; // 角色分析模態框
-    plotAnalysis: boolean; // 劇情分析模態框
+    characterAnalysis: boolean; // 角色台詞
+    plotAnalysis: boolean; // 劇情線索
   };
   loading: {
     global: boolean;

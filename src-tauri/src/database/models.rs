@@ -102,6 +102,21 @@ pub struct UpdateChapterRequest {
     pub metadata: Option<String>, // JSON 格式的元數據（包含筆記等）
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct NewRelationship {
+    pub to_character_id: String,
+    pub relationship_type: String,
+    pub description: Option<String>,
+}
+
+/// 角色連同他對別人的關係
+#[derive(Debug, Clone, Serialize)]
+pub struct CharacterProfile {
+    #[serde(flatten)]
+    pub character: Character,
+    pub relationships: Vec<CharacterRelationship>,
+}
+
 // 新增角色的請求結構
 #[derive(Debug, Deserialize)]
 pub struct CreateCharacterRequest {
@@ -109,7 +124,7 @@ pub struct CreateCharacterRequest {
     pub name: String,
     pub description: Option<String>,
     pub attributes: Option<String>,
-    pub avatar_url: Option<String>,
+    pub relationships: Option<Vec<NewRelationship>>,
 }
 
 // 更新角色的請求結構
@@ -119,7 +134,8 @@ pub struct UpdateCharacterRequest {
     pub name: String,
     pub description: Option<String>,
     pub attributes: Option<String>,
-    pub avatar_url: Option<String>,
+    /// 沒給就不動；有給就換成這一份。只管這個角色對別人的關係，別人對他的不碰
+    pub relationships: Option<Vec<NewRelationship>>,
 }
 
 // AI 生成歷史記錄模型

@@ -1,1 +1,1 @@
-export { default as CreateTab } from './CreateTab';
+export { CreateTab } from './CreateTab';

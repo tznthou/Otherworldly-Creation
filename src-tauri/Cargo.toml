@@ -45,6 +45,7 @@ async-trait = "0.1"
 base64 = "0.21"
 html-escape = "0.2"
 url = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # EPUB generation dependencies
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3.8"

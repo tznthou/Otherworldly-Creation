@@ -18,26 +18,18 @@ const image = (name: string, model: string, day: number) => ({
   project_id: 'p1',
   original_prompt: `提示詞 ${name}`,
   display_name: name,
-  image_url: `https://example.test/${name}.png`,
   model,
   width: 1024,
   height: 768,
-  enhance: false,
   status: 'completed',
   created_at: `2026-08-0${day}T00:00:00Z`,
-  is_favorite: false,
   provider: 'pollinations',
-  is_free: true,
-  is_confirmed: true,
 });
 
 const shownNames = () => screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent);
 
 async function openAsList() {
-  mockTauriCommand('get_illustration_history', () => ({
-    success: true,
-    illustrations: [image('城堡', 'flux', 1), image('海邊', 'turbo', 3), image('森林', 'anime', 2)],
-  }));
+  mockTauriCommand('get_illustration_history', () => [image('城堡', 'flux', 1), image('海邊', 'turbo', 3), image('森林', 'anime', 2)]);
   renderWithProviders(<GalleryTab />, { preloadedState });
   fireEvent.click(screen.getByText('📋 列表'));
   await screen.findByText('城堡');
@@ -72,7 +64,7 @@ describe('瀏覽圖庫', () => {
     renderWithProviders(<GalleryTab />, { preloadedState });
     expect((await screen.findByRole('alert')).textContent).toContain('資料庫正被其他程式使用');
 
-    mockTauriCommand('get_illustration_history', () => ({ success: true, illustrations: [] }));
+    mockTauriCommand('get_illustration_history', () => []);
     fireEvent.click(screen.getByText('再試一次'));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });

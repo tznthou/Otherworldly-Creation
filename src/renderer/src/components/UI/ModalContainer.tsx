@@ -11,8 +11,7 @@ const CreateChapterModal = lazy(() => import('../Modals/CreateChapterModal'));
 const AISettingsModal = lazy(() => import('../Modals/AISettingsModal'));
 const TemplateManagerModal = lazy(() => import('../Modals/TemplateManagerModal'));
 const TemplateApplicationModal = lazy(() => import('../Modals/TemplateApplicationModal'));
-const SelectProjectForCharactersModal = lazy(() => import('../Modals/SelectProjectForCharactersModal'));
-const SelectProjectForPlotAnalysisModal = lazy(() => import('../Modals/SelectProjectForPlotAnalysisModal'));
+const SelectProjectModal = lazy(() => import('../Modals/SelectProjectModal'));
 const BackupManagerModal = lazy(() => import('../Modals/BackupManagerModal'));
 const HelpCenterModal = lazy(() => import('../Modals/HelpCenterModal'));
 const EPubGenerationModal = lazy(() => import('../Modals/EPubGenerationModal'));
@@ -66,8 +65,8 @@ const ModalContainer: React.FC = () => {
       {modals.aiSettings && <AISettingsModal />}
       {modals.templateManager && <TemplateManagerModal />}
       {modals.templateApplication && selectedTemplate && <TemplateApplicationModal template={selectedTemplate} />}
-      {modals.selectProjectForCharacters && <SelectProjectForCharactersModal />}
-      {modals.selectProjectForPlotAnalysis && <SelectProjectForPlotAnalysisModal />}
+      {modals.selectProjectForCharacters && <SelectProjectModal purpose="selectProjectForCharacters" />}
+      {modals.selectProjectForPlotAnalysis && <SelectProjectModal purpose="selectProjectForPlotAnalysis" />}
       {modals.backupManager && <BackupManagerModal />}
       {modals.helpCenter && <HelpCenterModal />}
       {modals.epubGeneration && <EPubGenerationModal />}
@@ -82,7 +81,6 @@ const ModalContainer: React.FC = () => {
       )}
       {modals.plotAnalysis && currentProject && currentChapter && (
         <PlotAnalysisModal
-          projectId={currentProject.id}
           chapters={chapters}
           currentChapter={currentChapter}
         />

@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk, PayloadAction, createSelector } from '@reduxjs/toolkit';
-import { NovelTemplate, TemplateType, TemplateFilters, TemplateSortOptions, TemplateState } from '../../types/template';
+import { NovelTemplate, TemplateFilters, TemplateSortOptions, TemplateState } from '../../types/template';
 import { templateService } from '../../services/templateService';
 
 const initialState: TemplateState = {
@@ -19,24 +19,6 @@ export const fetchAllTemplates = createAsyncThunk(
   'templates/fetchAll',
   async () => {
     return templateService.getAllTemplates();
-  }
-);
-
-export const fetchTemplatesByType = createAsyncThunk(
-  'templates/fetchByType',
-  async (type: TemplateType) => {
-    return templateService.getTemplatesByType(type);
-  }
-);
-
-export const fetchTemplateById = createAsyncThunk(
-  'templates/fetchById',
-  async (id: string) => {
-    const template = templateService.getTemplateById(id);
-    if (!template) {
-      throw new Error('找不到指定的模板');
-    }
-    return template;
   }
 );
 
@@ -85,32 +67,6 @@ export const cloneTemplate = createAsyncThunk(
     const template = templateService.getTemplateById(newTemplateId);
     if (!template) {
       throw new Error('複製模板後無法找到');
-    }
-    return template;
-  }
-);
-
-export const applyTemplateToProject = createAsyncThunk(
-  'templates/applyToProject',
-  async ({ templateId, projectId }: { templateId: string; projectId: string }) => {
-    return await templateService.applyTemplateToProject(templateId, projectId);
-  }
-);
-
-export const searchTemplates = createAsyncThunk(
-  'templates/search',
-  async (query: string) => {
-    return templateService.searchTemplates(query);
-  }
-);
-
-export const importTemplate = createAsyncThunk(
-  'templates/import',
-  async (templateJson: string) => {
-    const templateId = templateService.importTemplate(templateJson);
-    const template = templateService.getTemplateById(templateId);
-    if (!template) {
-      throw new Error('導入模板後無法找到');
     }
     return template;
   }
@@ -210,18 +166,7 @@ const templatesSlice = createSlice({
         state.error = action.error.message || '獲取模板列表失敗';
       })
 
-      // fetchTemplatesByType
-      .addCase(fetchTemplatesByType.fulfilled, (state, action) => {
-        state.templates = action.payload;
-      })
 
-      // fetchTemplateById
-      .addCase(fetchTemplateById.fulfilled, (state, action) => {
-        state.currentTemplate = action.payload;
-      })
-      .addCase(fetchTemplateById.rejected, (state, action) => {
-        state.error = action.error.message || '獲取模板失敗';
-      })
 
       // createCustomTemplate
       .addCase(createCustomTemplate.pending, (state) => {
@@ -269,32 +214,6 @@ const templatesSlice = createSlice({
       })
       .addCase(cloneTemplate.rejected, (state, action) => {
         state.error = action.error.message || '複製模板失敗';
-      })
-
-      // applyTemplateToProject
-      .addCase(applyTemplateToProject.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
-      .addCase(applyTemplateToProject.fulfilled, (state) => {
-        state.loading = false;
-      })
-      .addCase(applyTemplateToProject.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.error.message || '應用模板失敗';
-      })
-
-      // searchTemplates
-      .addCase(searchTemplates.fulfilled, (state, action) => {
-        state.templates = action.payload;
-      })
-
-      // importTemplate
-      .addCase(importTemplate.fulfilled, (state, action) => {
-        state.templates.push(action.payload);
-      })
-      .addCase(importTemplate.rejected, (state, action) => {
-        state.error = action.error.message || '導入模板失敗';
       });
   },
 });

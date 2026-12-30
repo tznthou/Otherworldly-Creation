@@ -722,7 +722,7 @@ const AIWritingPanel: React.FC<AIWritingPanelProps> = ({ projectId, chapterId, e
             className={`w-full py-3 px-4 rounded-lg font-medium transition-all ${
               blockedBy
                 ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
-                : 'bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 text-white shadow-lg'
+                : 'bg-gradient-to-r from-gold-600 to-gold-500 hover:from-gold-500 hover:to-gold-400 text-bg-dark shadow-lg'
             }`}
           >
             {blockedBy ?? `開始 AI 續寫 (${generationCount})`}
@@ -787,7 +787,7 @@ const AIWritingPanel: React.FC<AIWritingPanelProps> = ({ projectId, chapterId, e
                   </button>
                   <button
                     onClick={() => apply(option.id)}
-                    className="text-xs px-3 py-1 rounded transition-colors bg-gold-600 hover:bg-warm-gold/50 text-white"
+                    className="text-xs px-3 py-1 rounded transition-colors bg-gold-600 hover:bg-warm-gold/50 text-bg-dark"
                   >
                     {option.used ? '已放入，再放一次' : '使用此版本'}
                   </button>

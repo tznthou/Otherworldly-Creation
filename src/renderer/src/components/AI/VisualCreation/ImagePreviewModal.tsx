@@ -1,405 +1,140 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useDispatch, useSelector } from 'react-redux';
+import { api } from '../../../api';
+import { useAppDispatch, useAppSelector } from '../../../hooks/redux';
+import { addNotification } from '../../../store/slices/notificationSlice';
+import { draftsHandled, setPreviewOpen } from '../../../store/slices/visualCreationSlice';
+import { serviceName } from '../../../utils/illustrationLabels';
+import { illustrationName } from '../../../utils/illustrationName';
 import { SafeImage } from '../../UI/SafeImage';
-import type { RootState, AppDispatch } from '../../../store/store';
 
-// Redux actions
-import { createLogger } from '../../../utils/logger';
-import {
-  setShowImagePreview,
-  setCurrentImageIndex,
-  setShowImageDetails,
-  toggleImageSelection,
-  setSelectedImageIds,
-} from '../../../store/slices/visualCreationSlice';
+/** 畫好的圖先在這裡看過，採用的才會放進電子書 */
+const ImagePreviewModal: React.FC = () => {
+  const dispatch = useAppDispatch();
+  const { drafts, isPreviewOpen } = useAppSelector(state => state.visualCreation);
+  const [index, setIndex] = useState(0);
+  // 記不要的，新畫好的圖才會預設勾著
+  const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
+  const [isBusy, setIsBusy] = useState(false);
 
-// 創建模組專用 logger
-const log = createLogger('ImagePreviewModal');
+  const shown = drafts[Math.min(index, drafts.length - 1)];
+  const checkedIds = drafts.filter(({ id }) => !unchecked.has(id)).map(({ id }) => id);
 
-interface ImagePreviewModalProps {
-  onClose?: () => void;
-  onSaveSelected?: (imageIds: string[]) => Promise<void>;
-  onDeleteAll?: () => void;
-  onRegenerate?: () => void;
-}
+  const close = useCallback(() => dispatch(setPreviewOpen(false)), [dispatch]);
+  const step = useCallback((by: number) => {
+    setIndex(current => (Math.min(current, drafts.length - 1) + by + drafts.length) % drafts.length);
+  }, [drafts.length]);
 
-const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({
-  onClose,
-  onSaveSelected,
-  onDeleteAll,
-  onRegenerate,
-}) => {
-  const dispatch = useDispatch<AppDispatch>();
-  const _imageRef = useRef<HTMLImageElement>(null);
-
-  // Redux state
-  const { tempImages, showImagePreview, selectedImageIds, currentImageIndex, loading, showImageDetails } = useSelector((state: RootState) => state.visualCreation);
-
-  // 初始化當前圖片索引
   useEffect(() => {
-    if (showImagePreview && currentImageIndex === -1 && tempImages.length > 0) {
-      dispatch(setCurrentImageIndex(0));
-    }
-  }, [dispatch, showImagePreview, currentImageIndex, tempImages.length]);
-
-  const handleClose = useCallback(() => {
-    dispatch(setShowImagePreview(false));
-    onClose?.();
-  }, [dispatch, onClose]);
-
-  const handleSaveSelected = useCallback(async () => {
-    if (selectedImageIds.length > 0) {
-      await onSaveSelected?.(selectedImageIds);
-      dispatch(setSelectedImageIds([])); // 清空選中狀態
-    }
-  }, [selectedImageIds, onSaveSelected, dispatch]);
-
-  const handleDeleteAll = useCallback(() => {
-    onDeleteAll?.();
-    handleClose();
-  }, [onDeleteAll, handleClose]);
-
-  const handleRegenerate = useCallback(() => {
-    onRegenerate?.();
-    handleClose();
-  }, [onRegenerate, handleClose]);
-
-  const toggleImageSelectionLocal = useCallback((imageId: string) => {
-    dispatch(toggleImageSelection(imageId));
-  }, [dispatch]);
-
-  const selectAll = useCallback(() => {
-    dispatch(setSelectedImageIds(tempImages.map(img => img.id)));
-  }, [dispatch, tempImages]);
-
-  const deselectAll = useCallback(() => {
-    dispatch(setSelectedImageIds([]));
-  }, [dispatch]);
-
-  const setCurrentIndex = useCallback((index: number) => {
-    dispatch(setCurrentImageIndex(index));
-  }, [dispatch]);
-
-  const toggleDetails = useCallback(() => {
-    dispatch(setShowImageDetails(!showImageDetails));
-  }, [dispatch, showImageDetails]);
-
-  // 格式化文件大小
-  const formatFileSize = useCallback((bytes?: number): string => {
-    if (!bytes) return 'Unknown';
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(1024));
-    return Math.round(bytes / Math.pow(1024, i) * 100) / 100 + ' ' + sizes[i];
-  }, []);
-
-  // 格式化時間
-  const _formatTime = useCallback((dateString?: string): string => {
-    if (!dateString) return 'Unknown';
-    return new Date(dateString).toLocaleString();
-  }, []);
-
-  // 格式化生成時間（毫秒）
-  const formatGenerationTime = useCallback((timeMs?: number): string => {
-    if (!timeMs) return 'Unknown';
-    return `${(timeMs / 1000).toFixed(1)}s`;
-  }, []);
-
-  // 鍵盤事件處理
-  useEffect(() => {
-    const handleKeyPress = (e: KeyboardEvent) => {
-      if (!showImagePreview) return;
-      
-      switch (e.key) {
-        case 'Escape':
-          handleClose();
-          break;
-        case 'ArrowLeft':
-          if (currentImageIndex > 0) {
-            setCurrentIndex(currentImageIndex - 1);
-          }
-          break;
-        case 'ArrowRight':
-          if (currentImageIndex < tempImages.length - 1) {
-            setCurrentIndex(currentImageIndex + 1);
-          }
-          break;
-        case ' ':
-          e.preventDefault();
-          if (tempImages[currentImageIndex]) {
-            toggleImageSelectionLocal(tempImages[currentImageIndex].id);
-          }
-          break;
-        case 'a':
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault();
-            selectAll();
-          }
-          break;
-        case 'd':
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault();
-            deselectAll();
-          }
-          break;
-      }
+    if (!isPreviewOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+      if (event.key === 'ArrowLeft') step(-1);
+      if (event.key === 'ArrowRight') step(1);
     };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isPreviewOpen, close, step]);
 
-    document.addEventListener('keydown', handleKeyPress);
-    return () => document.removeEventListener('keydown', handleKeyPress);
-  }, [showImagePreview, currentImageIndex, tempImages, handleClose, setCurrentIndex, toggleImageSelectionLocal, selectAll, deselectAll]);
+  if (!isPreviewOpen || !shown) return null;
 
-  // 🔍 調試：記錄 Modal 渲染條件
-  log.debug('🔍 [ImagePreviewModal] 渲染條件檢查:', {
-    showImagePreview,
-    tempImagesLength: tempImages.length,
-    currentImageIndex,
-    shouldShow: showImagePreview && tempImages.length > 0 && currentImageIndex !== -1
+  const toggle = (id: string) => setUnchecked(previous => {
+    const next = new Set(previous);
+    if (!next.delete(id)) next.add(id);
+    return next;
   });
 
-  if (!showImagePreview || tempImages.length === 0 || currentImageIndex === -1) {
-    log.debug('❌ [ImagePreviewModal] Modal 不顯示，原因:', {
-      showImagePreview: !showImagePreview ? '❌ showImagePreview=false' : '✅',
-      tempImages: tempImages.length === 0 ? '❌ tempImages 為空' : '✅',
-      currentImageIndex: currentImageIndex === -1 ? '❌ currentImageIndex=-1' : '✅'
-    });
-    return null;
-  }
+  const handle = async (work: () => Promise<{ done: string[]; title: string; problem?: string }>, failure: string) => {
+    setIsBusy(true);
+    try {
+      const { done, title, problem } = await work();
+      dispatch(draftsHandled(done));
+      dispatch(addNotification(problem
+        ? { type: 'error', title: failure, message: problem, duration: 0 }
+        : { type: 'success', title, message: '' }));
+    } catch (error) {
+      dispatch(addNotification({
+        type: 'error', title: failure, message: error instanceof Error ? error.message : String(error), duration: 0,
+      }));
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
-  log.debug('✅ [ImagePreviewModal] Modal 應該顯示!');
+  const adopt = () => handle(async () => {
+    const done = await api.illustration.adopt(checkedIds);
+    const missed = checkedIds.length - done.length;
+    return {
+      done,
+      title: `已採用 ${done.length} 張，匯出電子書時會放進去`,
+      problem: missed > 0 ? `採用了 ${done.length} 張，另外 ${missed} 張已經不是草稿，請到圖庫確認` : undefined,
+    };
+  }, '有草稿沒有採用');
 
-  const currentImage = tempImages[currentImageIndex];
-  if (!currentImage) return null;
+  const discard = () => handle(async () => {
+    const result = await api.illustration.deleteIllustrations({ imageIds: checkedIds, deleteType: 'soft' });
+    return {
+      done: result.deletedImageIds,
+      title: `已把 ${result.deletedCount} 張移到垃圾桶`,
+      problem: result.failedCount > 0 ? result.message ?? `${result.failedCount} 張還留著` : undefined,
+    };
+  }, '有草稿沒有丟掉');
 
   return createPortal(
-    <div 
-      className="fixed inset-0 bg-black/80 flex items-center justify-center"
-      style={{
-        zIndex: 99999,
-        position: 'fixed',
-        isolation: 'isolate',
-        top: 0,
-        left: 0,
-        width: '100vw',
-        height: '100vh'
-      }}
-    >
-      <div className="bg-bg-dark border border-warm-gold/10 rounded-xl shadow-xl w-[calc(100vw-160px)] max-w-6xl max-h-[95vh] overflow-hidden ml-32 mr-8 my-4">
-        {/* 標題欄 */}
-        <div className="p-4 border-b border-warm-gold/10 flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-            <h2 className="text-xl font-serif-tc text-warm-gold">
-              🎨 圖像預覽 ({currentImageIndex + 1}/{tempImages.length})
-            </h2>
-            <span className="text-sm text-gray-400">
-              已選擇 {selectedImageIds.length}/{tempImages.length} 張
-            </span>
-          </div>
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={toggleDetails}
-              className="px-3 py-1 bg-bg-light/50 backdrop-blur-sm hover:bg-bg-dark/80 text-gray-300 rounded-md transition-colors text-sm"
-            >
-              {showImageDetails ? '隱藏詳情' : '顯示詳情'}
-            </button>
-            <button
-              onClick={handleClose}
-              className="text-gray-400 hover:text-white text-xl"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
+    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/80 p-6">
+      <div role="dialog" aria-modal="true" aria-label="看草稿" className="flex h-full w-full max-w-6xl flex-col rounded-xl border border-warm-gold/10 bg-bg-dark shadow-xl">
+        <header className="flex items-center justify-between border-b border-warm-gold/10 p-4">
+          <h2 className="text-xl font-serif-tc text-warm-gold">草稿 {drafts.indexOf(shown) + 1} / {drafts.length}</h2>
+          <button type="button" onClick={close} aria-label="關閉" className="px-2 text-xl text-text-secondary hover:text-white">✕</button>
+        </header>
 
-        <div className="flex h-[calc(95vh-80px)]">
-          {/* 主圖像區域 */}
-          <div className="flex-1 flex flex-col">
-            {/* 圖像顯示 */}
-            <div className="flex-1 flex items-center justify-center bg-black/20 relative">
-              {/* 導航按鈕 */}
-              {tempImages.length > 1 && (
-                <>
-                  <button
-                    onClick={() => setCurrentIndex(currentImageIndex > 0 ? currentImageIndex - 1 : tempImages.length - 1)}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white p-3 rounded-full transition-colors z-10"
-                  >
-                    ←
-                  </button>
-                  <button
-                    onClick={() => setCurrentIndex(currentImageIndex < tempImages.length - 1 ? currentImageIndex + 1 : 0)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white p-3 rounded-full transition-colors z-10"
-                  >
-                    →
-                  </button>
-                </>
-              )}
-
-              {/* 圖像 - 使用 SafeImage 組件 */}
-              <SafeImage
-                localFilePath={currentImage.temp_path}
-                alt={currentImage.prompt}
-                className="max-w-full max-h-full object-contain"
-                fallbackIcon="🎨"
-              />
-
-              {/* 選擇指示器 */}
-              <div 
-                className={`absolute top-4 left-4 w-8 h-8 rounded-full border-2 flex items-center justify-center cursor-pointer transition-colors ${
-                  selectedImageIds.includes(currentImage.id)
-                    ? 'bg-warm-gold/50 border-warm-gold text-white' 
-                    : 'bg-transparent border-gray-400 hover:border-warm-gold'
-                }`}
-                onClick={() => toggleImageSelectionLocal(currentImage.id)}
-              >
-                {selectedImageIds.includes(currentImage.id) && '✓'}
-              </div>
-            </div>
-
-            {/* 圖像縮略圖導航 */}
-            {tempImages.length > 1 && (
-              <div className="p-4 border-t border-warm-gold/10">
-                <div className="flex space-x-2 overflow-x-auto">
-                  {tempImages.map((image, index) => (
-                    <div
-                      key={image.id}
-                      className={`relative flex-shrink-0 cursor-pointer ${
-                        index === currentImageIndex ? 'ring-2 ring-gold-500' : ''
-                      }`}
-                      onClick={() => setCurrentIndex(index)}
-                    >
-                      <SafeImage
-                        localFilePath={image.temp_path}
-                        alt={`Image ${index + 1}`}
-                        className="w-16 h-16 object-cover rounded border border-warm-gold/10"
-                        fallbackIcon="🎨"
-                      />
-                      {selectedImageIds.includes(image.id) && (
-                        <div className="absolute -top-1 -right-1 w-5 h-5 bg-warm-gold/50 rounded-full flex items-center justify-center text-xs text-white">
-                          ✓
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 側邊詳情面板 */}
-          {showImageDetails && (
-            <div className="w-80 border-l border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm/50 p-4 overflow-y-auto">
-              <h3 className="font-medium text-warm-gold mb-4">圖像詳情</h3>
-              
-              <div className="space-y-3 text-sm">
-                <div>
-                  <label className="text-gray-400 block">原始提示詞</label>
-                  <p className="text-white bg-bg-dark p-2 rounded text-xs max-h-20 overflow-y-auto">
-                    {currentImage.original_prompt}
-                  </p>
-                </div>
-
-                <div>
-                  <label className="text-gray-400 block">增強提示詞</label>
-                  <p className="text-white bg-bg-dark p-2 rounded text-xs max-h-20 overflow-y-auto">
-                    {currentImage.prompt}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-gray-400 block">模型</label>
-                    <p className="text-white">{currentImage.parameters.model}</p>
-                  </div>
-                  <div>
-                    <label className="text-gray-400 block">風格</label>
-                    <p className="text-white">{currentImage.parameters.style || 'default'}</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-gray-400 block">尺寸</label>
-                    <p className="text-white">{currentImage.parameters.width}×{currentImage.parameters.height}</p>
-                  </div>
-                  <div>
-                    <label className="text-gray-400 block">檔案大小</label>
-                    <p className="text-white">{formatFileSize(currentImage.file_size_bytes)}</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-gray-400 block">生成時間</label>
-                    <p className="text-white">{formatGenerationTime(currentImage.generation_time_ms)}</p>
-                  </div>
-                  <div>
-                    <label className="text-gray-400 block">種子值</label>
-                    <p className="text-white">{currentImage.parameters.seed || 'auto'}</p>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-gray-400 block">服務提供者</label>
-                  <p className="text-white flex items-center">
-                    {currentImage.provider} 
-                    {currentImage.is_free && <span className="ml-2 text-green-400 text-xs">免費</span>}
-                  </p>
-                </div>
-              </div>
-            </div>
+        <div className="relative min-h-0 flex-1 bg-black/20 p-4">
+          <SafeImage
+            key={shown.id}
+            localFilePath={shown.full_path || shown.image_path || undefined}
+            alt={illustrationName(shown)}
+            className="h-full w-full object-contain"
+          />
+          {drafts.length > 1 && (
+            <>
+              <button type="button" aria-label="上一張" onClick={() => step(-1)} className="absolute left-4 top-1/2 rounded-full bg-black/60 px-3 py-2 text-white hover:bg-black">←</button>
+              <button type="button" aria-label="下一張" onClick={() => step(1)} className="absolute right-4 top-1/2 rounded-full bg-black/60 px-3 py-2 text-white hover:bg-black">→</button>
+            </>
           )}
         </div>
 
-        {/* 底部操作欄 */}
-        <div className="p-4 border-t border-warm-gold/10 flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <button
-              onClick={selectAll}
-              className="px-3 py-1 bg-bg-light/50 backdrop-blur-sm hover:bg-bg-dark/80 text-gray-300 rounded-md transition-colors text-sm"
-              disabled={selectedImageIds.length === tempImages.length}
-            >
-              全選
+        <div className="space-y-3 border-t border-warm-gold/10 p-4">
+          <p className="line-clamp-2 text-sm text-white">{illustrationName(shown)}</p>
+          <p className="text-xs text-text-secondary">
+            {serviceName(shown.provider)}・{shown.model}・{shown.width}×{shown.height}
+          </p>
+          <ul className="flex gap-2 overflow-x-auto pb-1">
+            {drafts.map((draft, position) => (
+              <li key={draft.id} className={`flex-shrink-0 rounded border p-1 ${draft.id === shown.id ? 'border-warm-gold' : 'border-warm-gold/10'}`}>
+                <button type="button" aria-label={`看大圖：${illustrationName(draft)}`} onClick={() => setIndex(position)} className="block">
+                  <SafeImage localFilePath={draft.full_path || draft.image_path || undefined} alt="" className="h-16 w-16 object-cover" />
+                </button>
+                <label className="flex items-center justify-center gap-1 text-xs text-text-secondary">
+                  <input
+                    type="checkbox"
+                    aria-label={`勾選 ${illustrationName(draft)}`}
+                    checked={!unchecked.has(draft.id)}
+                    onChange={() => toggle(draft.id)}
+                  />
+                  勾選
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={adopt} disabled={isBusy || checkedIds.length === 0} className="rounded-lg bg-gold-600 px-4 py-2 text-bg-dark hover:bg-gold-700 disabled:opacity-50">
+              採用勾選的 {checkedIds.length} 張
             </button>
-            <button
-              onClick={deselectAll}
-              className="px-3 py-1 bg-bg-light/50 backdrop-blur-sm hover:bg-bg-dark/80 text-gray-300 rounded-md transition-colors text-sm"
-              disabled={selectedImageIds.length === 0}
-            >
-              取消全選
+            <button type="button" onClick={discard} disabled={isBusy || checkedIds.length === 0} className="rounded-lg bg-bg-light px-4 py-2 text-white hover:bg-bg-light/70 disabled:opacity-50">
+              把勾選的丟到垃圾桶
             </button>
-            <span className="text-xs text-gray-500">
-              提示：Ctrl+A 全選，Ctrl+D 取消選擇
-            </span>
+            <span className="text-xs text-text-secondary">直接關閉也沒關係，草稿會留著。採用的圖才會放進電子書。</span>
           </div>
-
-          <div className="flex items-center space-x-3">
-            <button
-              onClick={handleRegenerate}
-              className="px-4 py-2 bg-warm-gold hover:bg-warm-gold text-white rounded-lg transition-colors disabled:opacity-50"
-              disabled={loading.savingImages}
-            >
-              🔄 重新生成
-            </button>
-            <button
-              onClick={handleDeleteAll}
-              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-50"
-              disabled={loading.savingImages}
-            >
-              🗑️ 全部刪除
-            </button>
-            <button
-              onClick={handleSaveSelected}
-              className="px-6 py-2 bg-gold-600 hover:bg-gold-700 text-white rounded-lg transition-colors disabled:opacity-50 font-medium"
-              disabled={loading.savingImages || selectedImageIds.length === 0}
-            >
-              {loading.savingImages ? '保存中...' : `💾 保存選中 (${selectedImageIds.length})`}
-            </button>
-          </div>
-        </div>
-
-        {/* 快捷鍵說明 */}
-        <div className="px-4 py-2 bg-bg-light/50 backdrop-blur-sm/30 border-t border-warm-gold/10/50 text-xs text-gray-500">
-          快捷鍵：ESC 關閉 | ← → 切換圖像 | Space 切換選擇 | Ctrl+A 全選 | Ctrl+D 取消全選
         </div>
       </div>
     </div>,

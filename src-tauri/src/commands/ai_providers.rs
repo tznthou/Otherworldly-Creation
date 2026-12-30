@@ -126,26 +126,28 @@ fn load_config(
     })
 }
 
-/// 依服務類型找出使用者設定好的金鑰，給插畫生成使用
-pub fn key_for_type(
+/// 依服務類型找出使用者設定好的連線，給插畫生成使用。位址跟著金鑰走，不把金鑰送去別的地方。
+/// 有金鑰但停用時照實說，不叫使用者再輸入一次
+pub fn config_for_type(
     conn: &Connection,
     store: &dyn SecretStore,
     provider_type: &str,
-) -> Result<Option<String>, String> {
-    let found: Option<(String, String)> = conn
+) -> Result<ProviderConfig, String> {
+    let found: Option<(String, bool)> = conn
         .query_row(
-            "SELECT id, api_key_encrypted FROM ai_providers
-             WHERE provider_type = ?1 AND is_enabled = 1
+            "SELECT id, is_enabled FROM ai_providers
+             WHERE provider_type = ?1
                AND api_key_encrypted IS NOT NULL AND api_key_encrypted <> ''
-             ORDER BY updated_at DESC LIMIT 1",
+             ORDER BY is_enabled DESC, updated_at DESC LIMIT 1",
             [provider_type],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
     match found {
-        Some((id, stored)) => provider_key(store, &id, Some(&stored)),
-        None => Ok(None),
+        Some((id, true)) => load_config(conn, store, &id),
+        Some(_) => Err("這個服務目前停用，請先到 AI 設定啟用".to_string()),
+        None => Err("還沒有設定這個服務的金鑰，請先到 AI 設定新增".to_string()),
     }
 }
 
@@ -640,10 +642,11 @@ mod tests {
 
         assert!(list_providers(&conn).unwrap()[0].key_needs_move);
         assert_eq!(key_of(&conn, &store, &id).as_deref(), Some(KEY));
-        assert_eq!(key_for_type(&conn, &store, "openrouter").unwrap().as_deref(), Some(KEY));
-        assert_eq!(key_for_type(&conn, &store, "gemini").unwrap(), None);
+        let config = config_for_type(&conn, &store, "openrouter").unwrap();
+        assert_eq!((config.api_key.as_deref(), config.endpoint), (Some(KEY), None));
+        assert!(config_for_type(&conn, &store, "gemini").err().unwrap().contains("還沒有設定"));
         change_provider(&mut conn, &store, UpdateAIProviderRequest { is_enabled: Some(false), ..update(&id) }).unwrap();
-        assert_eq!(key_for_type(&conn, &store, "openrouter").unwrap(), None);
+        assert!(config_for_type(&conn, &store, "openrouter").err().unwrap().contains("停用"));
     }
 
     #[test]

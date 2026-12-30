@@ -3,6 +3,7 @@ import { SafeImage } from '../../../../UI/SafeImage';
 import type { IllustrationHistoryItem } from '../../../../../types/illustration';
 import VirtualizedImageGrid from '../VirtualizedImageGrid';
 import { formatDateTime } from '../../../../../utils/dateUtils';
+import { statusName } from '../../../../../utils/illustrationLabels';
 import { illustrationName } from '../../../../../utils/illustrationName';
 
 interface GalleryContentProps {
@@ -47,7 +48,7 @@ export const GalleryContent: React.FC<GalleryContentProps> = ({
       return (
         <div className="flex flex-col items-center justify-center h-64 text-text-secondary/80">
           <p className="text-lg mb-2">沒有找到符合條件的圖片</p>
-          <p className="text-sm opacity-60">換個搜尋條件，或先到「創建」產生插畫</p>
+          <p className="text-sm opacity-60">換個搜尋條件，或先到「畫圖」畫一張</p>
         </div>
       );
     }
@@ -83,11 +84,11 @@ export const GalleryContent: React.FC<GalleryContentProps> = ({
               onClick={() => !isDeleting && onToggleSelection(item.id)}
             >
               <div className="relative w-32 h-32 flex-shrink-0 mr-4">
-                {item.image_url || item.image_path || item.full_path ? (
+                {item.image_path || item.full_path ? (
                   <>
                     <SafeImage
                       key={`safe-image-list-${item.id}`}
-                      localFilePath={item.full_path || item.image_path}
+                      localFilePath={item.full_path || item.image_path || undefined}
                       alt={illustrationName(item)}
                       className="w-full h-full object-cover rounded"
                       loading="lazy"
@@ -139,7 +140,7 @@ export const GalleryContent: React.FC<GalleryContentProps> = ({
                   </div>
                   
                   <div className="flex items-center justify-between">
-                    <span>狀態: {item.status === 'completed' ? '完成' : item.status}</span>
+                    <span>狀態: {statusName(item.status)}</span>
                     <span>
                       {item.file_size_bytes 
                         ? `${Math.round(item.file_size_bytes / 1024)} KB` 

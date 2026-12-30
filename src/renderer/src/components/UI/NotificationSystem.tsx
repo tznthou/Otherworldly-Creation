@@ -142,7 +142,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
                   }}
                   className={`
                     px-3 py-1 rounded text-xs font-medium transition-colors
-                    ${action.style === 'primary' ? 'bg-gold-600 hover:bg-gold-700 text-white' :
+                    ${action.style === 'primary' ? 'bg-gold-600 hover:bg-gold-700 text-bg-dark' :
                       action.style === 'danger' ? 'bg-red-600 hover:bg-red-700 text-white' :
                       'bg-gray-600 hover:bg-gray-700 text-white'}
                   `}

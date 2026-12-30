@@ -50,7 +50,9 @@ async function addBook(projectId: string, project: Project, backup: OldBackup): 
 
   const people = backup.characters.filter(character => character.projectId === project.id);
   const newIds = new Map<string, string>();
-  for (const person of people) newIds.set(person.id, await api.characters.create({ ...person, projectId }));
+  for (const { relationships: _oldIds, ...person } of people) {
+    newIds.set(person.id, await api.characters.create({ ...person, projectId }));
+  }
   for (const person of people) {
     for (const relation of person.relationships ?? []) {
       const from = newIds.get(person.id);

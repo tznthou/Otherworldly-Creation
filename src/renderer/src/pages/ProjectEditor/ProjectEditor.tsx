@@ -20,7 +20,6 @@ import FocusWritingModeOverlay from '../../components/Editor/FocusWritingModeOve
 import ChapterList from '../../components/Editor/ChapterList';
 import ChapterNotes from '../../components/Editor/ChapterNotes';
 import AIWritingPanel from '../../components/Editor/AIWritingPanel';
-// 劇情分析和角色分析現在使用模態框，不需要直接 import 面板組件
 import AIStatusIndicator from '../../components/UI/AIStatusIndicator';
 import SaveStatusIndicator from '../../components/UI/SaveStatusIndicator';
 import { flushChapters } from '../../store/chapterSaving';
@@ -31,8 +30,6 @@ import { useNotification } from '../../components/UI/NotificationSystem';
 import { OperationStatus } from '../../components/UI/StatusIndicator';
 import { SimpleProgressBar } from '../../components/UI/ProgressIndicator';
 import { MiniErrorFallback } from '../../components/UI/ErrorFallback';
-import TutorialOverlay, { useTutorial } from '../../components/Tutorial/TutorialOverlay';
-import { editorTutorial, aiTutorial } from '../../data/tutorialSteps';
 
 const ProjectEditorContent: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -73,16 +70,6 @@ const ProjectEditorContent: React.FC = () => {
       dispatch(setEditorActive(false));
     };
   }, [dispatch]);
-  
-  // 教學系統
-  const {
-    isActive: isTutorialActive,
-    currentStep,
-    currentTutorialId,
-    setCurrentStep,
-    completeTutorial,
-    skipTutorial
-  } = useTutorial();
   
   const soundEnabled = useAppSelector(state => state.settings.settings.ui.soundEnabled);
 
@@ -126,7 +113,7 @@ const ProjectEditorContent: React.FC = () => {
     if (!currentChapter && chapters.length > 0) dispatch(setCurrentChapter(chapters[0]));
   }, [chapters, currentChapter, dispatch]);
 
-  // 檢查 URL 參數，自動開啟劇情分析模態框
+  // 檢查 URL 參數，自動開啟劇情線索
   useEffect(() => {
     const shouldOpenPlotAnalysis = searchParams.get('plotAnalysis') === 'true';
     if (shouldOpenPlotAnalysis && currentChapter) {
@@ -178,12 +165,12 @@ const ProjectEditorContent: React.FC = () => {
   // 處理 AI 續寫 - 開啟 AI 面板
   const handleAIWrite = useCallback(() => setShowAIPanel(open => !open), []);
 
-  // 處理劇情分析 - 開啟劇情分析模態框
+  // 開啟劇情線索
   const handlePlotAnalysis = useCallback(() => {
     dispatch(openModal('plotAnalysis'));
   }, [dispatch]);
 
-  // 處理角色分析 - 開啟角色分析模態框
+  // 開啟角色台詞
   const handleCharacterAnalysis = useCallback(() => {
     dispatch(openModal('characterAnalysis'));
   }, [dispatch]);
@@ -251,7 +238,7 @@ const ProjectEditorContent: React.FC = () => {
         </div>
 
         {/* 章節列表 */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar" data-tutorial="chapter-list">
+        <div className="flex-1 overflow-y-auto custom-scrollbar">
           <ChapterList
             chapters={chapters}
             selectedChapterId={selectedChapterId}
@@ -300,21 +287,21 @@ const ProjectEditorContent: React.FC = () => {
                     {currentChapter?.wordCount ? `${currentChapter.wordCount} 字` : '未統計'}
                   </div>
                   <div className="flex items-center space-x-2">
-                    {/* 劇情分析按鈕 */}
+                    {/* 劇情線索 */}
                     <button
                       onClick={handlePlotAnalysis}
                       className="px-3 py-1 rounded-lg text-xs font-medium transition-colors flex items-center space-x-1 bg-bg-dark/80 hover:bg-clay-orange/20 text-clay-orange hover:text-clay-orange/80 hover:scale-105 transform"
-                      title="劇情分析"
+                      title="找出衝突、伏筆和節奏的線索"
                     >
                       <span>🎭</span>
                       <span>劇情</span>
                     </button>
 
-                    {/* 角色分析按鈕 */}
+                    {/* 角色台詞 */}
                     <button
                       onClick={handleCharacterAnalysis}
                       className="px-3 py-1 rounded-lg text-xs font-medium transition-colors flex items-center space-x-1 bg-bg-dark/80 hover:bg-warm-gold/20 text-warm-gold hover:text-warm-gold/80 hover:scale-105 transform"
-                      title="角色分析"
+                      title="把一個角色的台詞排在一起"
                     >
                       <span>👥</span>
                       <span>角色</span>
@@ -351,7 +338,7 @@ const ProjectEditorContent: React.FC = () => {
               </div>
 
               {/* 編輯器區域 */}
-              <div className="flex-1 min-h-0 flex overflow-hidden" data-tutorial="writing-area">
+              <div className="flex-1 min-h-0 flex overflow-hidden">
                 {/* 主編輯器 */}
                 <div className="flex-1 min-w-0 overflow-auto">
                   <SlateEditor
@@ -368,7 +355,7 @@ const ProjectEditorContent: React.FC = () => {
                   />
                   
                   {/* 章節筆記 (可折疊) */}
-                  <div className="p-4 border-t border-warm-gold/10" data-tutorial="chapter-notes">
+                  <div className="p-4 border-t border-warm-gold/10">
                     <ChapterNotes chapter={currentChapter} />
                   </div>
                 </div>
@@ -397,7 +384,7 @@ const ProjectEditorContent: React.FC = () => {
 
         {/* AI 續寫面板 */}
         {showAIPanel && currentChapter && id && (
-          <div className="w-96 border-l border-warm-gold/10 flex-shrink-0 overflow-y-auto" style={{ minWidth: '384px' }} data-tutorial="ai-panel-btn">
+          <div className="w-96 border-l border-warm-gold/10 flex-shrink-0 overflow-y-auto" style={{ minWidth: '384px' }}>
             <AIWritingPanel 
               projectId={id} 
               chapterId={currentChapter.id}
@@ -405,8 +392,6 @@ const ProjectEditorContent: React.FC = () => {
             />
           </div>
         )}
-
-        {/* 劇情分析和角色分析現在使用模態框顯示 */}
 
         {/* 編輯器設定面板 */}
         {isSettingsOpen && (
@@ -433,26 +418,6 @@ const ProjectEditorContent: React.FC = () => {
           {editorContent}
         </ReadingModeOverlay>
       </FocusWritingModeOverlay>
-
-      {/* 編輯器教學覆蓋層 */}
-      <TutorialOverlay
-        steps={editorTutorial}
-        isActive={isTutorialActive && currentTutorialId === 'editor'}
-        currentStepIndex={currentStep}
-        onStepChange={setCurrentStep}
-        onComplete={() => completeTutorial('editor')}
-        onSkip={() => skipTutorial('editor')}
-      />
-
-      {/* AI 輔助教學覆蓋層 */}
-      <TutorialOverlay
-        steps={aiTutorial}
-        isActive={isTutorialActive && currentTutorialId === 'ai'}
-        currentStepIndex={currentStep}
-        onStepChange={setCurrentStep}
-        onComplete={() => completeTutorial('ai')}
-        onSkip={() => skipTutorial('ai')}
-      />
 
       {/* 章節管理模態框已移至 ModalContainer 中統一管理 */}
     </>

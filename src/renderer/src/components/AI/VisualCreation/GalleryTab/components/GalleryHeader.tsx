@@ -1,8 +1,11 @@
 import React from 'react';
 import type { Project } from '../../../../../api/models';
 import type { IllustrationHistoryItem } from '../../../../../types/illustration';
+import { serviceName, statusName } from '../../../../../utils/illustrationLabels';
 
 export type GallerySort = 'date' | 'provider' | 'type';
+
+type StatusFilter = 'all' | IllustrationHistoryItem['status'];
 
 interface GalleryHeaderProps {
   currentProject: Project | null;
@@ -12,10 +15,12 @@ interface GalleryHeaderProps {
   // 搜索和過濾
   searchTerm: string;
   setSearchTerm: (term: string) => void;
-  filterProvider: 'all' | 'pollinations' | 'imagen';
-  setFilterProvider: (provider: 'all' | 'pollinations' | 'imagen') => void;
-  filterStatus: 'all' | 'completed' | 'failed';
-  setFilterStatus: (status: 'all' | 'completed' | 'failed') => void;
+  /** 這本書的圖用過哪些服務 */
+  providers: string[];
+  filterProvider: string;
+  setFilterProvider: (provider: string) => void;
+  filterStatus: StatusFilter;
+  setFilterStatus: (status: StatusFilter) => void;
   sortBy: GallerySort;
   setSortBy: (sort: GallerySort) => void;
   
@@ -25,8 +30,8 @@ interface GalleryHeaderProps {
   toggleSelectAll: () => void;
   
   // 操作按鈕
-  isExporting: boolean;
-  exportProgress: number;
+  selectedDraftCount: number;
+  onAdoptSelected: () => void;
   onOpenEbookPreparation: () => void;
   onOpenBatchExport: () => void;
   onDeleteSelected: () => void;
@@ -39,6 +44,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
   selectedImages,
   searchTerm,
   setSearchTerm,
+  providers,
   filterProvider,
   setFilterProvider,
   filterStatus,
@@ -48,8 +54,8 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
   viewMode,
   setViewMode,
   toggleSelectAll,
-  isExporting,
-  exportProgress,
+  selectedDraftCount,
+  onAdoptSelected,
   onOpenEbookPreparation,
   onOpenBatchExport,
   onDeleteSelected,
@@ -67,7 +73,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="搜索插畫（提示詞、圖片名稱）..."
-              className="w-full px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 rounded text-white placeholder-cosmic-400 text-sm"
+              className="w-full px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 rounded text-white placeholder-gray-400 text-sm"
             />
           </div>
           
@@ -75,22 +81,22 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
           <div className="flex flex-wrap gap-2">
             <select
               value={filterProvider}
-              onChange={(e) => setFilterProvider(e.target.value as 'all' | 'pollinations' | 'imagen')}
+              onChange={(e) => setFilterProvider(e.target.value)}
               className="px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 rounded text-white text-sm"
             >
               <option value="all">所有服務</option>
-              <option value="pollinations">Pollinations (免費)</option>
-              <option value="imagen">Imagen (付費)</option>
+              {providers.map(provider => <option key={provider} value={provider}>{serviceName(provider)}</option>)}
             </select>
             
             <select
               value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value as 'all' | 'completed' | 'failed')}
+              onChange={(e) => setFilterStatus(e.target.value as StatusFilter)}
               className="px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 rounded text-white text-sm"
             >
               <option value="all">所有狀態</option>
-              <option value="completed">已完成</option>
-              <option value="failed">失敗</option>
+              {(['draft', 'completed', 'failed'] as const).map(status => (
+                <option key={status} value={status}>{statusName(status)}</option>
+              ))}
             </select>
             
             <select
@@ -113,7 +119,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
               onClick={() => setViewMode('grid')}
               className={`px-3 py-1 text-sm rounded transition-colors ${
                 viewMode === 'grid' 
-                  ? 'bg-gold-600 text-white' 
+                  ? 'bg-gold-600 text-bg-dark' 
                   : 'text-text-secondary hover:text-white'
               }`}
             >
@@ -123,7 +129,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
               onClick={() => setViewMode('list')}
               className={`px-3 py-1 text-sm rounded transition-colors ${
                 viewMode === 'list' 
-                  ? 'bg-gold-600 text-white' 
+                  ? 'bg-gold-600 text-bg-dark' 
                   : 'text-text-secondary hover:text-white'
               }`}
             >
@@ -141,9 +147,9 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
           {/* 選擇控制 */}
           <button
             onClick={toggleSelectAll}
-            className="px-3 py-1 bg-bg-dark/80 hover:bg-bg-light text-text-secondary/40 rounded text-sm transition-colors"
+            className="px-3 py-1 bg-bg-dark/80 hover:bg-bg-light text-text-secondary rounded text-sm transition-colors"
           >
-            {selectedImages.size === filteredIllustrations.length ? '取消全選' : '全選'}
+            {filteredIllustrations.length > 0 && selectedImages.size === filteredIllustrations.length ? '取消全選' : '全選'}
           </button>
         </div>
       </div>
@@ -164,39 +170,31 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
         
         {selectedImages.size > 0 && (
           <div className="flex items-center space-x-3">
-            {/* 導出說明 */}
-            <div className="flex items-center text-xs text-text-secondary/80">
-              <svg className="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              導出位置：手動選擇資料夾
-            </div>
-            
-            {/* 導出按鈕群組 */}
+            {/* 對選取的圖片 */}
             <div className="flex items-center space-x-2">
+              {selectedDraftCount > 0 && (
+                <button onClick={onAdoptSelected} className="px-3 py-1 bg-green-700 hover:bg-green-800 text-white rounded text-sm transition-colors">
+                  採用草稿 ({selectedDraftCount})
+                </button>
+              )}
+
               {/* 電子書排版功能 */}
               <div className="flex items-center space-x-2 mr-2 pr-2 border-r border-warm-gold/10">
                 <button
                   onClick={onOpenEbookPreparation}
                   className="px-3 py-1 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white rounded text-sm transition-colors flex items-center gap-1"
-                  title="電子書排版預備 - 智能整理圖片並配置章節排版（包含重命名功能，不影響現有PDF輸出功能）"
+                  title="改圖片名稱，並決定圖片放在哪一章"
                 >
                   📚 電子書排版 ({selectedImages.size})
                 </button>
               </div>
               
-              {/* 導出功能 */}
+              {/* 匯出 */}
               <button
                 onClick={onOpenBatchExport}
-                disabled={isExporting}
-                className="px-3 py-1 bg-warm-gold hover:bg-warm-gold disabled:bg-warm-gold/25 text-white rounded text-sm transition-colors flex items-center gap-2"
-                title="開啟導出功能，支援快速導出和批次處理"
+                className="px-3 py-1 bg-gold-600 hover:bg-gold-700 text-bg-dark rounded text-sm transition-colors"
               >
-                {isExporting ? (
-                  <>📤 導出中... ({exportProgress}%)</>
-                ) : (
-                  <>📥 導出 ({selectedImages.size})</>
-                )}
+                📥 匯出 ({selectedImages.size})
               </button>
               <button 
                 onClick={onDeleteSelected}

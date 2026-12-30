@@ -1,45 +1,65 @@
+export type ImageProvider = 'pollinations' | 'gemini' | 'openrouter';
 
-
-/** 插畫歷史項目 */
+/** 圖庫裡的一張圖 */
 export interface IllustrationHistoryItem {
   id: string;
-  project_id?: string;
-  character_id?: string;
+  project_id?: string | null;
+  character_id?: string | null;
+  /** 使用者寫的描述 */
   original_prompt: string;
-  display_name?: string | null; // 使用者取的名稱
+  /** 實際送給服務的內容 */
   enhanced_prompt?: string;
+  display_name?: string | null;
+  provider: string;
   model: string;
+  /** 舊紀錄可能沒有尺寸，這時是 0 */
   width: number;
   height: number;
-  seed?: number;
-  enhance: boolean;
-  style_applied?: string;
-  image_url?: string;
-  local_file_path?: string;
-  image_path?: string; // 檔名或相對路徑
-  full_path?: string; // 🔧 新增：後端提供的完整絕對路徑（用於 convertFileSrc）
-  file_size_bytes?: number;
-  generation_time_ms?: number;
-  status: 'completed' | 'failed' | 'pending' | 'processing';
-  error_message?: string;
+  seed?: number | null;
+  /** 檔名 */
+  image_path?: string | null;
+  full_path?: string | null;
+  file_size_bytes?: number | null;
+  generation_time_ms?: number | null;
+  /** draft 是還沒採用的草稿，匯出電子書時不會放進去 */
+  status: 'draft' | 'completed' | 'failed' | 'pending' | 'processing';
+  error_message?: string | null;
   created_at: string;
-  batch_id?: string;
-  user_rating?: number;
-  is_favorite: boolean;
-  provider: string;
-  is_free: boolean;
-  is_confirmed: boolean;
-  
-  // Legacy fields for backward compatibility
-  scene_description?: string;
-  generated_image_url?: string;
-  thumbnail_url?: string;
-  translated_prompt?: string;
-  seed_value?: number;
-  quality_score?: number;
-  consistency_score?: number;
-  cost?: number;
-  style_template_id?: string;
-  aspect_ratio?: string;
-  safety_level?: string;
+  user_rating?: number | null;
+}
+
+export interface ImageModel {
+  id: string;
+  name: string;
+}
+
+export interface DrawRequest {
+  provider: ImageProvider;
+  model: string | null;
+  description: string;
+  prompt: string;
+  projectId: string;
+  characterId: string | null;
+}
+
+export type DrawOutcome =
+  | { status: 'drawn'; illustration: IllustrationHistoryItem }
+  | { status: 'wait'; seconds: number; reason: string };
+
+export type ExportImageFormat = 'original' | 'png' | 'jpg' | 'webp';
+
+export interface ExportReport {
+  saved: string[];
+  failed: Array<{ name: string; reason: string }>;
+}
+
+export interface RenameRequest {
+  id: string;
+  new_name: string;
+}
+
+export interface BatchRenameResponse {
+  results: Array<{ id: string; old_name: string; new_name: string; success: boolean; error?: string }>;
+  success_count: number;
+  failure_count: number;
 }

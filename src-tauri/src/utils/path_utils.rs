@@ -66,11 +66,6 @@ fn image_file_name(image_id: &str) -> Result<String, Box<dyn Error>> {
     })
 }
 
-/// 資料庫儲存用的檔名
-pub fn to_relative_path(_absolute_path: &Path, image_id: &str) -> String {
-    format!("{}.jpg", image_id)
-}
-
 pub fn from_relative_path(filename: &str) -> Result<PathBuf, Box<dyn Error>> {
     image_path_in(&get_images_base_dir()?, filename)
 }
@@ -132,11 +127,6 @@ pub fn move_file_safe(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stored_name_is_filename_only() {
-        assert_eq!(to_relative_path(Path::new("/a/b.jpg"), "test123"), "test123.jpg");
-    }
 
     #[test]
     fn temp_dir_is_separate_from_final_dir() {

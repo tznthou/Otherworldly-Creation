@@ -4,31 +4,23 @@ import { CharacterCard } from './CharacterCard';
 import { CharacterFiltersComponent } from './CharacterFilters';
 import { CharacterDeleteModal } from './CharacterDeleteModal';
 import { api } from '../../api';
-import { createLogger } from '../../utils/logger';
-
-// 創建模組專用 logger
-const log = createLogger('CharacterList');
 
 interface CharacterListProps {
-  _projectId: string;
   characters: Character[];
   loading?: boolean;
   error?: string | null;
   onCreateCharacter: () => void;
   onEditCharacter: (character: Character) => void;
-  _onDeleteCharacter: (character: Character) => void;
   onViewCharacter: (character: Character) => void;
   onReload?: () => void;
 }
 
 export const CharacterList: React.FC<CharacterListProps> = ({
-  _projectId,
   characters,
   loading = false,
   error = null,
   onCreateCharacter,
   onEditCharacter,
-  _onDeleteCharacter,
   onViewCharacter,
   onReload,
 }) => {
@@ -37,7 +29,6 @@ export const CharacterList: React.FC<CharacterListProps> = ({
     field: 'createdAt',
     direction: 'desc',
   });
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [characterToDelete, setCharacterToDelete] = useState<Character | null>(null);
 
   // 過濾和排序角色
@@ -120,39 +111,12 @@ export const CharacterList: React.FC<CharacterListProps> = ({
 
   const handleDeleteCharacter = (character: Character) => {
     setCharacterToDelete(character);
-    setDeleteModalOpen(true);
   };
 
-  const handleConfirmDelete = async (_forceDelete: boolean) => {
+  const handleConfirmDelete = async () => {
     if (!characterToDelete) return;
-
-    try {
-      await api.characters.delete(characterToDelete.id);
-      // 呼叫父組件的重載函數
-      if (onReload) {
-        onReload();
-      }
-      setDeleteModalOpen(false);
-      setCharacterToDelete(null);
-    } catch (err: unknown) {
-      const error = err as Error;
-      log.error('刪除角色失敗:', error);
-      
-      if (error.message === 'CHARACTER_HAS_REFERENCES') {
-        // 這個錯誤應該由 CharacterDeleteModal 處理
-        throw error;
-      } else {
-        // 錯誤處理由父組件負責
-        setDeleteModalOpen(false);
-        setCharacterToDelete(null);
-        throw error;
-      }
-    }
-  };
-
-  const handleCancelDelete = () => {
-    setDeleteModalOpen(false);
-    setCharacterToDelete(null);
+    await api.characters.delete(characterToDelete.id);
+    onReload?.();
   };
 
   if (loading) {
@@ -202,7 +166,7 @@ export const CharacterList: React.FC<CharacterListProps> = ({
         </div>
         <button
           onClick={onCreateCharacter}
-          className="btn-primary"
+          className="btn-primary flex items-center"
         >
           <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -288,7 +252,7 @@ export const CharacterList: React.FC<CharacterListProps> = ({
               <div className="mt-6">
                 <button
                   onClick={onCreateCharacter}
-                  className="btn-primary"
+                  className="btn-primary flex items-center"
                 >
                   <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -321,12 +285,14 @@ export const CharacterList: React.FC<CharacterListProps> = ({
       )}
 
       {/* 刪除確認對話框 */}
-      <CharacterDeleteModal
-        isOpen={deleteModalOpen}
-        onClose={handleCancelDelete}
-        onConfirm={handleConfirmDelete}
-        character={characterToDelete}
-      />
+      {characterToDelete && (
+        <CharacterDeleteModal
+          character={characterToDelete}
+          allCharacters={characters}
+          onClose={() => setCharacterToDelete(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 };

@@ -7,7 +7,7 @@ mod gemini;
 mod ollama;
 mod openai;
 mod openrouter;
-mod request;
+pub(crate) mod request;
 mod story_text;
 #[cfg(test)]
 mod hostile_server_tests;

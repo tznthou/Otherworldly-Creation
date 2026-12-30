@@ -354,45 +354,6 @@ pub async fn get_image_path(filename: String) -> Result<String, String> {
     }
 }
 
-/// 匯出的內容一定要真的是圖片，副檔名也要一致
-fn image_matches_extension(bytes: &[u8], extension: &str) -> bool {
-    match extension {
-        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "jpg" | "jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
-        "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
-        _ => false,
-    }
-}
-
-/// 把插畫存到使用者選的資料夾
-#[tauri::command]
-pub async fn save_export_file(data_url: String, output_path: String) -> Result<String, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-
-    let path = match output_path.strip_prefix("~/") {
-        Some(rest) => dirs::home_dir().ok_or("無法取得使用者的家目錄")?.join(rest),
-        None => PathBuf::from(&output_path),
-    };
-    let escapes = path.components().any(|part| part == std::path::Component::ParentDir);
-    if !path.is_absolute() || escapes {
-        return Err("匯出位置不正確，請重新選擇資料夾".to_string());
-    }
-    let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-    let bytes = data_url
-        .strip_prefix("data:image/")
-        .and_then(|rest| rest.split_once(";base64,"))
-        .and_then(|(_, encoded)| STANDARD.decode(encoded).ok())
-        .filter(|bytes| image_matches_extension(bytes, &extension))
-        .ok_or("要匯出的內容不是圖片")?;
-
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("無法建立資料夾 {}: {}", parent.display(), e))?;
-    }
-    crate::utils::export_file::write_new_file(&path, &mut bytes.as_slice())
-        .map(|saved| saved.to_string_lossy().into_owned())
-}
-
 fn existing_file(path: &str) -> Result<PathBuf, String> {
     Some(PathBuf::from(path))
         .filter(|path| path.is_absolute() && path.exists())
@@ -612,16 +573,7 @@ pub async fn delete_old_logs(app: AppHandle) -> Result<String, String> {
 mod tests {
     use super::*;
     use crate::services::http::test_server::{reply, serve};
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    use std::path::Path;
     use tauri::async_runtime::block_on;
-
-    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
-
-    fn export(bytes: &[u8], path: &Path) -> Result<String, String> {
-        let url = format!("data:image/png;base64,{}", STANDARD.encode(bytes));
-        block_on(save_export_file(url, path.to_string_lossy().into_owned()))
-    }
 
     #[test]
     fn only_web_pages_are_handed_to_the_system() {
@@ -640,32 +592,6 @@ mod tests {
     }
 
     #[test]
-    fn exporting_never_replaces_an_existing_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("new/castle.png");
-        assert_eq!(export(PNG, &path).unwrap(), path.to_string_lossy());
-        std::fs::write(&path, b"mine").unwrap();
-
-        let second = export(PNG, &path).unwrap();
-        assert!(second.ends_with("castle (2).png"), "{}", second);
-        assert_eq!(std::fs::read(&path).unwrap(), b"mine");
-        assert_eq!(std::fs::read(second).unwrap(), PNG);
-    }
-
-    #[test]
-    fn every_supported_image_type_can_be_exported() {
-        let dir = tempfile::tempdir().unwrap();
-        for (name, bytes) in [
-            ("a.jpg", &b"\xff\xd8\xff\xe0"[..]),
-            ("a.jpeg", b"\xff\xd8\xff\xe0"),
-            ("a.webp", b"RIFF\0\0\0\0WEBPVP8 "),
-        ] {
-            let saved = export(bytes, &dir.path().join(name)).unwrap();
-            assert_eq!(std::fs::read(saved).unwrap(), bytes);
-        }
-    }
-
-    #[test]
     fn only_files_that_exist_can_be_shown() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.epub");
@@ -673,19 +599,6 @@ mod tests {
         assert_eq!(existing_file(&file.to_string_lossy()).unwrap(), file);
         assert!(existing_file(&dir.path().join("gone.epub").to_string_lossy()).is_err());
         assert!(existing_file("Cargo.toml").is_err(), "相對路徑不收");
-    }
-
-    #[test]
-    fn exporting_only_writes_images_to_a_plain_absolute_path() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(export(b"#!/bin/sh", &dir.path().join("a.png")).is_err());
-        assert!(export(PNG, &dir.path().join("a.sh")).is_err());
-        assert!(export(PNG, &dir.path().join("a.jpg")).is_err(), "內容和副檔名要一致");
-        assert!(export(PNG, &dir.path().join("sub/../a.png")).is_err());
-        assert!(export(PNG, Path::new("a.png")).is_err());
-        assert!(export(b"RIFF....WAVE", &dir.path().join("a.webp")).is_err());
-        assert!(export(b"....\0\0\0\0WEBP", &dir.path().join("a.webp")).is_err());
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

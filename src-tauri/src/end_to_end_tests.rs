@@ -11,10 +11,11 @@ use serde_json::json;
 use tauri::async_runtime::block_on;
 
 use crate::commands::ai_providers::{ask_ai, create_ai_provider, delete_ai_provider, generate_ai_text, get_ai_providers};
-use crate::commands::epub::delete_epub_export;
 use crate::commands::chapter::get_chapters_by_project_id;
 use crate::commands::database::{backup_database, incremental_vacuum, restore_database};
-use crate::commands::illustration::free_generation::get_illustration_history;
+use crate::commands::illustration::history::get_illustration_history;
+use crate::commands::illustration::generate::adopt_illustrations;
+use crate::commands::illustration::export::export_illustrations;
 use crate::commands::illustration::image_deletion::{
     delete_illustrations, get_deleted_illustrations, restore_illustrations,
 };
@@ -22,9 +23,8 @@ use crate::commands::illustration::image_record::{test_support::insert_image, Im
 use crate::commands::illustration::image_rename::{
     batch_rename_illustrations, RenameRequest,
 };
-use crate::commands::illustration::temp_image_manager::{add_to_collection_with_data, delete_temp_image};
 use crate::commands::pollinations_auth::{
-    get_active_pollinations_token, get_pollinations_token_info, remove_pollinations_token,
+    active_token, get_pollinations_token_info, remove_pollinations_token,
     save_pollinations_token,
 };
 use crate::commands::epub::scan_project_illustrations;
@@ -33,7 +33,7 @@ use crate::commands::system::{get_image_path, read_image_as_base64};
 use crate::database::{connection, get_db, init_database, migrations};
 use crate::services::http::test_server::{reply, serve};
 use crate::services::key_store::{provider_account, system_store};
-use crate::utils::{app_paths, path_utils};
+use crate::utils::{app_paths, picture::test_pictures::sample};
 
 const KEY: &str = "fake-key-kept-1111";
 const OTHER_KEY: &str = "fake-key-deleted-2222";
@@ -213,26 +213,10 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     block_on(save_pollinations_token(POLLINATIONS_TOKEN.into(), Some("flower".into()))).unwrap();
     assert!(!contains(&app_paths::database_path().unwrap(), POLLINATIONS_TOKEN));
     assert!(block_on(get_pollinations_token_info()).unwrap().is_some());
-    assert_eq!(get_active_pollinations_token().unwrap().as_deref(), Some(POLLINATIONS_TOKEN));
+    assert_eq!(active_token(&db.lock().unwrap(), system_store()).unwrap().as_deref(), Some(POLLINATIONS_TOKEN));
     assert!(block_on(remove_pollinations_token()).unwrap());
     assert!(!block_on(remove_pollinations_token()).unwrap());
-    assert_eq!(get_active_pollinations_token().unwrap(), None);
-
-    // 匯出紀錄的路徑可能被備份檔動過手腳，只能刪掉自己放進下載資料夾的 EPUB
-    let downloads = app_paths::downloads_dir().unwrap();
-    let (exported, precious) = (downloads.join("書.epub"), data_dir.join("precious.epub"));
-    for (id, path) in [("mine", &exported), ("planted", &precious)] {
-        std::fs::write(path, "x").unwrap();
-        db.lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO epub_exports (id, project_id, title, file_path, file_size, chapter_count, format_settings) VALUES (?1, 'p1', '書', ?2, 1, 1, '{}')",
-                [id, &path.to_string_lossy()],
-            )
-            .unwrap();
-        block_on(delete_epub_export(id.into())).unwrap();
-    }
-    assert!(!exported.exists() && precious.exists());
+    assert_eq!(active_token(&db.lock().unwrap(), system_store()).unwrap(), None);
 
     // 清理：第一次會切換模式並清光，之後可以指定頁數；0 與負數等於全部
     block_on(incremental_vacuum(None)).unwrap();
@@ -257,45 +241,26 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
         assert_eq!(left, 0, "{:?} 應該全部清掉", all);
     }
 
-    // 圖片：收藏暫存圖、從資料庫列出、讀回內容
-    let temp = path_utils::get_temp_images_dir().unwrap();
-    for id in ["new", "old"] {
-        std::fs::write(temp.join(format!("{id}.jpg")), id).unwrap();
+    // 圖片：草稿要採用才算數，列得出來也讀得回來
+    let images = app_paths::images_dir().unwrap();
+    let picture = sample("jpg", 8, 8);
+    for (id, project) in [("new", "p1"), ("old", "p1"), ("draft", "p1"), ("other", "p2")] {
+        insert_image(&db.lock().unwrap(), ImageTable::Illustration, id, project, Some(&format!("{id}.jpg")));
+        std::fs::write(images.join(format!("{id}.jpg")), &picture).unwrap();
     }
-    let image = |id: &str| json!({ "id": id, "project_id": "p1", "original_prompt": "城", "model": "flux" });
-    let first = block_on(add_to_collection_with_data(vec![image("old")])).unwrap();
-    assert_eq!(first["message"], "已收藏 1 張圖片");
-    let second = block_on(add_to_collection_with_data(vec![image("new"), image("old"), image("missing")])).unwrap();
-    assert_eq!(second["collected_count"], 1);
-    assert_eq!(second["skipped_duplicates"], 1);
-    assert_eq!(second["error_count"], 1);
-    assert_eq!(second["success"], true);
-    let failed = block_on(add_to_collection_with_data(vec![image("missing")])).unwrap();
-    assert_eq!(failed["success"], false);
-    let again = block_on(add_to_collection_with_data(vec![image("new"), image("old")])).unwrap();
-    assert_eq!(again["message"], "2 張原本就在收藏裡");
-    assert_eq!(again["success"], true);
+    db.lock().unwrap().execute("UPDATE illustration_generations SET status = 'draft' WHERE id <> 'old'", []).unwrap();
+    let adopted = block_on(adopt_illustrations(vec!["new".into(), "old".into(), "other".into(), "gone".into()]));
+    assert_eq!(adopted.unwrap(), ["new", "other"]);
 
-    insert_image(&db.lock().unwrap(), ImageTable::Pollinations, "other", "p2", Some("other.jpg"));
-    std::fs::write(app_paths::images_dir().unwrap().join("other.jpg"), "other").unwrap();
-    std::fs::write(temp.join("fresh.jpg"), "fresh").unwrap();
-    let fresh = json!({ "id": "fresh", "project_id": "p2", "original_prompt": "海", "model": "flux" });
-    let mixed = block_on(add_to_collection_with_data(vec![fresh, image("other")])).unwrap();
-    assert_eq!(mixed["message"], "已收藏 2 張圖片");
+    let listed = || block_on(get_illustration_history("p1".into())).unwrap();
+    let mut found: Vec<_> = listed().into_iter().map(|image| (image.id, image.status)).collect();
+    found.sort();
+    let expected = [("draft", "draft"), ("new", "completed"), ("old", "completed")];
+    assert_eq!(found, expected.map(|(id, status)| (id.to_string(), status.to_string())));
 
-    let history = block_on(get_illustration_history(Some("p1".into()), None, None, None)).unwrap();
-    let mut listed: Vec<_> = history["illustrations"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["id"].as_str().unwrap())
-        .collect();
-    listed.sort();
-    assert_eq!(listed, ["new", "old"]);
-
-    assert_eq!(block_on(read_image_as_base64("new.jpg".into())).unwrap(), STANDARD.encode("new"));
+    assert_eq!(block_on(read_image_as_base64("new.jpg".into())).unwrap(), STANDARD.encode(&picture));
     let shown = PathBuf::from(block_on(get_image_path("new.jpg".into())).unwrap());
-    assert_eq!(std::fs::read(&shown).unwrap(), b"new");
+    assert_eq!(std::fs::read(&shown).unwrap(), picture);
     let not_there = PathBuf::from(block_on(get_image_path("gone.jpg".into())).unwrap());
     assert_eq!(not_there.file_name().unwrap(), "gone.jpg");
     assert!(not_there.starts_with(app_paths::images_dir().unwrap()));
@@ -312,14 +277,9 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     for expected in ["第一章", "第二章", "很久以前", "new.jpg", "old.jpg"] {
         assert!(html.contains(expected), "PDF 少了 {}", expected);
     }
-    for foreign in ["other.jpg", "fresh.jpg"] {
-        assert!(!html.contains(foreign), "PDF 混進別本書的 {}", foreign);
+    for foreign in ["other.jpg", "draft.jpg"] {
+        assert!(!html.contains(foreign), "PDF 混進別本書或還沒採用的 {}", foreign);
     }
-
-    std::fs::write(temp.join("draft.jpg"), "x").unwrap();
-    let deleted = block_on(delete_temp_image("draft.jpg".into())).unwrap();
-    assert_eq!(deleted["success"], true);
-    assert!(!temp.join("draft.jpg").exists());
 
     // 改名：只改顯示名稱，圖庫一次選幾張都行
     let rename = |id: &str, name: &str| RenameRequest { id: id.into(), new_name: name.into() };
@@ -329,15 +289,19 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(renamed["data"]["failure_count"], 0);
     assert!(block_on(batch_rename_illustrations(vec![])).is_err());
     block_on(batch_rename_illustrations(vec![rename("old", "城牆")])).unwrap();
-    let history = block_on(get_illustration_history(Some("p1".into()), None, None, None)).unwrap();
-    let mut names: Vec<_> = history["illustrations"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["display_name"].as_str().unwrap())
-        .collect();
+    let mut names: Vec<_> = listed().into_iter().filter_map(|image| image.display_name).collect();
     names.sort();
     assert_eq!(names, ["城牆", "封面"]);
+
+    // 匯出：用使用者取的名稱
+    let folder = data_dir.join("匯出");
+    std::fs::create_dir_all(&folder).unwrap();
+    let chosen = vec!["new".to_string(), "old".to_string()];
+    let place = folder.to_string_lossy().into_owned();
+    block_on(export_illustrations(chosen, place, "png".into(), 90)).unwrap();
+    for name in ["城牆.png", "封面.png"] {
+        assert!(folder.join(name).is_file(), "沒有匯出 {}", name);
+    }
 
     // 垃圾桶：丟進去、看得到、救回來，檔案跟著走；永久刪除才真的消失
     let ids = || vec!["new".to_string()];
@@ -349,7 +313,7 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     let restored = block_on(restore_illustrations(ids())).unwrap();
     assert_eq!(restored["success"], true);
     assert_eq!(trash(), json!([]));
-    assert_eq!(block_on(read_image_as_base64("new.jpg".into())).unwrap(), STANDARD.encode("new"));
+    assert_eq!(block_on(read_image_as_base64("new.jpg".into())).unwrap(), STANDARD.encode(&picture));
     block_on(delete_illustrations(ids(), "permanent".into(), None, None)).unwrap();
     assert!(!shown.exists());
 

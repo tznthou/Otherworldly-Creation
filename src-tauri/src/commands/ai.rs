@@ -1,114 +1,48 @@
-use crate::services::ollama::get_ollama_service;
-use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
 use tauri::command;
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct ServiceStatus {
-    pub service: ServiceInfo,
-    pub models: ModelsInfo,
-    pub last_checked: String,
-}
+use crate::services::http;
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct ServiceInfo {
-    pub available: bool,
-    pub version: Option<String>,
-    pub error: Option<String>,
-}
+const OLLAMA: &str = "http://127.0.0.1:11434";
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct ModelsInfo {
-    pub count: usize,
-    pub list: Vec<String>,
-}
+/// 畫面定時會問，沒回應要很快放棄
+const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// 檢查 Ollama 服務是否可用
+/// 本機預設位址上有沒有 Ollama 在跑
 #[command]
 pub async fn check_ollama_service() -> Result<bool, String> {
-    log::info!("=== Tauri Command: 檢查 Ollama 服務 ===");
-    
-    let ollama_service = get_ollama_service();
-    let service = ollama_service.lock().await;
-    let result = service.check_service_availability().await;
-    
-    log::info!("Tauri: Ollama 服務檢查結果: {:?}", result);
-    
-    Ok(result.available)
+    is_ollama(OLLAMA).await
 }
 
-/// 獲取詳細的服務狀態
-#[command]
-pub async fn get_service_status() -> Result<ServiceStatus, String> {
-    log::info!("=== 開始獲取服務狀態 ===");
-    
-    let ollama_service = get_ollama_service();
-    let service = ollama_service.lock().await;
-    let service_check = service.check_service_availability().await;
-    let models_result = service.list_models().await;
-    
-    let service_info = ServiceInfo {
-        available: service_check.available,
-        version: service_check.version,
-        error: service_check.error,
-    };
-    
-    let models_info = ModelsInfo {
-        count: if models_result.success { models_result.models.len() } else { 0 },
-        list: if models_result.success {
-            models_result.models.iter().map(|m| m.name.clone()).collect()
-        } else {
-            vec![]
-        },
-    };
-    
-    let status = ServiceStatus {
-        service: service_info,
-        models: models_info,
-        last_checked: chrono::Utc::now().to_rfc3339(),
-    };
-    
-    log::info!("服務狀態: {:?}", status);
-    Ok(status)
+async fn is_ollama(address: &str) -> Result<bool, String> {
+    let request = http::client(TIMEOUT)?.get(format!("{address}/api/version"));
+    Ok(match http::exchange(request).await {
+        Ok((status, body)) => {
+            status.is_success()
+                && http::parse_json::<serde_json::Value>(&body).is_ok_and(|reply| reply["version"].is_string())
+        }
+        Err(_) => false,
+    })
 }
 
-/// 獲取模型列表
-#[command]
-pub async fn list_models() -> Result<Vec<String>, String> {
-    log::info!("=== 開始獲取模型列表 ===");
-    
-    let ollama_service = get_ollama_service();
-    let service = ollama_service.lock().await;
-    let result = service.list_models().await;
-    log::info!("模型列表結果: {:?}", result);
-    
-    if result.success {
-        let model_names: Vec<String> = result.models.iter().map(|model| model.name.clone()).collect();
-        log::info!("可用模型: {:?}", model_names);
-        log::info!("模型數量: {}", model_names.len());
-        Ok(model_names)
-    } else {
-        log::error!("獲取模型列表失敗: {:?}", result.error);
-        Ok(vec![])
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::http::test_server::{reply, serve};
+    use tauri::async_runtime::block_on;
+
+    fn found(status: &str, body: &str) -> bool {
+        let (address, _) = serve(vec![reply(status, "", body)]);
+        block_on(is_ollama(&address)).unwrap()
     }
-}
 
-/// 獲取詳細的模型資訊
-#[command]
-pub async fn get_models_info() -> Result<crate::services::ollama::ModelsResult, String> {
-    log::info!("=== 開始獲取詳細模型資訊 ===");
-    
-    let ollama_service = get_ollama_service();
-    let service = ollama_service.lock().await;
-    let result = service.list_models().await;
-    log::info!("詳細模型資訊: {:?}", result);
-    Ok(result)
-}
-
-/// 檢查特定模型是否可用
-#[command]
-pub async fn check_model_availability(model_name: String) -> Result<crate::services::ollama::ModelAvailability, String> {
-    let ollama_service = get_ollama_service();
-    let service = ollama_service.lock().await;
-    let result = service.check_model_availability(&model_name).await;
-    Ok(result)
+    #[test]
+    fn only_a_real_ollama_counts() {
+        assert!(found("200 OK", r#"{"version":"0.9.0"}"#));
+        assert!(!found("500 Internal Server Error", r#"{"version":"0.9.0"}"#));
+        assert!(!found("200 OK", "<html>別的服務</html>"));
+        assert!(!found("200 OK", r#"{"name":"別的服務"}"#));
+        assert!(!block_on(is_ollama("http://127.0.0.1:1")).unwrap());
+    }
 }

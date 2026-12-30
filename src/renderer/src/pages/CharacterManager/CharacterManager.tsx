@@ -7,24 +7,11 @@ import {
   CharacterDetailModal,
   RelationshipVisualization
 } from '../../components/Characters';
-import TutorialOverlay, { useTutorial } from '../../components/Tutorial/TutorialOverlay';
-import { characterTutorial } from '../../data/tutorialSteps';
 import { api } from '../../api';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
 const log = createLogger('CharacterManager');
-
-// 角色一致性問題類型
-interface ConsistencyIssue {
-  id: string;
-  type: 'duplicate' | 'conflict' | 'missing' | 'invalid';
-  characterId?: string;
-  characterName?: string;
-  field?: string;
-  message: string;
-  severity: 'low' | 'medium' | 'high' | 'warning';
-}
 
 const CharacterManager: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
@@ -35,22 +22,9 @@ const CharacterManager: React.FC = () => {
   const [projectType, setProjectType] = useState<string>('');
   const [allCharacters, setAllCharacters] = useState<Character[]>([]);
   const [showRelationshipView, setShowRelationshipView] = useState(false);
-  const [consistencyIssues, setConsistencyIssues] = useState<ConsistencyIssue[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
-  // 教學系統
-  const {
-    isActive: isTutorialActive,
-    currentStep,
-    currentTutorialId,
-    setCurrentStep,
-    startTutorial: _startTutorial,
-    completeTutorial,
-    skipTutorial,
-    isTutorialCompleted: _isTutorialCompleted
-  } = useTutorial();
-
   // 載入角色列表
   const loadCharacters = useCallback(async () => {
     if (!projectId) return;
@@ -60,14 +34,9 @@ const CharacterManager: React.FC = () => {
       setError(null);
       const characters = await api.characters.getByProjectId(projectId);
       setAllCharacters(characters);
-      
-      // 檢查關係一致性
-      // 注意：checkRelationshipConsistency API 不存在，暫時跳過
-      // const issues = await api.characters.checkRelationshipConsistency(projectId);
-      // setConsistencyIssues(issues);
     } catch (error) {
       log.error('載入角色列表失敗:', error);
-      setError('載入角色列表失敗，請稍後再試');
+      setError(error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
     }
@@ -88,7 +57,7 @@ const CharacterManager: React.FC = () => {
           await loadCharacters();
         } catch (error) {
           log.error('載入專案資料失敗:', error);
-          setError('載入專案資料失敗，請稍後再試');
+          setError(error instanceof Error ? error.message : String(error));
         }
       }
     };
@@ -127,133 +96,13 @@ const CharacterManager: React.FC = () => {
     setIsDetailModalOpen(true);
   };
 
-  const handleDeleteCharacter = (character: Character) => {
-    setSelectedCharacter(character);
-    // 刪除邏輯在 CharacterList 組件中處理
-  };
-
   const handleSaveCharacter = async (formData: CharacterFormData) => {
-    try {
-      log.debug('handleSaveCharacter called with formData:', formData);
-      log.debug('formData.relationships:', formData.relationships);
-      
-      if (selectedCharacter) {
-        // 更新現有角色
-        const updateData = {
-          ...selectedCharacter,
-          name: formData.name,
-          archetype: formData.archetype,
-          age: formData.age,
-          gender: formData.gender,
-          appearance: formData.appearance,
-          personality: formData.personality,
-          background: formData.background,
-        };
-        
-        await api.characters.update(updateData);
-        
-        // 更新關係 - 始終清除現有關係，然後保存新關係
-        if (formData.relationships !== undefined) {
-          log.debug('Updating relationships for character:', selectedCharacter.id);
-          log.debug('Relationships to save:', formData.relationships);
-          
-          // 先清除現有關係 - 臨時使用直接 SQL 查詢的方式
-          try {
-            if (typeof api.characters.clearRelationships === 'function') {
-              await api.characters.clearRelationships(selectedCharacter.id);
-            } else {
-              log.debug('clearRelationships API not available, using alternative method');
-              // 如果 clearRelationships API 不可用，先獲取現有關係然後逐一刪除
-              const currentCharacter = await api.characters.getById(selectedCharacter.id);
-              if (currentCharacter && currentCharacter.relationships) {
-                for (const rel of currentCharacter.relationships) {
-                  if (rel.id && typeof api.characters.deleteRelationship === 'function') {
-                    await api.characters.deleteRelationship(rel.id);
-                  }
-                }
-              }
-            }
-            log.debug('Cleared existing relationships');
-          } catch (error) {
-            log.warn('Failed to clear existing relationships:', error);
-          }
-          
-          // 保存新關係（如果有的話）
-          if (formData.relationships.length > 0) {
-            for (const relationship of formData.relationships) {
-              log.debug('Creating relationship:', relationship);
-              try {
-                await api.characters.createRelationship({
-                  fromCharacterId: selectedCharacter.id,
-                  toCharacterId: relationship.targetId,
-                  relationshipType: relationship.type,
-                  description: relationship.description,
-                });
-              } catch (error) {
-                log.error('Failed to create relationship', { relationship, error });
-              }
-            }
-            log.debug('Finished saving relationships');
-          } else {
-            log.debug('No relationships to save (empty array)');
-          }
-        } else {
-          log.debug('Relationships field is undefined - skipping relationship update');
-        }
-      } else {
-        // 創建新角色
-        const characterData = {
-          projectId,
-          name: formData.name,
-          description: formData.background || '', // 使用 background 作為 description
-          attributes: JSON.stringify({
-            archetype: formData.archetype,
-            age: formData.age,
-            gender: formData.gender,
-            appearance: formData.appearance,
-            personality: formData.personality,
-            background: formData.background,
-          }),
-          // avatarUrl 屬性已移除
-        };
-        
-        log.debug('Creating character with data:', characterData);
-        log.debug('ProjectId:', projectId);
-        
-        const characterId = await api.characters.create(characterData);
-        log.debug('Character created with ID:', characterId);
-        
-        // 如果有關係資料，創建關係
-        if (formData.relationships && formData.relationships.length > 0) {
-          for (const relationship of formData.relationships) {
-            await api.characters.createRelationship({
-              fromCharacterId: characterId,
-              toCharacterId: relationship.targetId,
-              relationshipType: relationship.type,
-              description: relationship.description,
-            });
-          }
-        }
-      }
-      
-      // 重新載入角色列表
-      await loadCharacters();
-      
-      // 重新檢查關係一致性
-      // 注意：checkRelationshipConsistency API 不存在，這裡暫時註解掉
-      // TODO: 實作 checkRelationshipConsistency API
-      // const issues = await api.characters.checkRelationshipConsistency(projectId);
-      // setConsistencyIssues(issues);
-      setConsistencyIssues([]);
-      
-      // 關閉模態框
-      setIsCreateModalOpen(false);
-      setIsEditModalOpen(false);
-      setSelectedCharacter(null);
-    } catch (error) {
-      log.error('儲存角色失敗:', error);
-      throw error;
+    if (selectedCharacter) {
+      await api.characters.update({ id: selectedCharacter.id, ...formData });
+    } else {
+      await api.characters.create({ projectId, ...formData });
     }
+    await loadCharacters();
   };
 
   const handleCloseModals = () => {
@@ -281,7 +130,6 @@ const CharacterManager: React.FC = () => {
                   ? 'bg-warm-gold/50 text-text-primary'
                   : 'bg-bg-light/50 backdrop-blur-sm text-gray-300 border border-warm-gold/10 hover:bg-bg-dark/80'
               }`}
-              data-tutorial="character-list"
             >
               角色列表
             </button>
@@ -292,23 +140,10 @@ const CharacterManager: React.FC = () => {
                   ? 'bg-warm-gold/50 text-text-primary'
                   : 'bg-bg-light/50 backdrop-blur-sm text-gray-300 border border-warm-gold/10 hover:bg-bg-dark/80'
               }`}
-              data-tutorial="character-relationships"
             >
               關係圖
             </button>
           </div>
-          
-          {/* 一致性問題提示 */}
-          {consistencyIssues.length > 0 && (
-            <div className="flex items-center space-x-2 text-warm-gold">
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-              </svg>
-              <span className="text-sm font-medium">
-                {consistencyIssues.length} 個關係一致性問題
-              </span>
-            </div>
-          )}
         </div>
 
         {/* 內容區域 */}
@@ -319,57 +154,15 @@ const CharacterManager: React.FC = () => {
               onCharacterClick={handleCharacterClickInVisualization}
               selectedCharacterId={selectedCharacter?.id}
             />
-            
-            {/* 一致性問題列表 */}
-            {consistencyIssues.length > 0 && (
-              <div className="card">
-                <h3 className="text-lg font-medium text-warm-gold mb-4">關係一致性問題</h3>
-                <div className="space-y-3">
-                  {consistencyIssues.map((issue, index) => (
-                    <div
-                      key={index}
-                      className={`p-3 rounded-lg border-l-4 ${
-                        issue.severity === 'warning'
-                          ? 'bg-bg-light/50 backdrop-blur-sm/50 border-warm-gold'
-                          : 'bg-bg-light/50 backdrop-blur-sm/50 border-red-500'
-                      }`}
-                    >
-                      <div className="flex items-center">
-                        <div className="flex-shrink-0">
-                          {issue.severity === 'warning' ? (
-                            <svg className="w-5 h-5 text-warm-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-                            </svg>
-                          ) : (
-                            <svg className="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                          )}
-                        </div>
-                        <div className="ml-3">
-                          <p className={`text-sm ${
-                            issue.severity === 'warning' ? 'text-warm-gold' : 'text-red-300'
-                          }`}>
-                            {issue.message}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         ) : (
-          <div data-tutorial="create-character-btn" className="flex-1 min-h-0">
+          <div className="flex-1 min-h-0">
             <CharacterList
-              _projectId={projectId}
               characters={allCharacters}
               loading={loading}
               error={error}
               onCreateCharacter={handleCreateCharacter}
               onEditCharacter={handleEditCharacter}
-              _onDeleteCharacter={handleDeleteCharacter}
               onViewCharacter={handleViewCharacter}
               onReload={loadCharacters}
             />
@@ -378,7 +171,7 @@ const CharacterManager: React.FC = () => {
       </div>
 
       {/* 創建角色模態框 */}
-      <div data-tutorial="character-details">
+      <div>
         <CharacterModal
           isOpen={isCreateModalOpen}
           onClose={handleCloseModals}
@@ -406,18 +199,8 @@ const CharacterManager: React.FC = () => {
         onClose={handleCloseModals}
         character={selectedCharacter}
         onEdit={handleEditCharacter}
-        _onDelete={handleDeleteCharacter}
+        onDeleted={loadCharacters}
         allCharacters={allCharacters}
-      />
-
-      {/* 角色管理教學覆蓋層 */}
-      <TutorialOverlay
-        steps={characterTutorial}
-        isActive={isTutorialActive && currentTutorialId === 'character'}
-        currentStepIndex={currentStep}
-        onStepChange={setCurrentStep}
-        onComplete={() => completeTutorial('character')}
-        onSkip={() => skipTutorial('character')}
       />
     </div>
   );

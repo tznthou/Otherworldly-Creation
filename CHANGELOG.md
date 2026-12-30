@@ -19,6 +19,9 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - AI history shows the full text and can copy it
 - Claude and Gemini models are listed by asking the service, so new ones appear without an app update
 - JSON backups made by older versions can be added back to your library. They always come in as new books and never replace one you have; if an import fails partway, the half-finished book is removed
+- New illustrations are saved as drafts and go into the book only after you press "採用" (adopt). Closing the window no longer loses them
+- Illustrations can be exported as JPG, PNG or lossless WebP to a folder you choose. Files with the same name get a number
+- Help is searchable, and AI settings lists what each of the five services can do and where to get a key
 
 ### Changed
 - Renaming an illustration changes only its display name. The file on disk and the original prompt stay as they were
@@ -33,6 +36,9 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Faster start: AI services connect 0.45 s after launch instead of 2.0 s, and the bundled interface shrank from 11.5 MB to 2.5 MB
 - Statistics shows only what can be counted: books, chapters, completion, total words, longest chapter, recent edits. Writing time and daily trends had no records behind them and are gone
 - Settings lost the items that did nothing: privacy, animation, notification, language and automatic-update switches, and settings export and import. The app checks for updates only when you ask
+- The illustration center was rebuilt. Colour, style and service are on the left; the right side goes through four steps, from who appears to drawing. Models come from the service instead of a fixed, outdated list
+- "Plot analysis" is now "Plot clues" and "Character analysis" is now "Character lines". They list sentences found in your manuscript and where they are. Some of the old scores, ratios and advice were fixed values, others were arbitrary
+- Windows and buttons all use the warm palette, with dark text on gold buttons so it can be read
 - Opening a book or an analysis window no longer raises a notification; those covered the buttons in the top right corner
 
 ### Fixed
@@ -89,6 +95,14 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - The sidebar's progress bar was fixed at 60% for every book, so it is gone
 - "Report error" waited one second and said "sent" without sending anything. You can now copy the details and post them on GitHub yourself, and restarting the screen saves your manuscript first
 - When statistics could not be read, the page showed zeros. It gives the reason and a retry now
+- **Adding a character saved only the name and background. Age, gender, appearance, personality and archetype were dropped. Please check characters you added on the character page and fill in what is missing**
+- **Editing a character deleted the relationships other characters had with them. Characters you edited before may have lost some, so please check**
+- Deleting a character first lists the relationships that go with it, and says why if it fails
+- Google and OpenRouter illustrations used retired models and failed every time
+- Broken files and error pages returned by an image service were saved as pictures
+- An image service that is switched off now says so, instead of asking for the key again
+- "Create a new book" did nothing when you had no books yet
+- Any program on Ollama's port was taken for a running Ollama
 
 ### Security
 - API keys now live only in the system keychain (macOS Keychain, Windows Credential Manager). They used to sit in the database, encoded but not encrypted. The first launch of this version moves them over

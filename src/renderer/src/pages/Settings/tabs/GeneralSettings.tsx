@@ -7,7 +7,6 @@ import { updateAISettings } from '../../../store/slices/settingsSlice';
 import { SettingsComponentProps } from '../types';
 import { useI18n } from '../../../hooks/useI18n';
 import { logsApi } from '../../../api/logs';
-import { logger } from '../../../services/logService';
 import { createLogger } from '../../../utils/logger';
 import { Icon } from '../../../components/UI/Icon';
 
@@ -28,8 +27,7 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
     logsApi.getLogDirectory()
       .then(setLogDirectory)
       .catch(err => {
-        log.error('獲取日誌目錄失敗:', err);
-        logger.error('Settings', '獲取日誌目錄失敗', err);
+        log.error('獲取日誌目錄失敗', err);
       });
   }, []);
 
@@ -37,9 +35,8 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
   const handleOpenLogDirectory = async () => {
     try {
       await logsApi.openLogDirectory();
-      logger.info('Settings', '打開日誌目錄');
     } catch (error) {
-      logger.error('Settings', '打開日誌目錄失敗', error);
+      log.error('打開日誌目錄失敗', error);
       appDispatch(addNotification({ type: 'error', title: '無法打開日誌目錄', message: error instanceof Error ? error.message : String(error) }));
     }
   };
@@ -51,12 +48,11 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
       const success = await logsApi.copyLogsToClipboard(2000);
       if (success) {
         appDispatch(addNotification({ type: 'success', title: '日誌已複製', message: '可以貼到 GitHub Issue 或提供給開發者' }));
-        logger.info('Settings', '日誌已複製到剪貼板');
       } else {
         throw new Error('複製失敗');
       }
     } catch (error) {
-      logger.error('Settings', '複製日誌失敗', error);
+      log.error('複製日誌失敗', error);
       appDispatch(addNotification({ type: 'error', title: '複製日誌失敗', message: '請改用「打開日誌目錄」' }));
     } finally {
       setIsExportingLogs(false);
@@ -85,7 +81,6 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
         title: '日誌清理完成',
         message: result
       }));
-      logger.info('Settings', result);
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       appDispatch(addNotification({
@@ -93,7 +88,7 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
         title: '刪除失敗',
         message: errorMsg
       }));
-      logger.error('Settings', '刪除舊日誌失敗', error);
+      log.error('刪除舊日誌失敗', error);
     } finally {
       setIsDeletingLogs(false);
     }
@@ -195,7 +190,7 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
             <button
               onClick={handleCopyLogs}
               disabled={isExportingLogs}
-              className="flex-1 bg-warm-gold hover:bg-clay-orange text-white px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              className="flex-1 bg-warm-gold hover:bg-clay-orange text-bg-dark px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               {isExportingLogs ? (
                 <>

@@ -7,17 +7,16 @@ mod end_to_end_tests;
 
 use commands::system::{
     get_app_version, reload_app, show_save_dialog, show_open_dialog, open_external, check_for_updates,
-    read_image_as_base64, save_export_file, get_image_path, show_in_folder,
+    read_image_as_base64, get_image_path, show_in_folder,
     get_log_directory, open_log_directory, get_recent_logs, delete_old_logs,
 };
 use commands::project::{get_all_projects, get_project_by_id, create_project, update_project, delete_project};
 use commands::chapter::{get_chapters_by_project_id, get_chapter_by_id, create_chapter, update_chapter, delete_chapter};
 use commands::character::{
-    get_characters_by_project_id, get_character_by_id, create_character, update_character, delete_character,
-    create_character_relationship, delete_character_relationship, get_character_relationships, clear_character_relationships,
+    get_characters_by_project_id, create_character, update_character, delete_character, create_character_relationship,
 };
 use commands::ai::{
-    check_ollama_service, get_service_status, list_models, get_models_info, check_model_availability,
+    check_ollama_service,
 };
 use commands::ai_providers::{
     get_ai_providers, create_ai_provider, update_ai_provider, delete_ai_provider,
@@ -25,13 +24,12 @@ use commands::ai_providers::{
 };
 use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, get_database_stats, health_check, reindex_database, incremental_vacuum, get_wal_mode_status, set_wal_mode};
 use commands::ai_history::{create_ai_history, query_ai_history, mark_ai_history_selected, delete_ai_history, cleanup_ai_history};
-use commands::epub::{generate_epub, get_epub_exports, delete_epub_export};
+use commands::epub::generate_epub;
 use commands::pdf_chrome::generate_pdf_chrome;
 use commands::illustration::{
-    generate_free_illustration, generate_free_illustration_to_temp, generate_gemini_illustration,
-    get_illustration_history, confirm_temp_image_save, delete_temp_image, cleanup_expired_temp_images,
-    confirm_illustrations, add_to_collection_with_data, delete_illustrations, restore_illustrations,
-    get_deleted_illustrations, batch_rename_illustrations,
+    adopt_illustrations, batch_rename_illustrations, delete_illustrations, export_illustrations,
+    generate_illustration, get_deleted_illustrations, get_illustration_history, list_image_models,
+    restore_illustrations,
 };
 use commands::pollinations_auth::{
     save_pollinations_token, get_pollinations_token_info,
@@ -129,7 +127,6 @@ pub fn run() {
       open_external,
       check_for_updates,
       read_image_as_base64,
-      save_export_file,
       get_image_path,
       show_in_folder,
       // Log Management commands (v1.3.3)
@@ -151,20 +148,12 @@ pub fn run() {
       delete_chapter,
       // Character commands
       get_characters_by_project_id,
-      get_character_by_id,
       create_character,
       update_character,
       delete_character,
       create_character_relationship,
-      delete_character_relationship,
-      get_character_relationships,
-      clear_character_relationships,
       // AI commands (legacy Ollama)
       check_ollama_service,
-      get_service_status,
-      list_models,
-      get_models_info,
-      check_model_availability,
       // AI Providers commands (new multi-provider system)
       get_ai_providers,
       create_ai_provider,
@@ -195,28 +184,17 @@ pub fn run() {
       cleanup_ai_history,
       // EPUB commands
       generate_epub,
-      get_epub_exports,
-      delete_epub_export,
       generate_pdf_chrome,
       // Illustration commands
-      generate_free_illustration,
+      list_image_models,
+      generate_illustration,
+      adopt_illustrations,
       get_illustration_history,
-      // 臨時圖像預覽管理
-      generate_free_illustration_to_temp,
-      confirm_temp_image_save,
-      delete_temp_image,
-      cleanup_expired_temp_images,
-      // 優化的圖像管理
-      confirm_illustrations,
-      add_to_collection_with_data,
-      // 圖片刪除管理 commands
+      export_illustrations,
       delete_illustrations,
       restore_illustrations,
       get_deleted_illustrations,
-      // 圖片重命名管理 commands
       batch_rename_illustrations,
-      // Gemini 插畫生成 commands
-      generate_gemini_illustration,
       // Pollinations Authentication commands
       save_pollinations_token,
       get_pollinations_token_info,

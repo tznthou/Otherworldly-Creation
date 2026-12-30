@@ -272,7 +272,7 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
       ) : (
         <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-cosmic-700">
+            <table className="min-w-full divide-y divide-warm-gold/10">
               <thead className="bg-bg-dark">
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider">
@@ -292,7 +292,7 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
                   </th>
                 </tr>
               </thead>
-              <tbody className="bg-bg-light/50 backdrop-blur-sm divide-y divide-cosmic-700">
+              <tbody className="bg-bg-light/50 backdrop-blur-sm divide-y divide-warm-gold/10">
                 {templates.map((template) => (
                   <tr key={template.id} className="hover:bg-bg-dark/80">
                     <td className="px-6 py-4 whitespace-nowrap">

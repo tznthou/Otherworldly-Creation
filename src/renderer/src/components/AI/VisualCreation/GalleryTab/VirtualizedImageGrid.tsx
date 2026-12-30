@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { FixedSizeGrid as Grid, GridChildComponentProps } from 'react-window';
 import { IllustrationHistoryItem } from '../../../../types/illustration';
 import { SafeImage } from '../../../UI/SafeImage';
+import { serviceName, statusName } from '../../../../utils/illustrationLabels';
 import { formatDateTime } from '../../../../utils/dateUtils';
 
 interface VirtualizedImageGridProps {
@@ -56,17 +57,6 @@ const getStatusIcon = (status: string) => {
   }
 };
 
-// 獲取狀態名稱
-const getStatusName = (status: string) => {
-  switch (status) {
-    case 'completed': return '完成';
-    case 'failed': return '失敗';
-    case 'pending': return '等待';
-    case 'processing': return '處理中';
-    default: return '未知';
-  }
-};
-
 // 網格項目組件 - 使用 React.memo 防止不必要的重新渲染
 const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ columnIndex, rowIndex, style, data }) => {
   const { illustrations, columnCount, selectedImages, onToggleSelection, onPreview, deletingImages } = data;
@@ -113,11 +103,11 @@ const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ colu
               );
             }
             
-            if (item.image_url || item.image_path || item.full_path) {
+            if (item.image_path || item.full_path) {
               return (
                 <SafeImage
                   key={`safe-image-${item.id}`}
-                  localFilePath={item.full_path || item.image_path}
+                  localFilePath={item.full_path || item.image_path || undefined}
                   alt={item.original_prompt}
                   className="w-full h-full object-cover"
                   loading="lazy"
@@ -157,25 +147,21 @@ const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ colu
         </button>
 
         {/* 服務標籤 */}
-        <div className={`absolute top-2 right-2 px-2 py-1 rounded text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity ${
-          item.is_free 
-            ? 'bg-green-600 text-white' 
-            : 'bg-warm-gold text-white'
-        }`}>
-          {item.is_free ? '免費' : '付費'}
+        <div className="absolute top-2 right-2 px-2 py-1 rounded text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity bg-gold-600 text-bg-dark">
+          {serviceName(item.provider)}
         </div>
         
-        {/* 未確認狀態標籤 */}
-        {!item.is_confirmed && (
+        {/* 採用之前不會放進電子書 */}
+        {item.status === 'draft' && (
           <div className="absolute bottom-2 right-2 px-2 py-1 rounded text-xs font-medium bg-yellow-600 text-white opacity-90 group-hover:opacity-100 transition-opacity">
-            未確認
+            草稿
           </div>
         )}
         
         {/* 懸停信息 */}
         <div className="absolute inset-x-0 bottom-0 bg-black/70 text-white p-2 opacity-0 group-hover:opacity-100 transition-opacity">
           <p className="text-xs truncate font-medium">
-            {getStatusName(item.status)} - {item.model}
+            {statusName(item.status)} - {item.model}
           </p>
           <p className="text-xs truncate text-gray-300">
             {formatDate(item.created_at)}

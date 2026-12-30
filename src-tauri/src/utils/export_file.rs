@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 /// 單一檔名在多數檔案系統的上限是 255 位元組，留給編號與副檔名 15 個
 const MAX_TITLE_BYTES: usize = 240;
 
-/// 書名變成檔名。拿掉系統不收的字元，太長就依字元邊界截斷。
-fn file_stem(title: &str) -> String {
+/// 書名或圖片名稱變成檔名。拿掉系統不收的字元，太長就依字元邊界截斷。
+pub fn file_stem(title: &str) -> String {
     let mut stem = String::new();
     for character in title.trim().trim_start_matches('.').chars() {
         let character = match character {
@@ -87,6 +87,15 @@ mod tests {
         assert_eq!(second, dir.path().join("書.v2 (2).pdf"));
         assert_eq!(std::fs::read(first).unwrap(), b"one");
         assert_eq!(std::fs::read(second).unwrap(), b"two");
+    }
+
+    #[test]
+    fn downloads_land_where_the_app_says_they_do() {
+        let saved = save_to_downloads("第一本/序", "pdf", &mut &b"book"[..]).unwrap();
+        assert!(saved.starts_with(std::env::temp_dir()), "測試不能寫進真的下載資料夾");
+        assert_eq!(saved.file_name().unwrap(), "第一本_序.pdf");
+        assert_eq!(std::fs::read(&saved).unwrap(), b"book");
+        std::fs::remove_file(saved).unwrap();
     }
 
     #[test]

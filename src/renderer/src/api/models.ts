@@ -97,26 +97,6 @@ export interface AIGenerationParams {
   seed?: number;
 }
 
-export interface AIServiceStatus {
-  isRunning: boolean;
-  version?: string;
-  models?: string[];
-}
-
-export interface AIModelInfo {
-  name: string;
-  size: number;
-  digest: string;
-  modifiedAt: string;
-}
-
-export interface AIModelAvailability {
-  isAvailable: boolean;
-  name: string;
-  size?: number;
-  error?: string;
-}
-
 // 設定相關
 // 資料庫相關
 export interface DatabaseStats {
@@ -318,19 +298,6 @@ export interface ExportedBook {
   title: string;
   /** 只有 PDF 有頁數，數不出來時是 null */
   page_count?: number | null;
-}
-
-export interface EPubExportRecord {
-  id: string;
-  project_id: string;
-  title: string;
-  file_path: string;
-  file_size: number;
-  chapter_count: number;
-  format_settings: string; // JSON string
-  export_status: string;
-  created_at: string;
-  downloaded_at?: string;
 }
 
 export interface PDFGenerationOptions {

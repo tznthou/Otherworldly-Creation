@@ -1,18 +1,65 @@
 import type { API } from './types';
 import type {
   Character,
-  Relationship,
   CharacterAttributes,
   CreateRelationshipRequest,
   DialogResult
 } from './models';
+import type { BatchRenameResponse } from '../types/illustration';
 import type { Descendant } from 'slate';
-import { measureAsyncFunction } from '../utils/performanceLogger';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { createLogger } from '../utils/logger';
 
 // 創建模組專用 logger
 const log = createLogger('tauri');
+
+interface TauriCharacter {
+  id: string;
+  project_id: string;
+  name: string;
+  description?: string;
+  attributes?: string;
+  created_at: string;
+  updated_at: string;
+  relationships: { id: string; to_character_id: string; relationship_type: string; description?: string }[];
+}
+
+const toCharacter = (raw: TauriCharacter): Character => {
+  let attributes: CharacterAttributes = {};
+  try {
+    attributes = raw.attributes ? JSON.parse(raw.attributes) : {};
+  } catch {
+    log.warn('角色資料不是有效的 JSON', { characterId: raw.id });
+  }
+  return {
+    id: raw.id,
+    projectId: raw.project_id,
+    name: raw.name,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+    archetype: attributes.archetype || '',
+    age: attributes.age ?? undefined,
+    gender: attributes.gender || '',
+    appearance: attributes.appearance || '',
+    personality: attributes.personality || '',
+    background: attributes.background ?? raw.description ?? '',
+    relationships: raw.relationships.map(({ id, to_character_id, relationship_type, description }) => ({
+      id, targetId: to_character_id, type: relationship_type, description: description || '',
+    })),
+  };
+};
+
+const characterFields = (
+  { name, archetype, age, gender, appearance, personality, background, relationships }:
+  Pick<Character, 'name' | 'archetype' | 'age' | 'gender' | 'appearance' | 'personality' | 'background' | 'relationships'>
+) => ({
+  name,
+  description: background || '',
+  attributes: JSON.stringify({ archetype, age, gender, appearance, personality, background }),
+  relationships: relationships?.map(({ targetId, type, description }) => ({
+    to_character_id: targetId, relationship_type: type, description,
+  })),
+});
 
 // Tauri 後端類型定義
 interface TauriProject {
@@ -55,15 +102,14 @@ class BackendError extends Error {
 }
 
 // 失敗就是失敗，不拿空資料頂替：「讀不到章節」顯示成「沒有章節」會讓人以為稿子不見了
-const safeInvoke = async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> =>
-  measureAsyncFunction(`tauri_${command}`, 'api', async () => {
-    try {
-      return await invoke<T>(command, args ?? {});
-    } catch (error) {
-      log.error('Tauri command failed', { command, error });
-      throw error instanceof Error ? error : new BackendError(error);
-    }
-  });
+const safeInvoke = async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> => {
+  try {
+    return await invoke<T>(command, args ?? {});
+  } catch (error) {
+    log.error('Tauri command failed', { command, error });
+    throw error instanceof Error ? error : new BackendError(error);
+  }
+};
 
 // Tauri API 實現
 export const tauriAPI: API = {
@@ -283,198 +329,25 @@ export const tauriAPI: API = {
   },
 
   characters: {
-    getByProjectId: async (projectId) => {
-      interface TauriCharacter {
-        id: string;
-        project_id: string;
-        name: string;
-        description?: string;
-        attributes?: string;
-        avatar_url?: string;
-        created_at: string;
-        updated_at: string;
-      }
-      interface TauriRelationship {
-        id: string;
-        to_character_id: string;
-        relationship_type: string;
-        description?: string;
-      }
-      const characters = await safeInvoke<TauriCharacter[]>('get_characters_by_project_id', { projectId });
-      
-      // 轉換 Tauri 格式到前端格式，並載入關係資料
-      const charactersWithRelationships = await Promise.all(
-        characters.map(async (char) => {
-          let attributes: CharacterAttributes = {};
-          try {
-            attributes = char.attributes ? JSON.parse(char.attributes) : {};
-          } catch {
-            log.warn('Failed to parse character attributes:', char.attributes);
-          }
-          
-          // 載入該角色的關係資料
-          let relationships: Relationship[] = [];
-          try {
-            const rawRelationships = await safeInvoke<TauriRelationship[]>('get_character_relationships', { characterId: char.id });
-            relationships = rawRelationships.map((rel) => ({
-              id: rel.id,
-              targetId: rel.to_character_id,
-              type: rel.relationship_type,
-              description: rel.description || '',
-            } as Relationship));
-          } catch (e) {
-            log.warn('Failed to load relationships for character', { characterId: char.id, error: e });
-          }
-          
-          return {
-            id: char.id,
-            projectId: char.project_id,
-            name: char.name,
-            description: char.description,
-            avatarUrl: char.avatar_url,
-            createdAt: char.created_at,
-            updatedAt: char.updated_at,
-            // 展開 attributes 到個別欄位
-            archetype: attributes.archetype || '',
-            age: attributes.age,
-            gender: attributes.gender || '',
-            appearance: attributes.appearance || '',
-            personality: attributes.personality || '',
-            background: attributes.background || char.description || '',
-            relationships,
-          };
-        })
-      );
-      
-      return charactersWithRelationships as Character[];
-    },
-    create: async (character: Omit<Character, 'id' | 'createdAt' | 'updatedAt'> & { description?: string; avatarUrl?: string }) => {
-      log.debug('Tauri API: create character called with:', character);
-      
-      // 構建 attributes 對象
-      const attributes = {
-        archetype: character.archetype,
-        age: character.age,
-        gender: character.gender,
-        appearance: character.appearance,
-        personality: character.personality,
-        background: character.background
-      };
-      
-      const payload = {
-        character: {
-          project_id: character.projectId,
-          name: character.name,
-          description: character.description || '',
-          attributes: JSON.stringify(attributes),
-          avatar_url: character.avatarUrl
-        }
-      };
-      log.debug('Tauri API: sending payload:', payload);
-      try {
-        const result = await safeInvoke<string>('create_character', payload);
-        log.debug('Tauri API: create character result:', result);
-        return result;
-      } catch (_error) {
-        log.error('Tauri API: create character failed:', _error);
-        throw _error;
-      }
-    },
-    update: (character: Character & { description?: string; avatarUrl?: string }) => {
-      // 構建 attributes 對象
-      const attributes = {
-        archetype: character.archetype,
-        age: character.age,
-        gender: character.gender,
-        appearance: character.appearance,
-        personality: character.personality,
-        background: character.background
-      };
-      
-      return safeInvoke('update_character', {
-        character: {
-          id: character.id,
-          name: character.name,
-          description: character.description || '',
-          attributes: JSON.stringify(attributes),
-          avatar_url: character.avatarUrl
-        }
-      });
-    },
+    getByProjectId: async (projectId) =>
+      (await safeInvoke<TauriCharacter[]>('get_characters_by_project_id', { projectId })).map(toCharacter),
+    create: ({ projectId, ...character }) => safeInvoke('create_character', {
+      character: { project_id: projectId, ...characterFields(character) },
+    }),
+    update: ({ id, ...character }) => safeInvoke('update_character', {
+      character: { id, ...characterFields(character) },
+    }),
     delete: (id) => safeInvoke('delete_character', { id }),
-    getById: async (id) => {
-      interface TauriCharacter {
-        id: string;
-        project_id: string;
-        name: string;
-        description?: string;
-        attributes?: string;
-        avatar_url?: string;
-        created_at: string;
-        updated_at: string;
-      }
-      interface TauriRelationship {
-        id: string;
-        to_character_id: string;
-        relationship_type: string;
-        description?: string;
-      }
-      const char = await safeInvoke<TauriCharacter>('get_character_by_id', { id });
-      let attributes: CharacterAttributes = {};
-      try {
-        attributes = char.attributes ? JSON.parse(char.attributes) : {};
-      } catch {
-        log.warn('Failed to parse character attributes:', char.attributes);
-      }
-      
-      // 載入該角色的關係資料
-      let relationships: Relationship[] = [];
-      try {
-        const rawRelationships = await safeInvoke<TauriRelationship[]>('get_character_relationships', { characterId: char.id });
-        relationships = rawRelationships.map((rel) => ({
-          id: rel.id,
-          targetId: rel.to_character_id,
-          type: rel.relationship_type,
-          description: rel.description || '',
-        } as Relationship));
-      } catch (e) {
-        log.warn('Failed to load relationships for character', { characterId: char.id, error: e });
-      }
-      
-      return {
-        id: char.id,
-        projectId: char.project_id,
-        name: char.name,
-        description: char.description,
-        avatarUrl: char.avatar_url,
-        createdAt: char.created_at,
-        updatedAt: char.updated_at,
-        // 展開 attributes 到個別欄位
-        archetype: attributes.archetype || '',
-        age: attributes.age,
-        gender: attributes.gender || '',
-        appearance: attributes.appearance || '',
-        personality: attributes.personality || '',
-        background: attributes.background || char.description || '',
-        relationships,
-      } as Character;
-    },
     createRelationship: (request: CreateRelationshipRequest) => safeInvoke('create_character_relationship', {
       fromCharacterId: request.fromCharacterId,
       toCharacterId: request.toCharacterId,
       relationshipType: request.relationshipType,
       description: request.description || null,
     }),
-    deleteRelationship: (id) => safeInvoke('delete_character_relationship', { id }),
-    clearRelationships: (characterId) => safeInvoke('clear_character_relationships', { characterId }),
   },
 
   ai: {
     checkOllamaService: () => safeInvoke('check_ollama_service'),
-    getServiceStatus: () => safeInvoke('get_service_status'),
-    listModels: () => safeInvoke('list_models'),
-    getModelsInfo: () => safeInvoke('get_models_info'),
-    checkModelAvailability: (modelName) => safeInvoke('check_model_availability', { modelName }),
   },
   // AI 提供者管理 (新多提供者系統)
   aiProviders: {
@@ -702,18 +575,6 @@ export const tauriAPI: API = {
       log.debug('📚 API 調用 generate_epub，專案 ID:', projectId);
       
       return safeInvoke('generate_epub', { projectId: projectId.trim(), options });
-    },
-
-    getExports: async (projectId) => {
-      return safeInvoke('get_epub_exports', {
-        projectId: projectId
-      });
-    },
-
-    deleteExport: async (exportId) => {
-      return safeInvoke('delete_epub_export', {
-        exportId: exportId
-      });
     }
   },
 
@@ -731,88 +592,17 @@ export const tauriAPI: API = {
     },
   },
 
-  // AI 插畫生成
+  // AI 插畫
   illustration: {
-
-    getIllustrationHistory: async (projectId: string, characterId?: string, limit?: number, offset?: number) => {
-      return safeInvoke('get_illustration_history', {
-        projectId: projectId,
-        characterId: characterId,
-        limit: limit,
-        offset: offset
-      });
-    },
-
-    // === 免費插畫生成 (Pollinations.AI) ===
-    generateFreeIllustration: async (
-      prompt: string,
-      width?: number,
-      height?: number,
-      model?: 'flux' | 'gptimage' | 'kontext' | 'sdxl',
-      seed?: number,
-      enhance?: boolean,
-      style?: 'anime' | 'realistic' | 'fantasy' | 'watercolor' | 'digital_art',
-      projectId?: string,
-      characterId?: string
-    ) => {
-      return safeInvoke('generate_free_illustration', {
-        prompt: prompt,
-        width: width,
-        height: height,
-        model: model,
-        seed: seed,
-        enhance: enhance,
-        style: style,
-        projectId: projectId,
-        characterId: characterId
-      });
-    },
-
-    // === 臨時圖像預覽管理 ===
-    generateFreeIllustrationToTemp: async (
-      prompt: string,
-      width?: number,
-      height?: number,
-      model?: 'flux' | 'gptimage' | 'kontext' | 'sdxl',
-      seed?: number,
-      enhance?: boolean,
-      style?: 'anime' | 'realistic' | 'fantasy' | 'watercolor' | 'digital_art',
-      projectId?: string,
-      characterId?: string
-    ) => {
-      return safeInvoke('generate_free_illustration_to_temp', {
-        prompt: prompt,
-        width: width,
-        height: height,
-        model: model,
-        seed: seed,
-        enhance: enhance,
-        style: style,
-        projectId: projectId,
-        characterId: characterId
-      });
-    },
-
-    confirmTempImageSave: async (tempImageData: {
-      temp_path: string;
-      prompt: string;
-      project_id?: string;
-      character_id?: string;
-      generation_time?: string;
-      width?: number;
-      height?: number;
-      file_size_bytes?: number;
-      provider?: string;
-    }) => {
-      return safeInvoke('confirm_temp_image_save', { tempImageData });
-    },
-
-    deleteTempImage: async (tempPath: string) => {
-      return safeInvoke('delete_temp_image', { tempPath });
-    },
-
-    cleanupExpiredTempImages: async () => {
-      return safeInvoke('cleanup_expired_temp_images', {});
+    listModels: (provider) => safeInvoke('list_image_models', { provider }),
+    generate: (request) => safeInvoke('generate_illustration', { request }),
+    adopt: (imageIds) => safeInvoke('adopt_illustrations', { imageIds }),
+    getIllustrationHistory: (projectId) => safeInvoke('get_illustration_history', { projectId }),
+    exportImages: (imageIds, folder, format, quality) =>
+      safeInvoke('export_illustrations', { imageIds, folder, format, quality }),
+    batchRename: async (operations) => {
+      const { data } = await safeInvoke<{ data: BatchRenameResponse }>('batch_rename_illustrations', { operations });
+      return data;
     },
 
     // === 圖片刪除管理 ===
@@ -837,10 +627,6 @@ export const tauriAPI: API = {
     getDeletedIllustrations: async (projectId: string) => {
       return safeInvoke('get_deleted_illustrations', { projectId });
     },
-    
-    addToCollectionWithData: async (imageData: Array<{id: string, project_id?: string, character_id?: string, original_prompt?: string}>) => {
-      return safeInvoke('add_to_collection_with_data', { imageData });
-    }
   },
 
   // 通用 Tauri 調用方法

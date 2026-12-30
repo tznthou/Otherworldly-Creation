@@ -6,9 +6,6 @@ import type {
   Character,
   CreateRelationshipRequest,
   AIGenerationHistory,
-  AIServiceStatus,
-  AIModelInfo,
-  AIModelAvailability,
   DatabaseStats,
   DatabaseHealth,
   SaveDialogOptions,
@@ -26,7 +23,6 @@ import type {
   AIGenerationRequestData,
   EPubGenerationOptions,
   ExportedBook,
-  EPubExportRecord,
   PDFGenerationOptions,
 } from './models';
 
@@ -38,7 +34,15 @@ import type {
 } from '../services/novelAnalysisService';
 import type { NovelTemplate } from '../types/template';
 import type {
+  BatchRenameResponse,
+  DrawOutcome,
+  DrawRequest,
+  ExportImageFormat,
+  ExportReport,
   IllustrationHistoryItem,
+  ImageModel,
+  ImageProvider,
+  RenameRequest,
 } from '../types/illustration';
 
 export interface API {
@@ -65,21 +69,15 @@ export interface API {
   characters: {
     getByProjectId: (projectId: string) => Promise<Character[]>;
     create: (character: Omit<Character, 'id' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-    update: (character: Character) => Promise<void>;
+    /** 有給 relationships 就換成這一份，沒給就不動 */
+    update: (character: Omit<Character, 'projectId' | 'createdAt' | 'updatedAt'>) => Promise<void>;
     delete: (id: string) => Promise<void>;
-    getById: (id: string) => Promise<Character>;
     createRelationship: (request: CreateRelationshipRequest) => Promise<string>;
-    deleteRelationship: (id: string) => Promise<void>;
-    clearRelationships: (characterId: string) => Promise<void>;
   };
 
   // AI 功能 (傳統 Ollama)
   ai: {
     checkOllamaService: () => Promise<boolean>;
-    getServiceStatus: () => Promise<AIServiceStatus>;
-    listModels: () => Promise<string[]>;
-    getModelsInfo: () => Promise<AIModelInfo[]>;
-    checkModelAvailability: (modelName: string) => Promise<AIModelAvailability>;
   };
 
   // AI 提供者管理 (新多提供者系統)
@@ -152,8 +150,6 @@ export interface API {
   // EPUB 電子書生成
   epub: {
     generate: (projectId: string, options: EPubGenerationOptions) => Promise<ExportedBook>;
-    getExports: (projectId: string) => Promise<EPubExportRecord[]>;
-    deleteExport: (exportId: string) => Promise<void>;
   };
 
   // PDF 文檔生成
@@ -161,119 +157,19 @@ export interface API {
     generate: (projectId: string, options: PDFGenerationOptions) => Promise<ExportedBook>;
   };
 
-  // AI 插畫生成
+  // AI 插畫
   illustration: {
-    getIllustrationHistory: (projectId: string, characterId?: string, limit?: number, offset?: number) => Promise<IllustrationHistoryItem[]>;
-
-    // === 免費插畫生成 (Pollinations.AI) ===
-    generateFreeIllustration: (
-      prompt: string,
-      width?: number,
-      height?: number,
-      model?: 'flux' | 'gptimage' | 'kontext' | 'sdxl',
-      seed?: number,
-      enhance?: boolean,
-      style?: 'anime' | 'realistic' | 'fantasy' | 'watercolor' | 'digital_art',
-      projectId?: string,
-      characterId?: string
-    ) => Promise<{
-      success: boolean;
-      id?: string;
-      prompt?: string;
-      image_path?: string;
-      image_url?: string;
-      parameters?: {
-        model: string;
-        width: number;
-        height: number;
-        seed?: number;
-        enhance: boolean;
-        style?: string;
-      };
-      generation_time_ms?: number;
-      provider?: string;
-      is_free?: boolean;
-      message?: string;
-    }>;
-
-    // === 臨時圖像預覽管理 ===
-    generateFreeIllustrationToTemp: (
-      prompt: string,
-      width?: number,
-      height?: number,
-      model?: 'flux' | 'gptimage' | 'kontext' | 'sdxl',
-      seed?: number,
-      enhance?: boolean,
-      style?: 'anime' | 'realistic' | 'fantasy' | 'watercolor' | 'digital_art',
-      projectId?: string,
-      characterId?: string
-    ) => Promise<{
-      success: boolean;
-      id?: string;
-      prompt?: string;
-      original_prompt?: string;
-      temp_path?: string;
-      temp_url?: string;
-      image_url?: string;
-      parameters?: {
-        model: string;
-        width: number;
-        height: number;
-        seed?: number;
-        enhance: boolean;
-      };
-      generation_time_ms?: number;
-      file_size_bytes?: number;
-      provider?: string;
-      is_temp?: boolean;
-      project_id?: string;
-      character_id?: string;
-      message?: string;
-    }>;
-
-    confirmTempImageSave: (tempImageData: {
-      temp_path: string;
-      prompt: string;
-      project_id?: string;
-      character_id?: string;
-      generation_time?: string;
-      width?: number;
-      height?: number;
-      file_size_bytes?: number;
-      provider?: string;
-    }) => Promise<{
-      success: boolean;
-      id?: string;
-      permanent_path?: string;
-      permanent_url?: string;
-      message?: string;
-    }>;
-
-    deleteTempImage: (tempPath: string) => Promise<{
-      success: boolean;
-      message?: string;
-    }>;
-
-    cleanupExpiredTempImages: () => Promise<{
-      success: boolean;
-      cleaned_count?: number;
-      message?: string;
-    }>;
-
-    // === 圖片刪除管理 ===
+    /** 這個服務現在能畫圖的模型，空清單代表由服務決定 */
+    listModels: (provider: ImageProvider) => Promise<ImageModel[]>;
+    generate: (request: DrawRequest) => Promise<DrawOutcome>;
+    /** 採用草稿，回傳真的改到的圖片 */
+    adopt: (imageIds: string[]) => Promise<string[]>;
+    getIllustrationHistory: (projectId: string) => Promise<IllustrationHistoryItem[]>;
+    exportImages: (imageIds: string[], folder: string, format: ExportImageFormat, quality: number) => Promise<ExportReport>;
+    batchRename: (operations: RenameRequest[]) => Promise<BatchRenameResponse>;
     deleteIllustrations: (request: DeleteIllustrationRequest) => Promise<DeleteIllustrationResponse>;
     restoreIllustrations: (imageIds: string[]) => Promise<DeleteIllustrationResponse>;
     getDeletedIllustrations: (projectId: string) => Promise<DeletedImageInfo[]>;
-    
-    addToCollectionWithData: (imageData: Array<{id: string, project_id?: string, character_id?: string, original_prompt?: string}>) => Promise<{
-      success: boolean;
-      collected_count?: number;
-      newly_confirmed_count?: number;
-      skipped_duplicates?: number;
-      error_count?: number;
-      errors?: string[];
-      message?: string;
-    }>;
   };
 
   // 通用 Tauri 調用方法

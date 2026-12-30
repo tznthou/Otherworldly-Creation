@@ -79,26 +79,9 @@ export class TemplateCharacterService {
     // 驗證角色資料
     this.validateCharacterData(characterData);
 
-    // 調用角色創建 API
-    const characterId = await api.characters.create({
-      projectId,
-      name: characterData.name,
-      archetype: characterData.archetype || '',
-      age: characterData.age,
-      gender: characterData.gender || '',
-      appearance: characterData.appearance || '',
-      personality: characterData.personality || '',
-      background: characterData.background || '',
-      relationships: characterData.relationships || []
-    });
-
-    // 獲取創建的角色
-    const character = await api.characters.getById(characterId);
-    if (!character) {
-      throw new Error('創建角色後無法獲取角色資料');
-    }
-
-    return character;
+    const id = await api.characters.create({ ...characterData, projectId });
+    const now = new Date().toISOString();
+    return { ...characterData, id, projectId, createdAt: now, updatedAt: now };
   }
 
   /**

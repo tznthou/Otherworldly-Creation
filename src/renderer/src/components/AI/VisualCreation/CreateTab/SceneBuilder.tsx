@@ -1,192 +1,43 @@
 import React from 'react';
-import { useDispatch, useSelector } from 'react-redux';
-import type { RootState } from '../../../../store/store';
+import { useAppDispatch, useAppSelector } from '../../../../hooks/redux';
 import { setSceneType } from '../../../../store/slices/visualCreationSlice';
-import Tooltip from '../../../UI/Tooltip';
-import { GUIDANCE_TEXTS } from '../shared/guidanceTexts';
+import { sceneProblem, type SceneType } from '../../../../utils/imagePrompt';
+
+const SCENES: Array<{ id: SceneType; name: string; hint: string }> = [
+  { id: 'portrait', name: '肖像', hint: '一個角色的特寫' },
+  { id: 'interaction', name: '互動', hint: '2 到 4 個角色' },
+  { id: 'scene', name: '場景', hint: '帶環境，可以沒有角色' },
+];
 
 const SceneBuilder: React.FC = () => {
-  const dispatch = useDispatch();
-  
-  const { sceneType, selectedCharacters } = useSelector((state: RootState) => state.visualCreation);
-  
-  const sceneTypes = [
-    {
-      id: 'portrait' as const,
-      name: '肖像',
-      icon: '👤',
-      description: '單一角色的精美肖像畫',
-      recommendation: '適合展現角色特色和外貌',
-      minCharacters: 1,
-      maxCharacters: 1,
-    },
-    {
-      id: 'interaction' as const,
-      name: '互動',
-      icon: '👥',
-      description: '角色之間的互動場景',
-      recommendation: '展現角色關係和情感交流',
-      minCharacters: 2,
-      maxCharacters: 4,
-    },
-    {
-      id: 'scene' as const,
-      name: '場景',
-      icon: '🏞️',
-      description: '包含環境背景的完整場景',
-      recommendation: '營造故事氛圍和世界觀',
-      minCharacters: 0,
-      maxCharacters: 6,
-    },
-  ];
-  
-  const handleSceneTypeChange = (type: 'portrait' | 'scene' | 'interaction') => {
-    dispatch(setSceneType(type));
-  };
-  
-  const getCharacterCountStatus = (minChar: number, maxChar: number) => {
-    const count = selectedCharacters.length;
-    if (count < minChar) {
-      return { status: 'warning', message: `至少需要 ${minChar} 個角色` };
-    }
-    if (count > maxChar) {
-      return { status: 'warning', message: `最多支援 ${maxChar} 個角色` };
-    }
-    return { status: 'good', message: `角色數量適合 (${count}/${maxChar})` };
-  };
-  
+  const dispatch = useAppDispatch();
+  const { sceneType, selectedCharacters } = useAppSelector(state => state.visualCreation);
+
   return (
-    <div className="bg-bg-light/50 backdrop-blur-sm/30 rounded-lg p-4 border border-warm-gold/10">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-lg font-serif-tc text-warm-gold">🎬 場景類型</h3>
-        <Tooltip content="選擇合適的場景類型以獲得最佳生成效果">
-          <div className="text-text-secondary/80 text-sm">❓</div>
-        </Tooltip>
-      </div>
-      
-      {selectedCharacters.length === 0 ? (
-        <div className="text-center py-6">
-          <div className="text-3xl mb-2">👥</div>
-          <p className="text-text-secondary/80 text-sm mb-2">請先選擇角色</p>
-          <p className="text-text-secondary text-xs">
-            選擇角色後將顯示適合的場景類型
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="text-xs text-text-secondary/80 mb-3 p-2 bg-bg-dark/30 rounded">
-            💡 {GUIDANCE_TEXTS.sceneBuilder.description}
-          </div>
-          
-          <div className="space-y-3">
-        {sceneTypes.map((type) => {
-          const isSelected = sceneType === type.id;
-          const charStatus = getCharacterCountStatus(type.minCharacters, type.maxCharacters);
-          const isDisabled = selectedCharacters.length < type.minCharacters || selectedCharacters.length > type.maxCharacters;
-          
+    <section aria-label="場景" className="rounded-lg border border-warm-gold/10 bg-bg-light/50 p-4">
+      <h3 className="mb-3 text-lg font-serif-tc text-warm-gold">2. 哪一種畫面</h3>
+      <div className="grid grid-cols-3 gap-2">
+        {SCENES.map(({ id, name, hint }) => {
+          const problem = sceneProblem(id, selectedCharacters.length);
+          const isSelected = sceneType === id;
           return (
-            <Tooltip
-              key={type.id}
-              content={isDisabled ? charStatus.message : `${type.recommendation} (支援 ${type.minCharacters}-${type.maxCharacters} 個角色)`}
-              disabled={isDisabled}
-              position="right"
+            <button
+              key={id}
+              type="button"
+              aria-pressed={isSelected}
+              disabled={problem !== null && !isSelected}
+              onClick={() => dispatch(setSceneType(id))}
+              className={`rounded-lg border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                isSelected ? 'border-warm-gold bg-gold-900/30' : 'border-warm-gold/10 bg-bg-dark/80 enabled:hover:border-warm-gold/40'
+              }`}
             >
-              <div
-                onClick={() => !isDisabled && handleSceneTypeChange(type.id)}
-                className={`
-                  cursor-pointer p-3 rounded-lg border transition-all duration-200
-                  ${isSelected 
-                    ? 'bg-gold-900/30 border-warm-gold ring-2 ring-gold-500/50' 
-                    : isDisabled
-                    ? 'bg-bg-light/50 backdrop-blur-sm/20 border-warm-gold/10 opacity-50 cursor-not-allowed'
-                    : 'bg-bg-dark/80/50 border-warm-gold/10 hover:border-warm-gold/20 hover:bg-bg-dark/80/70'
-                  }
-                `}
-              >
-              <div className="flex items-start space-x-3">
-                {/* 場景圖標 */}
-                <div className={`
-                  flex-shrink-0 w-10 h-10 rounded-lg flex items-center justify-center text-lg
-                  ${isSelected 
-                    ? 'bg-gold-600 text-white' 
-                    : isDisabled 
-                    ? 'bg-bg-dark/80 text-text-secondary'
-                    : 'bg-bg-light text-text-secondary'
-                  }
-                `}>
-                  {type.icon}
-                </div>
-                
-                {/* 場景資訊 */}
-                <div className="flex-1">
-                  <div className="flex items-center justify-between mb-1">
-                    <h4 className={`
-                      font-medium
-                      ${isSelected ? 'text-warm-gold' : isDisabled ? 'text-text-secondary' : 'text-white'}
-                    `}>
-                      {type.name}
-                    </h4>
-                    {isSelected && (
-                      <div className="flex-shrink-0 w-4 h-4 bg-warm-gold/50 rounded-full flex items-center justify-center">
-                        <span className="text-white text-xs">✓</span>
-                      </div>
-                    )}
-                  </div>
-                  
-                  <p className={`
-                    text-sm mb-2
-                    ${isSelected ? 'text-warm-gold/80' : isDisabled ? 'text-text-secondary' : 'text-text-secondary'}
-                  `}>
-                    {type.description}
-                  </p>
-                  
-                  <p className={`
-                    text-xs mb-2
-                    ${isSelected ? 'text-warm-gold' : isDisabled ? 'text-text-secondary' : 'text-text-secondary/80'}
-                  `}>
-                    {type.recommendation}
-                  </p>
-                  
-                  {/* 角色數量狀態 */}
-                  <div className="flex items-center space-x-2">
-                    <span className={`
-                      inline-flex items-center px-2 py-1 rounded-full text-xs font-medium
-                      ${charStatus.status === 'good' 
-                        ? 'bg-green-900/30 text-green-400' 
-                        : 'bg-amber-900/30 text-amber-400'
-                      }
-                    `}>
-                      {charStatus.message}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Tooltip>
+              <span className="block font-medium text-white">{name}</span>
+              <span className={`block text-xs ${problem ? 'text-yellow-400' : 'text-text-secondary'}`}>{problem ?? hint}</span>
+            </button>
           );
         })}
       </div>
-        </>
-      )}
-      
-      {/* 當前選擇摘要 */}
-      {sceneType && (
-        <div className="mt-4 p-3 bg-warm-gold/20 border border-gold-700/50 rounded-lg">
-          <p className="text-warm-gold text-sm font-medium mb-1">
-            當前選擇：{sceneTypes.find(t => t.id === sceneType)?.name} {sceneTypes.find(t => t.id === sceneType)?.icon}
-          </p>
-          <p className="text-warm-gold text-xs">
-            {sceneTypes.find(t => t.id === sceneType)?.description}
-          </p>
-        </div>
-      )}
-      
-      {/* 使用提示 */}
-      <div className="mt-3 text-xs text-text-secondary">
-        <p>💡 不同場景類型會影響 AI 生成的構圖和細節重點</p>
-        <p>🎨 肖像注重角色特寫，互動強調表情關係，場景突出環境氛圍</p>
-      </div>
-    </div>
+    </section>
   );
 };
 

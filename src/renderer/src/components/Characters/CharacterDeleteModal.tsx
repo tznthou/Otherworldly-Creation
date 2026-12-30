@@ -1,295 +1,57 @@
-import React, { useState, useCallback } from 'react';
-import { Character } from '../../types/character';
-import { createLogger } from '../../utils/logger';
-
-// 創建模組專用 logger
-const log = createLogger('CharacterDeleteModal');
-
-interface CharacterReference {
-  type: 'chapter' | 'relationship';
-  id: string;
-  title?: string;
-  projectName?: string;
-  occurrences?: number;
-  preview?: string;
-  relationshipType?: string;
-  relatedCharacter?: string;
-  description?: string;
-  direction?: 'incoming' | 'outgoing';
-}
-
-interface ReferenceCheckResult {
-  references: CharacterReference[];
-  characterName: string;
-  totalReferences: number;
-}
+import React, { useState } from 'react';
+import type { Character } from '../../types/character';
 
 interface CharacterDeleteModalProps {
-  isOpen: boolean;
+  character: Character;
+  allCharacters: Character[];
   onClose: () => void;
-  onConfirm: (forceDelete: boolean) => Promise<void>;
-  character: Character | null;
+  onConfirm: () => Promise<void>;
 }
 
-export const CharacterDeleteModal: React.FC<CharacterDeleteModalProps> = ({
-  isOpen,
-  onClose,
-  onConfirm,
-  character,
-}) => {
-  const [loading, setLoading] = useState(false);
-  const [checkingReferences, setCheckingReferences] = useState(false);
-  const [referenceCheck, setReferenceCheck] = useState<ReferenceCheckResult | null>(null);
-  const [showReferences, setShowReferences] = useState(false);
-  const [forceDelete, setForceDelete] = useState(false);
+export const CharacterDeleteModal: React.FC<CharacterDeleteModalProps> = ({ character, allCharacters, onClose, onConfirm }) => {
+  const [deleting, setDeleting] = useState(false);
+  const [problem, setProblem] = useState('');
 
-  const _checkReferences = useCallback(async () => {
-    if (!character) return;
-    
-    try {
-      setCheckingReferences(true);
-      // TODO: 實現角色引用檢查功能
-      // 暫時返回空的引用結果
-      const result = {
-        references: [],
-        characterName: character.name,
-        totalReferences: 0,
-        canDeleteSafely: true
-      };
-      setReferenceCheck(result);
-      setShowReferences(result.references.length > 0);
-    } catch (error) {
-      log.error('檢查角色引用失敗:', error);
-    } finally {
-      setCheckingReferences(false);
-    }
-  }, [character]);
+  const nameOf = (id: string) => allCharacters.find(other => other.id === id)?.name ?? '已不存在的角色';
+  const relationships = allCharacters.flatMap(({ id, name, relationships = [] }) =>
+    relationships
+      .filter(({ targetId }) => id === character.id || targetId === character.id)
+      .map(({ targetId, type }) => `${name} → ${nameOf(targetId)}：${type}`));
 
-  const handleConfirm = async () => {
+  const confirm = async () => {
+    setDeleting(true);
     try {
-      setLoading(true);
-      await onConfirm(forceDelete);
+      await onConfirm();
       onClose();
     } catch (error) {
-      log.error('刪除角色失敗:', error);
-    } finally {
-      setLoading(false);
+      setProblem(error instanceof Error ? error.message : String(error));
+      setDeleting(false);
     }
   };
 
-  const handleCancel = () => {
-    onClose();
-  };
-
-  if (!isOpen || !character) return null;
-
-  const hasReferences = referenceCheck && referenceCheck.references.length > 0;
-  const chapterReferences = referenceCheck?.references.filter(ref => ref.type === 'chapter') || [];
-  const relationshipReferences = referenceCheck?.references.filter(ref => ref.type === 'relationship') || [];
-
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        {/* 標題列 */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200">
-          <div className="flex items-center space-x-3">
-            <div className="flex-shrink-0">
-              <svg className="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-              </svg>
-            </div>
-            <h2 className="text-xl font-semibold text-gray-900">
-              刪除角色確認
-            </h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+      <div role="dialog" aria-modal="true" aria-label={`刪除 ${character.name}`} className="w-full max-w-lg space-y-4 rounded-lg border border-warm-gold/30 bg-bg-dark p-6 text-white shadow-xl">
+        <h2 className="text-xl font-serif-tc text-warm-gold">刪除「{character.name}」？</h2>
+        <p>角色資料會永久刪除，不能復原。稿子裡提到這個角色的地方不會改。</p>
+        {relationships.length > 0 && (
+          <div>
+            <p>這 {relationships.length} 個關係也會一起刪掉：</p>
+            <ul className="mt-2 max-h-40 list-disc overflow-y-auto pl-6 text-text-secondary">
+              {relationships.map((relationship, index) => <li key={index}>{relationship}</li>)}
+            </ul>
           </div>
-          <button
-            onClick={handleCancel}
-            className="text-gray-400 hover:text-gray-600 transition-colors"
-          >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
-        {/* 內容區域 */}
-        <div className="p-6">
-          {checkingReferences ? (
-            <div className="flex items-center justify-center py-8">
-              <div className="flex items-center space-x-3">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-warm-gold"></div>
-                <span className="text-gray-600">正在檢查角色引用...</span>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {/* 基本確認訊息 */}
-              <div className="text-center">
-                <div className="text-6xl mb-4">⚠️</div>
-                <h3 className="text-lg font-medium text-gray-900 mb-2">
-                  您確定要刪除角色「{character.name}」嗎？
-                </h3>
-                <p className="text-gray-600">
-                  此操作無法復原，角色的所有資料將被永久刪除。
-                </p>
-              </div>
-
-              {/* 引用檢查結果 */}
-              {referenceCheck && (
-                <>
-                  {hasReferences ? (
-                    <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                      <div className="flex items-start">
-                        <div className="flex-shrink-0">
-                          <svg className="w-5 h-5 text-red-400 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                          </svg>
-                        </div>
-                        <div className="ml-3">
-                          <h4 className="text-sm font-medium text-red-800">
-                            發現 {referenceCheck.totalReferences} 個引用
-                          </h4>
-                          <p className="text-sm text-red-700 mt-1">
-                            此角色在故事中被引用，刪除可能會影響故事的連貫性。
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                      <div className="flex items-start">
-                        <div className="flex-shrink-0">
-                          <svg className="w-5 h-5 text-green-400 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                          </svg>
-                        </div>
-                        <div className="ml-3">
-                          <h4 className="text-sm font-medium text-green-800">
-                            未發現引用
-                          </h4>
-                          <p className="text-sm text-green-700 mt-1">
-                            此角色在故事中沒有被引用，可以安全刪除。
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 引用詳情 */}
-                  {showReferences && hasReferences && (
-                    <div className="space-y-4">
-                      <h4 className="text-md font-medium text-gray-900">引用詳情：</h4>
-                      
-                      {/* 章節引用 */}
-                      {chapterReferences.length > 0 && (
-                        <div>
-                          <h5 className="text-sm font-medium text-gray-700 mb-2">
-                            章節引用 ({chapterReferences.length})
-                          </h5>
-                          <div className="space-y-2">
-                            {chapterReferences.map((ref, index) => (
-                              <div key={index} className="bg-gray-50 rounded-md p-3 border border-gray-200">
-                                <div className="flex items-center justify-between mb-2">
-                                  <span className="font-medium text-gray-900">{ref.title}</span>
-                                  <span className="text-xs text-gray-500">
-                                    出現 {ref.occurrences} 次
-                                  </span>
-                                </div>
-                                {ref.preview && (
-                                  <p className="text-sm text-gray-600 italic">
-                                    "{ref.preview}"
-                                  </p>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 關係引用 */}
-                      {relationshipReferences.length > 0 && (
-                        <div>
-                          <h5 className="text-sm font-medium text-gray-700 mb-2">
-                            角色關係 ({relationshipReferences.length})
-                          </h5>
-                          <div className="space-y-2">
-                            {relationshipReferences.map((ref, index) => (
-                              <div key={index} className="bg-gray-50 rounded-md p-3 border border-gray-200">
-                                <div className="flex items-center space-x-2 mb-1">
-                                  <span className="font-medium text-gray-900">
-                                    {ref.relatedCharacter}
-                                  </span>
-                                  <span className="px-2 py-1 text-xs font-medium bg-warm-gold/10 text-warm-gold rounded-full">
-                                    {ref.relationshipType}
-                                  </span>
-                                  <span className="text-xs text-gray-500">
-                                    ({ref.direction === 'outgoing' ? '對方' : '來自'})
-                                  </span>
-                                </div>
-                                <p className="text-sm text-gray-600">
-                                  {ref.description}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* 強制刪除選項 */}
-                      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-                        <div className="flex items-start">
-                          <input
-                            type="checkbox"
-                            id="forceDelete"
-                            checked={forceDelete}
-                            onChange={(e) => setForceDelete(e.target.checked)}
-                            className="mt-1 h-4 w-4 text-red-600 focus:ring-red-500 border-gray-300 rounded"
-                          />
-                          <div className="ml-3">
-                            <label htmlFor="forceDelete" className="text-sm font-medium text-yellow-800">
-                              我了解風險，仍要強制刪除
-                            </label>
-                            <p className="text-sm text-yellow-700 mt-1">
-                              勾選此選項將忽略所有引用警告並強制刪除角色。請確保您已經手動處理了相關的引用。
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 按鈕列 */}
-        <div className="flex items-center justify-end space-x-3 p-6 border-t border-gray-200">
+        )}
+        {problem && <p role="alert" className="text-red-300">沒有刪掉：{problem}</p>}
+        <div className="flex justify-end gap-3">
+          <button type="button" className="btn-secondary" onClick={onClose}>取消</button>
           <button
             type="button"
-            onClick={handleCancel}
-            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-warm-gold"
+            onClick={confirm}
+            disabled={deleting}
+            className="rounded bg-red-600 px-4 py-2 text-white hover:bg-red-700 disabled:opacity-50"
           >
-            取消
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={loading || checkingReferences || (!!hasReferences && !forceDelete)}
-            className={`px-4 py-2 text-sm font-medium text-white rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${
-              !!hasReferences && !forceDelete
-                ? 'bg-gray-400'
-                : 'bg-red-600 hover:bg-red-700 focus:ring-red-500'
-            }`}
-          >
-            {loading ? (
-              <div className="flex items-center space-x-2">
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                <span>刪除中...</span>
-              </div>
-            ) : (
-              !!hasReferences && !forceDelete ? '無法刪除' : '確認刪除'
-            )}
+            {deleting ? '刪除中…' : '刪除'}
           </button>
         </div>
       </div>

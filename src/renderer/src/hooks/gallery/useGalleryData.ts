@@ -20,26 +20,7 @@ export const useGalleryData = (currentProject: Project | null) => {
     if (!currentProject) return;
 
     try {
-      const response = await api.illustration.getIllustrationHistory(
-        currentProject.id,
-        undefined // 所有角色；不設上限，否則第 101 張以後的圖看不到也刪不掉
-      );
-      
-      // 檢查回傳格式並取出 illustrations 陣列
-      let history: unknown[] = [];
-      
-      if (Array.isArray(response)) {
-        // 如果直接是陣列（舊格式）
-        history = response;
-      } else if (response && typeof response === 'object' && 'illustrations' in response && Array.isArray((response as { illustrations: unknown[] }).illustrations)) {
-        // 如果是物件格式包含 illustrations 陣列（新格式）
-        history = (response as { illustrations: unknown[] }).illustrations;
-      } else {
-        log.error('API 回傳格式不正確:', response);
-        throw new Error('API 回傳的數據格式不正確');
-      }
-      
-      setIllustrationHistory(history as IllustrationHistoryItem[]);
+      setIllustrationHistory(await api.illustration.getIllustrationHistory(currentProject.id));
       setError(null);
     } catch (err) {
       log.error('獲取插畫歷史失敗:', err);

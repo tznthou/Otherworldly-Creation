@@ -134,7 +134,7 @@ export const SafeImage: React.FC<SafeImageProps> = React.memo(({
             // 從localFilePath提取檔名
             const filename = localFilePath.replace(/^file:\/\//, '').replace(/\\/g, '/').split('/').pop();
             // 🔧 修復：使用精確的UUID格式檢測
-            if (filename && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.jpg$/i.test(filename)) {
+            if (filename && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(jpg|jpeg|png|webp)$/i.test(filename)) {
               const dataUrl = await api.system.getImageDataUrl(filename);
               setSrc(dataUrl);
               log.debug('✅ [SafeImage] Windows base64載入成功');

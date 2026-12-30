@@ -69,20 +69,6 @@ pub struct EPubResult {
     pub error_message: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct EPubExportRecord {
-    pub id: String,
-    pub project_id: String,
-    pub title: String,
-    pub file_path: String,
-    pub file_size: i64,
-    pub chapter_count: i32,
-    pub format_settings: String, // JSON string
-    pub export_status: String,
-    pub created_at: String,
-    pub downloaded_at: Option<String>,
-}
-
 // === AI 插畫相關結構 ===
 
 #[derive(Debug, Clone)]
@@ -404,53 +390,9 @@ pub async fn generate_epub(
         &options,
     ).await?;
 
-    // 6. 記錄匯出歷史
-    let export_record = EPubExportRecord {
-        id: export_id,
-        project_id: projectId.clone(),
-        title: epub_title.clone(),
-        file_path: epub_result.file_path.clone(),
-        file_size: epub_result.file_size as i64,
-        chapter_count: chapters.len() as i32,
-        format_settings: serde_json::to_string(&options)
-            .map_err(|e| format!("序列化設定失敗: {}", e))?,
-        export_status: "completed".to_string(),
-        created_at: chrono::Utc::now().to_rfc3339(),
-        downloaded_at: None,
-    };
-    
-    // 儲存記錄 (重新連接資料庫)
-    {
-        let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-        let conn = db.lock().map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
-        save_epub_export_record(&*conn, &export_record)?;
-    }
-    
     log::info!("EPUB 生成完成: {}", epub_result.file_path);
     
     Ok(epub_result)
-}
-
-/// 取得專案的 EPUB 匯出歷史
-#[tauri::command]
-pub async fn get_epub_exports(
-    #[allow(non_snake_case)]
-    projectId: String,
-) -> Result<Vec<EPubExportRecord>, String> {
-    let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-    let conn = db.lock().map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
-    get_epub_export_history(&*conn, &projectId)
-}
-
-/// 刪除 EPUB 匯出記錄
-#[tauri::command]
-pub async fn delete_epub_export(
-    #[allow(non_snake_case)]
-    exportId: String,
-) -> Result<(), String> {
-    let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-    let conn = db.lock().map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
-    delete_epub_export_record(&*conn, &exportId)
 }
 
 // ============ 輔助函數 ============
@@ -788,105 +730,6 @@ async fn generate_epub_file(
         success: true,
         error_message: None,
     })
-}
-
-/// 儲存 EPUB 匯出記錄到資料庫
-fn save_epub_export_record(conn: &rusqlite::Connection, record: &EPubExportRecord) -> Result<(), String> {
-    conn.execute(
-        "INSERT INTO epub_exports (
-            id, project_id, title, file_path, file_size, chapter_count,
-            format_settings, export_status, created_at, downloaded_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        rusqlite::params![
-            record.id,
-            record.project_id,
-            record.title,
-            record.file_path,
-            record.file_size,
-            record.chapter_count,
-            record.format_settings,
-            record.export_status,
-            record.created_at,
-            record.downloaded_at
-        ]
-    )
-    .map_err(|e| format!("儲存 EPUB 匯出記錄失敗: {}", e))?;
-    
-    Ok(())
-}
-
-/// 取得 EPUB 匯出歷史
-fn get_epub_export_history(conn: &rusqlite::Connection, project_id: &str) -> Result<Vec<EPubExportRecord>, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, project_id, title, file_path, file_size, chapter_count,
-                   format_settings, export_status, created_at, downloaded_at
-            FROM epub_exports 
-            WHERE project_id = ?1 
-            ORDER BY created_at DESC"
-        )
-        .map_err(|e| format!("準備查詢語句失敗: {}", e))?;
-    
-    let export_iter = stmt
-        .query_map([project_id], |row| {
-            Ok(EPubExportRecord {
-                id: row.get(0)?,
-                project_id: row.get(1)?,
-                title: row.get(2)?,
-                file_path: row.get(3)?,
-                file_size: row.get(4)?,
-                chapter_count: row.get(5)?,
-                format_settings: row.get(6)?,
-                export_status: row.get(7)?,
-                created_at: row.get(8)?,
-                downloaded_at: row.get(9)?,
-            })
-        })
-        .map_err(|e| format!("查詢 EPUB 匯出記錄失敗: {}", e))?;
-    
-    let mut exports = Vec::new();
-    for export in export_iter {
-        exports.push(export.map_err(|e| format!("處理匯出記錄失敗: {}", e))?);
-    }
-    
-    Ok(exports)
-}
-
-/// 路徑來自資料庫，而資料庫可能是別人給的備份，
-/// 所以只認這個程式自己放進下載資料夾的 EPUB。
-fn exported_file(stored: &str) -> Option<std::path::PathBuf> {
-    let downloads = crate::utils::app_paths::downloads_dir().ok()?.canonicalize().ok()?;
-    let path = std::path::Path::new(stored).canonicalize().ok()?;
-    let ours = path.parent() == Some(&downloads)
-        && path.extension().is_some_and(|extension| extension == "epub");
-    ours.then_some(path)
-}
-
-/// 刪除 EPUB 匯出記錄
-fn delete_epub_export_record(conn: &rusqlite::Connection, export_id: &str) -> Result<(), String> {
-    // 先取得檔案路徑以便刪除實際檔案
-    let file_path: Result<String, _> = conn.query_row(
-        "SELECT file_path FROM epub_exports WHERE id = ?1",
-        [export_id],
-        |row| row.get(0)
-    );
-    
-    // 刪除資料庫記錄
-    let rows_affected = conn
-        .execute("DELETE FROM epub_exports WHERE id = ?1", [export_id])
-        .map_err(|e| format!("刪除 EPUB 匯出記錄失敗: {}", e))?;
-    
-    if rows_affected == 0 {
-        return Err("EPUB 匯出記錄不存在".to_string());
-    }
-    
-    if let Some(path) = file_path.ok().and_then(|path| exported_file(&path)) {
-        if let Err(e) = std::fs::remove_file(&path) {
-            log::warn!("刪除 EPUB 檔案失敗: {} ({})", path.display(), e);
-        }
-    }
-
-    Ok(())
 }
 
 // ============ EPUB 生成輔助函數 ============

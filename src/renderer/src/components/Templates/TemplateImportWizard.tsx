@@ -424,7 +424,7 @@ const UploadStep: React.FC<{
             type="button"
             onClick={() => onTextPaste(pastedText)}
             disabled={!pastedText.trim()}
-            className="w-full px-4 py-2 bg-gold-600 text-text-primary font-medium rounded-md hover:bg-warm-gold/50 focus:ring-2 focus:ring-gold-400 disabled:bg-bg-light disabled:cursor-not-allowed disabled:text-gray-400"
+            className="w-full px-4 py-2 bg-gold-600 text-bg-dark font-medium rounded-md hover:bg-warm-gold/50 focus:ring-2 focus:ring-gold-400 disabled:bg-bg-light disabled:cursor-not-allowed disabled:text-gray-400"
           >
             使用此內容
           </button>
@@ -448,7 +448,7 @@ const UploadStep: React.FC<{
         <button
           onClick={onNext}
           disabled={!fileContent || isProcessing}
-          className="px-6 py-2 bg-gold-600 text-text-primary font-medium rounded-md hover:bg-warm-gold/50 focus:ring-2 focus:ring-gold-400 disabled:bg-bg-light disabled:cursor-not-allowed disabled:text-gray-400 flex items-center"
+          className="px-6 py-2 bg-gold-600 text-bg-dark font-medium rounded-md hover:bg-warm-gold/50 focus:ring-2 focus:ring-gold-400 disabled:bg-bg-light disabled:cursor-not-allowed disabled:text-gray-400 flex items-center"
         >
           {isProcessing && (
             <svg className="animate-spin -ml-1 mr-3 h-4 w-4 text-text-primary" fill="none" viewBox="0 0 24 24">
@@ -589,7 +589,7 @@ const OptionsStep: React.FC<{
         <button
           onClick={onNext}
           disabled={options.focusAreas.length === 0}
-          className="px-6 py-2 bg-gold-600 text-text-primary font-medium rounded-md hover:bg-warm-gold/50 focus:ring-2 focus:ring-gold-400 disabled:bg-bg-light disabled:cursor-not-allowed disabled:text-gray-400"
+          className="px-6 py-2 bg-gold-600 text-bg-dark font-medium rounded-md hover:bg-warm-gold/50 focus:ring-2 focus:ring-gold-400 disabled:bg-bg-light disabled:cursor-not-allowed disabled:text-gray-400"
         >
           開始分析
         </button>
