@@ -230,10 +230,3 @@ function getPersonalitySummary(data: PersonalityData[]): string {
 }
 
 export default PersonalityRadarChart;
-
-// 開發環境性能監控（暫時註解避免模組載入錯誤）
-// if (process.env.NODE_ENV === 'development') {
-//   import('../../utils/reactScan').then(({ monitorComponent }) => {
-//     monitorComponent(PersonalityRadarChart, 'PersonalityRadarChart');
-//   });
-// }
