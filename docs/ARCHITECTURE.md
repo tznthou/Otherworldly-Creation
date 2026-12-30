@@ -15,7 +15,7 @@ hooks/              ├──▶  api/tauri.ts  ──▶  commands/*.rs
 store/ (Redux)      │      (唯一入口)          │
 services/         ──┘                          ├──▶ services/     業務邏輯
                                                │     ├── ai_providers/
-                                               │     ├── illustration/
+                                               │     ├── image_ai
                                                │     ├── story_prompt
                                                │     ├── http
                                                │     └── key_store
@@ -26,7 +26,7 @@ services/         ──┘                          ├──▶ services/     
                                                      └── connection
 ```
 
-**硬規則**：前端一律 `import { api } from './api'`，不直接呼叫 `invoke()`。這條規則存在的理由是型別安全——`api` 層統一包上 `APIResponse<T>`，繞過它就繞過了錯誤處理。
+**硬規則**：前端一律 `import { api } from './api'`，不直接呼叫 `invoke()`。命令失敗時，`api` 層會記進 log，再把後端丟回來的東西轉成正規的 `Error`，繞過它就繞過了錯誤處理。
 
 ## Rust 後端（`src-tauri/src/`）
 
@@ -47,7 +47,6 @@ services/         ──┘                          ├──▶ services/     
 | `epub.rs` | EPUB 3.0 導出 |
 | `pdf_chrome.rs` | PDF 導出（Chrome Headless） |
 | `database.rs` | 資料庫維護操作 |
-| `settings.rs` | 設定讀寫 |
 | `system.rs` | 系統層功能 |
 
 ### 服務層 `services/`
@@ -55,7 +54,7 @@ services/         ──┘                          ├──▶ services/     
 | 模組 | 內容 |
 |------|------|
 | `ai_providers/` | `trait.rs` 定義供應商抽象，`ollama.rs` / `openai.rs` / `gemini.rs` / `claude.rs` / `openrouter.rs` 各自實作，`request.rs` 統一送出與錯誤說明，`story_text.rs` 從回覆取出正文，`security.rs` 檢查生成參數的範圍 |
-| `illustration/` | Pollinations 與 Gemini／OpenRouter 的圖像 API |
+| `image_ai.rs` | Pollinations 與 Gemini／OpenRouter 的圖像 API |
 | `story_prompt.rs` | 組出續寫的提示詞：角色、前面章節、筆記，加上畫面送來的游標前後文字 |
 | `key_store.rs` | 金鑰放進系統鑰匙圈，搬走舊的明文，備份副本去金鑰 |
 | `http.rs` | 對外連線的共同規則：逾時、大小上限、轉址與服務位址檢查 |
@@ -90,7 +89,7 @@ SQLite，目前 schema 版本 **v22**（`migrations.rs` 的 `MIGRATIONS` 表）�
 | 層 | 檔案數 | 說明 |
 |----|--------|------|
 | `components/` | 114 | UI 元件，依功能分 18 個子目錄 |
-| `pages/` | 22 | 8 個頂層頁面 |
+| `pages/` | 22 | 7 個頂層頁面 |
 | `hooks/` | 19 | 自訂 hooks，含 `illustration/`、`gallery/`、`visual-creation/` 三組 |
 | `services/` | 23 | 前端業務邏輯，含 `ai-generation/` 子系統 |
 | `store/` | 16 | Redux Toolkit |
@@ -100,7 +99,7 @@ SQLite，目前 schema 版本 **v22**（`migrations.rs` 的 `MIGRATIONS` 表）�
 
 ### 頁面
 
-`Dashboard`、`ProjectEditor`、`CharacterManager`、`ChapterStatus`、`IllustrationManager`、`Statistics`、`Settings`、`DatabaseMaintenance`
+`Dashboard`、`ProjectEditor`、`CharacterManager`、`ChapterStatus`、`Statistics`、`Settings`、`DatabaseMaintenance`
 
 ### 狀態管理
 
@@ -131,7 +130,7 @@ Slate.js，2 秒自動存檔。切換章節時必須用 `key={editor-${id}}` 強
 
 `commands/pdf_chrome.rs`。這套方案是第四次嘗試的結果——前三套（printpdf、lopdf V1、lopdf V2）都卡在中文字型渲染。改用 Chrome Headless 後直接沿用瀏覽器的排版引擎，中文問題消失，同時省下 7.1MB 的內嵌字型檔。
 
-流程：Slate.js JSON → HTML 模板 → Chrome Headless → PDF。跨平台自動偵測 Chrome 路徑，找不到時降級回 lopdf。
+流程：Slate.js JSON → HTML 模板 → Chrome Headless → PDF。自動找電腦上的 Chrome 或 Edge，兩個都沒有就直接說要先安裝，沒有備援。
 
 ## 路徑管理
 

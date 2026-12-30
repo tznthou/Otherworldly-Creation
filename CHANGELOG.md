@@ -112,6 +112,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - API keys now live only in the system keychain (macOS Keychain, Windows Credential Manager). They used to sit in the database, encoded but not encrypted. The first launch of this version moves them over
 - Backups no longer contain keys. **Older backup files still do. If you ever shared one or kept it somewhere others can read, replace those keys and delete the file**
 - Keys are never sent to the interface and never appear in logs or error messages
+- If the keychain does not actually delete a key, the app says so and keeps the service in the list so you can try again
 - Changing a service address requires entering the key again. A restored backup that points a service at another host does not get the key either
 - Connections that carry a key must be encrypted, unless the service runs on your own computer or local network
 - Every connection has a time limit and a size limit, and redirects cannot carry a key to another site
