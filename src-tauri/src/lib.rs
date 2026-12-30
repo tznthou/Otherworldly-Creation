@@ -40,6 +40,32 @@ use commands::pollinations_auth::{
 };
 use tauri_plugin_log::{Target, TargetKind, RotationStrategy, TimezoneStrategy};
 
+/// macOS 內建的「結束」會直接終止程式，畫面來不及把稿子存完。
+/// 改成關視窗，走 useSaveBeforeClose.ts 那條先存檔的路；最後一個視窗關掉，程式就會結束。
+#[cfg(target_os = "macos")]
+fn quit_by_closing_the_window(app: &tauri::App) -> tauri::Result<()> {
+  use tauri::menu::{Menu, MenuItem};
+  use tauri::Manager;
+
+  let menu = Menu::default(app.handle())?;
+  if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+    let built_in_quit = app_menu.items()?.len() - 1;
+    app_menu.remove_at(built_in_quit)?;
+    app_menu.append(&MenuItem::with_id(app, "quit", "結束創世紀元", true, Some("Cmd+Q"))?)?;
+  }
+  app.set_menu(menu)?;
+  app.on_menu_event(|app, event| {
+    if event.id() == "quit" {
+      for window in app.webview_windows().values() {
+        if let Err(e) = window.close() {
+          log::error!("關閉視窗失敗: {}", e);
+        }
+      }
+    }
+  });
+  Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -89,6 +115,9 @@ pub fn run() {
       for dir in [utils::app_paths::images_dir()?, utils::app_paths::trash_dir()?] {
         app.asset_protocol_scope().allow_directory(dir, true)?;
       }
+
+      #[cfg(target_os = "macos")]
+      quit_by_closing_the_window(app)?;
 
       Ok(())
     })

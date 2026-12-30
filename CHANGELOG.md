@@ -27,8 +27,18 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 
 - The seven "smart context" options became one switch and one slider. What the old ones computed was never sent to the AI
 - The manuscript, chapter list and AI panel scroll separately, and the manuscript now uses the full height
+- The manuscript saves half a second after you stop typing, and every two seconds while you keep going. It used to rewrite the whole chapter on every keystroke
+- Removed the editor's auto-save switch and interval, and the "save manager" window. Work was saved with the switch off anyway, and the window was always empty
+- Faster start: AI services connect 0.45 s after launch instead of 2.0 s, and the bundled interface shrank from 11.5 MB to 2.5 MB
 
 ### Fixed
+- Opening a second book still showed the previous book's chapter in the editor
+- Typing while a save was in flight could roll the text back, and renaming a chapter or changing its status could overwrite new text with an old copy
+- Closing the window or pressing Cmd+Q now saves the last words first. If they cannot be saved, the app asks instead of closing
+- A failed save says why, keeps the text and keeps retrying
+- Opening a chapter without touching it still wrote to the database and announced "saved"
+- The overview listed only six books, leaving the rest out of reach. All of them are listed now, and can be opened from the keyboard
+- Some error messages were deliberately hidden
 - AI writing received fragments of the save format with punctuation stripped, no paragraphs, and no idea where to continue. It now gets the story around the cursor, plus characters, relationships and chapter notes
 - Multi-paragraph results were squeezed into one, and replaced any selected text
 - Cancel did not stop anything, "regenerate" reported success without changing the text, and results could land in a different chapter

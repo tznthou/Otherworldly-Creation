@@ -5,6 +5,7 @@ import { BrowserRouter as Router, Routes, Route, useNavigate } from 'react-route
 import { store } from './store/store';
 import { useAppDispatch } from './hooks/redux';
 import { useSettings } from './hooks/useSettings';
+import { useSaveBeforeClose } from './hooks/useSaveBeforeClose';
 import { fetchAIProviders, setActiveProvider } from './store/slices/aiSlice';
 import { fetchProjects } from './store/slices/projectsSlice';
 import { AutoBackupService } from './services/autoBackupService';
@@ -52,6 +53,7 @@ const NotFound: React.FC = () => {
 const App: React.FC = () => {
   const dispatch = useAppDispatch();
   useSettings();
+  useSaveBeforeClose();
 
   useEffect(() => {
     document.getElementById('loading')?.remove();

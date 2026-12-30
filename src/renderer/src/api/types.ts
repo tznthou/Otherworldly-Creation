@@ -2,6 +2,7 @@
 import type {
   Project,
   Chapter,
+  ChapterUpdate,
   Character,
   CreateRelationshipRequest,
   AIGenerationHistory,
@@ -55,7 +56,8 @@ export interface API {
   chapters: {
     getByProjectId: (projectId: string) => Promise<Chapter[]>;
     create: (chapter: Omit<Chapter, 'id' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-    update: (chapter: Chapter) => Promise<void>;
+    /** 只更新有給的欄位 */
+    update: (chapter: ChapterUpdate) => Promise<void>;
     delete: (id: string) => Promise<void>;
     getById: (id: string) => Promise<Chapter>;
   };

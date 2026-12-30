@@ -23,8 +23,6 @@ export interface EditorSettings {
   readingModeOpacity: number;
   
   // 編輯器行為設定
-  autoSave: boolean;
-  autoSaveInterval: number;
   spellCheck: boolean;
   wordWrap: boolean;
   showLineNumbers: boolean;
@@ -171,8 +169,6 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   readingModeOpacity: 0.9,
   
   // 編輯器行為設定
-  autoSave: true,
-  autoSaveInterval: 3000,
   spellCheck: false,
   wordWrap: true,
   showLineNumbers: false,

@@ -36,6 +36,9 @@ export interface Chapter {
   status?: 'draft' | 'writing' | 'reviewing' | 'completed'; // 章節狀態
 }
 
+export type ChapterUpdate = Pick<Chapter, 'id'> &
+  Partial<Pick<Chapter, 'title' | 'content' | 'order' | 'chapterNumber' | 'metadata'>>;
+
 // 角色相關
 export interface Relationship {
   id?: string;

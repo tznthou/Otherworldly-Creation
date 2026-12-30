@@ -232,7 +232,7 @@ export const settingsTutorial: TutorialStep[] = [
   {
     id: 'app-preferences',
     title: '應用程式偏好設定',
-    content: '您可以調整介面主題、語言設定、自動儲存間隔等。這些設定會影響整體的使用體驗，建議根據個人習慣進行調整。',
+    content: '您可以調整介面主題、備份與 AI 服務等。這些設定會影響整體的使用體驗，建議根據個人習慣進行調整。',
     target: '[data-tutorial="app-preferences"]',
     position: 'right',
     highlight: true

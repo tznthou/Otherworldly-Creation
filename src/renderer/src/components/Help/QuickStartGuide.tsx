@@ -371,7 +371,7 @@ const QuickStartGuide: React.FC<QuickStartGuideProps> = ({
               <div className="space-y-3">
                 <div className="flex items-center justify-between p-2 bg-bg-dark/80/50 rounded">
                   <span className="text-gray-300">自動儲存</span>
-                  <span className="text-green-400 text-sm">每 3 秒自動儲存</span>
+                  <span className="text-green-400 text-sm">停筆就自動儲存</span>
                 </div>
                 <div className="flex items-center justify-between p-2 bg-bg-dark/80/50 rounded">
                   <span className="text-gray-300">字數統計</span>

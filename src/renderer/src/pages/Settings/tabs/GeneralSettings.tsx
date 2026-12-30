@@ -140,7 +140,7 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
           <div className="flex items-center justify-between">
             <div>
               <span className="text-text-primary">自動儲存</span>
-              <p className="text-sm text-gray-400">編輯器內容每 2 秒自動儲存</p>
+              <p className="text-sm text-gray-400">停筆就自動儲存，一直打字時每 2 秒存一次</p>
             </div>
             <div className="flex items-center text-green-400">
               <div className="w-2 h-2 bg-green-400 rounded-full mr-2"></div>

@@ -616,7 +616,7 @@ const UserManual: React.FC<UserManualProps> = ({ isOpen, onClose }) => {
           <div>
             <h4 className="text-lg font-semibold text-warm-gold mb-3">寫作功能</h4>
             <ul className="text-gray-300 space-y-2">
-              <li>• <strong>自動儲存</strong>：每 3 秒自動儲存，無需手動操作</li>
+              <li>• <strong>自動儲存</strong>：停筆就自動儲存，無需手動操作</li>
               <li>• <strong>字數統計</strong>：即時顯示章節和專案字數</li>
               <li>• <strong>格式工具</strong>：支援粗體、斜體、引用等格式</li>
               <li>• <strong>搜尋替換</strong>：Ctrl+F 搜尋，Ctrl+H 替換</li>
@@ -989,7 +989,6 @@ const UserManual: React.FC<UserManualProps> = ({ isOpen, onClose }) => {
               <li>• <strong>主題設定</strong>：選擇亮色或暗色主題</li>
               <li>• <strong>語言設定</strong>：介面語言選擇</li>
               <li>• <strong>字體設定</strong>：編輯器字體和大小</li>
-              <li>• <strong>自動儲存</strong>：設定自動儲存間隔</li>
               <li>• <strong>啟動設定</strong>：設定應用程式啟動行為</li>
             </ul>
           </div>

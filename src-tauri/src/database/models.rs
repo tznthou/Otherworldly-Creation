@@ -91,10 +91,11 @@ pub struct CreateChapterRequest {
 }
 
 // 更新章節的請求結構
+/// 只更新有給的欄位
 #[derive(Debug, Deserialize)]
 pub struct UpdateChapterRequest {
     pub id: String,
-    pub title: String,
+    pub title: Option<String>,
     pub content: Option<String>,
     pub order_index: Option<i32>,
     pub chapter_number: Option<i32>, // 章節編號

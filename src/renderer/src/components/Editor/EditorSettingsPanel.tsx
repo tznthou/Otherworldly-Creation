@@ -13,8 +13,6 @@ import {
   setTextAlign,
   setTheme,
   setReadingModeWidth,
-  toggleAutoSave,
-  setAutoSaveInterval,
   toggleSpellCheck,
   toggleWordWrap,
   toggleLineNumbers,
@@ -303,48 +301,6 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
 
   const renderBehaviorSettings = () => (
     <div className="space-y-6">
-      {/* 自動儲存 */}
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="font-medium text-gray-300">自動儲存</div>
-          <div className="text-sm text-gray-400">自動儲存編輯內容</div>
-        </div>
-        <button
-          onClick={() => dispatch(toggleAutoSave())}
-          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-            settings.autoSave ? 'bg-warm-gold/50' : 'bg-bg-light'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-              settings.autoSave ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
-      </div>
-
-      {/* 自動儲存間隔 */}
-      {settings.autoSave && (
-        <div>
-          <label className="block text-sm font-medium text-gray-300 mb-2">
-            自動儲存間隔：{settings.autoSaveInterval / 1000}秒
-          </label>
-          <input
-            type="range"
-            min="1000"
-            max="30000"
-            step="1000"
-            value={settings.autoSaveInterval}
-            onChange={(e) => dispatch(setAutoSaveInterval(parseInt(e.target.value)))}
-            className="w-full"
-          />
-          <div className="flex justify-between text-xs text-gray-400 mt-1">
-            <span>1秒</span>
-            <span>30秒</span>
-          </div>
-        </div>
-      )}
-
       {/* 拼字檢查 */}
       <div className="flex items-center justify-between">
         <div>

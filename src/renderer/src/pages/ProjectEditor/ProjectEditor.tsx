@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Descendant, Editor } from 'slate';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
@@ -23,8 +23,8 @@ import AIWritingPanel from '../../components/Editor/AIWritingPanel';
 // 劇情分析和角色分析現在使用模態框，不需要直接 import 面板組件
 import AIStatusIndicator from '../../components/UI/AIStatusIndicator';
 import SaveStatusIndicator from '../../components/UI/SaveStatusIndicator';
-import SaveStatusPanel from '../../components/UI/SaveStatusPanel';
-import { useAutoSave } from '../../hooks/useAutoSave';
+import { flushChapters } from '../../store/chapterSaving';
+import { soundManager } from '../../services/SoundManager';
 import { selectIsSettingsOpen, selectIsReadingMode, selectIsFocusWritingMode } from '../../store/slices/editorSlice';
 import { ErrorHandler, withErrorBoundary } from '../../utils/errorUtils';
 import { useNotification } from '../../components/UI/NotificationSystem';
@@ -33,10 +33,6 @@ import { SimpleProgressBar } from '../../components/UI/ProgressIndicator';
 import { MiniErrorFallback } from '../../components/UI/ErrorFallback';
 import TutorialOverlay, { useTutorial } from '../../components/Tutorial/TutorialOverlay';
 import { editorTutorial, aiTutorial } from '../../data/tutorialSteps';
-import { createLogger } from '../../utils/logger';
-
-// 創建模組專用 logger
-const log = createLogger('ProjectEditor');
 
 const ProjectEditorContent: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -46,15 +42,13 @@ const ProjectEditorContent: React.FC = () => {
   const notification = useNotification();
   
   const { currentProject } = useAppSelector(state => state.projects);
-  const { chapters, currentChapter, loading } = useAppSelector(state => state.chapters);
+  const { chapters, currentChapter, loading, saving } = useAppSelector(state => state.chapters);
   const { generating: isGenerating } = useAppSelector(state => state.ai);
   const isSettingsOpen = useAppSelector(selectIsSettingsOpen);
   const _isReadingMode = useAppSelector(selectIsReadingMode);
   const _isFocusWritingMode = useAppSelector(selectIsFocusWritingMode);
-  const [selectedChapterId, setSelectedChapterId] = useState<string | null>(currentChapter?.id || null);
+  const selectedChapterId = currentChapter?.id ?? null;
   const [showAIPanel, setShowAIPanel] = useState(false);
-  // 劇情分析和角色分析現在使用模態框，不需要面板狀態
-  const [showSavePanel, setShowSavePanel] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [currentEditor, setCurrentEditor] = useState<Editor | undefined>(undefined); // 新增：存儲當前編輯器實例
   
@@ -90,55 +84,15 @@ const ProjectEditorContent: React.FC = () => {
     skipTutorial
   } = useTutorial();
   
-  // 添加調試日誌
-  log.debug('ProjectEditor tutorial state:', { 
-    isTutorialActive, 
-    currentTutorialId, 
-    currentStep,
-    editorActive: isTutorialActive && currentTutorialId === 'editor',
-    aiActive: isTutorialActive && currentTutorialId === 'ai'
-  });
-  
-  // 自動儲存回調函數（移除 notification 依賴項避免無限重新渲染）
-  const handleAutoSaveSuccess = useCallback(() => {
-    notification.success('儲存成功', '章節已自動儲存');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // notification 方法是穩定的，不需要作為依賴項
+  const soundEnabled = useAppSelector(state => state.settings.settings.ui.soundEnabled);
 
-  const handleAutoSaveError = useCallback((error: Error) => {
-    notification.error('儲存失敗', error.message);
+  // 平常由 store/chapterSaving.ts 自動存；這裡是使用者自己按儲存
+  const saveNow = useCallback(async () => {
+    if (!await dispatch(flushChapters())) return;
+    notification.success('儲存成功', '章節已儲存');
+    if (soundEnabled) soundManager.playSaveSound();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // notification 方法是穩定的，不需要作為依賴項
-
-  // Editor selection 狀態管理
-  const editorSelectionRef = useRef<{
-    saveCurrentSelection?: () => void;
-    restoreSelection?: () => void;
-    hasStoredSelection?: () => boolean;
-  }>({});
-  
-  // 自動儲存
-  const { 
-    saveNow, 
-    hasUnsavedChanges: _hasUnsavedChanges, 
-    isSaving, 
-    autoSaveEnabled: _autoSaveEnabled,
-    autoSaveStatus: _autoSaveStatus,
-    lastSaved: _lastSaved 
-  } = useAutoSave({
-    onSave: handleAutoSaveSuccess,
-    onError: handleAutoSaveError,
-    onBeforeSave: () => {
-      // 在自動保存前保存selection狀態
-      editorSelectionRef.current.saveCurrentSelection?.();
-    },
-    onAfterSave: () => {
-      // 在自動保存後恢復selection狀態
-      if (editorSelectionRef.current.hasStoredSelection?.()) {
-        editorSelectionRef.current.restoreSelection?.();
-      }
-    }
-  });
+  }, [dispatch, soundEnabled]);
 
   // 載入專案和章節資料
   useEffect(() => {
@@ -170,21 +124,9 @@ const ProjectEditorContent: React.FC = () => {
     // 移除 notification 依賴項，避免因為 notification 對象變化導致重複載入
   }, [id, dispatch, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 選擇章節：優先使用 currentChapter，否則選擇第一個章節
   useEffect(() => {
-    if (chapters.length > 0) {
-      // 如果有 currentChapter 但 selectedChapterId 不匹配，同步它們
-      if (currentChapter && currentChapter.id !== selectedChapterId) {
-        setSelectedChapterId(currentChapter.id);
-      }
-      // 如果沒有 currentChapter 也沒有 selectedChapterId，選擇第一個章節
-      else if (!currentChapter && !selectedChapterId) {
-        const firstChapter = chapters[0];
-        setSelectedChapterId(firstChapter.id);
-        dispatch(setCurrentChapter(firstChapter));
-      }
-    }
-  }, [chapters, currentChapter, selectedChapterId, dispatch]);
+    if (!currentChapter && chapters.length > 0) dispatch(setCurrentChapter(chapters[0]));
+  }, [chapters, currentChapter, dispatch]);
 
   // 檢查 URL 參數，自動開啟劇情分析模態框
   useEffect(() => {
@@ -202,31 +144,8 @@ const ProjectEditorContent: React.FC = () => {
 
   // 處理章節選擇
   const handleChapterSelect = useCallback((chapterId: string) => {
-    log.debug('🔍 [ProjectEditor] 用戶選擇章節:', chapterId);
-    log.debug('🔍 [ProjectEditor] 可用章節列表:', chapters.map(c => ({
-      id: c.id,
-      title: c.title,
-      contentType: typeof c.content,
-      contentLength: Array.isArray(c.content) ? c.content.length : 'not array'
-    })));
-    
     const chapter = chapters.find(c => c.id === chapterId);
-    log.debug('🔍 [ProjectEditor] 找到的章節:', chapter ? {
-      id: chapter.id,
-      title: chapter.title,
-      contentType: typeof chapter.content,
-      contentLength: Array.isArray(chapter.content) ? chapter.content.length : 'not array',
-      contentPreview: Array.isArray(chapter.content) && chapter.content.length > 0
-        ? JSON.stringify(chapter.content[0]).substring(0, 100) + '...'
-        : 'empty or invalid'
-    } : 'NOT FOUND');
-    
-    if (chapter) {
-      setSelectedChapterId(chapterId);
-      log.debug('🔍 [ProjectEditor] 更新 selectedChapterId 為:', chapterId);
-      dispatch(setCurrentChapter(chapter));
-      log.debug('🔍 [ProjectEditor] 已分派 setCurrentChapter action');
-    }
+    if (chapter) dispatch(setCurrentChapter(chapter));
   }, [chapters, dispatch]);
   
   // 處理章節重新排序
@@ -249,24 +168,9 @@ const ProjectEditorContent: React.FC = () => {
     }
   }, [dispatch, id, notification]);
 
-  // 處理編輯器內容變化
   const handleEditorChange = useCallback((value: Descendant[]) => {
-    // 立即更新當前章節內容 (Redux 狀態)
     dispatch(updateCurrentChapterContent(value));
-    
-    // 同步更新 chapters 數組中的對應章節
-    if (currentChapter) {
-      const updatedChapter = {
-        ...currentChapter,
-        content: value, // 保持物件格式，API 層會處理序列化
-      };
-      
-      // 異步更新數據庫
-      dispatch(updateChapter(updatedChapter)).catch((error) => {
-        log.error('章節內容同步失敗:', error);
-      });
-    }
-  }, [dispatch, currentChapter]);
+  }, [dispatch]);
 
   // 創建新章節
   const handleCreateChapter = useCallback(() => {
@@ -274,18 +178,7 @@ const ProjectEditorContent: React.FC = () => {
   }, [dispatch]);
 
   // 處理編輯器就緒回調
-  const handleEditorReady = useCallback((editor: Editor, selectionMethods?: {
-    saveCurrentSelection: () => void;
-    restoreSelection: () => void;
-    hasStoredSelection: () => boolean;
-  }) => {
-    setCurrentEditor(editor);
-    // 保存selection管理方法的引用
-    if (selectionMethods) {
-      editorSelectionRef.current = selectionMethods;
-    }
-    log.debug('編輯器已準備好:', editor);
-  }, []);
+  const handleEditorReady = useCallback((editor: Editor) => setCurrentEditor(editor), []);
 
   // 處理 AI 續寫 - 開啟 AI 面板
   const handleAIWrite = useCallback(() => {
@@ -384,20 +277,11 @@ const ProjectEditorContent: React.FC = () => {
 
         {/* 狀態欄 */}
         <div className="p-4 border-t border-warm-gold/10">
-          <div className="flex items-center justify-between text-xs text-gray-400 mb-2">
-            <span>共 {chapters.length} 章節</span>
-            <button
-              onClick={() => setShowSavePanel(true)}
-              className="text-xs text-gray-400 hover:text-warm-gold transition-colors"
-              title="查看儲存狀態"
-            >
-              儲存管理
-            </button>
-          </div>
+          <div className="text-xs text-gray-400 mb-2">共 {chapters.length} 章節</div>
           
           {/* 儲存狀態指示器 */}
           <div className="mb-2">
-            <SaveStatusIndicator size="small" />
+            <SaveStatusIndicator />
           </div>
           
           <AIStatusIndicator />
@@ -408,22 +292,6 @@ const ProjectEditorContent: React.FC = () => {
       <div className="flex-1 flex relative" style={{ minWidth: '800px' }}>
         {/* 主編輯區 */}
         <div className="flex-1 min-w-0 flex flex-col">
-          {(() => {
-            // 調試：記錄當前要渲染的章節
-            if (currentChapter) {
-              log.debug('🔍 [ProjectEditor] 準備渲染章節:', {
-                id: currentChapter.id,
-                title: currentChapter.title,
-                contentType: typeof currentChapter.content,
-                contentLength: Array.isArray(currentChapter.content) ? currentChapter.content.length : 'not array',
-                contentPreview: Array.isArray(currentChapter.content) && currentChapter.content.length > 0
-                  ? JSON.stringify(currentChapter.content[0]).substring(0, 120) + '...'
-                  : 'empty or invalid',
-                selectedChapterId: selectedChapterId
-              });
-            }
-            return null;
-          })()}
           {currentChapter ? (
             <>
               {/* 章節標題欄 */}
@@ -468,7 +336,6 @@ const ProjectEditorContent: React.FC = () => {
                     
                     <button
                       onClick={() => {
-                        log.debug('上一章按鈕點擊', { chapters, currentChapter });
                         const currentIndex = chapters.findIndex(c => c.id === currentChapter?.id);
                         if (currentIndex > 0) {
                           handleChapterSelect(chapters[currentIndex - 1].id);
@@ -482,7 +349,6 @@ const ProjectEditorContent: React.FC = () => {
                     </button>
                     <button
                       onClick={() => {
-                        log.debug('下一章按鈕點擊', { chapters, currentChapter });
                         const currentIndex = chapters.findIndex(c => c.id === currentChapter?.id);
                         if (currentIndex < chapters.length - 1) {
                           handleChapterSelect(chapters[currentIndex + 1].id);
@@ -502,35 +368,18 @@ const ProjectEditorContent: React.FC = () => {
               <div className="flex-1 min-h-0 flex overflow-hidden" data-tutorial="writing-area">
                 {/* 主編輯器 */}
                 <div className="flex-1 min-w-0 overflow-auto">
-                  {(() => {
-                    log.debug('🔍 [ProjectEditor] 準備傳遞給 SlateEditor 的數據:', {
-                      chapterId: currentChapter.id,
-                      contentType: typeof currentChapter.content,
-                      isArray: Array.isArray(currentChapter.content),
-                      contentLength: currentChapter.content ? 
-                        (Array.isArray(currentChapter.content) ? currentChapter.content.length : 'not array') : 
-                        'null/undefined',
-                      rawContent: currentChapter.content
-                    });
-                    
-                    const editorValue = currentChapter.content || [{ type: 'paragraph', children: [{ text: '' }] }];
-                    log.debug('🔍 [ProjectEditor] 處理後的 editorValue:', editorValue);
-                    
-                    return (
-                      <SlateEditor
-                        key={`editor-${currentChapter.id}`} // 強制重新渲染
-                        value={editorValue}
-                        onChange={handleEditorChange}
-                        placeholder="開始寫作..."
-                        onSave={saveNow}
-                        onAIWrite={handleAIWrite}
-                        onEditorReady={handleEditorReady}
-                        isSaving={isSaving}
-                        isGenerating={isGenerating}
-                        showToolbar={true}
-                      />
-                    );
-                  })()}
+                  <SlateEditor
+                    key={`editor-${currentChapter.id}`}
+                    value={currentChapter.content}
+                    onChange={handleEditorChange}
+                    placeholder="開始寫作..."
+                    onSave={saveNow}
+                    onAIWrite={handleAIWrite}
+                    onEditorReady={handleEditorReady}
+                    isSaving={saving}
+                    isGenerating={isGenerating}
+                    showToolbar={true}
+                  />
                   
                   {/* 章節筆記 (可折疊) */}
                   <div className="p-4 border-t border-warm-gold/10" data-tutorial="chapter-notes">
@@ -591,19 +440,13 @@ const ProjectEditorContent: React.FC = () => {
         onSave={saveNow}
         onEditorReady={handleEditorReady}
         onEditorChange={handleEditorChange}
-        isSaving={isSaving}
+        isSaving={saving}
       >
         {/* 閱讀模式覆蓋層 */}
         <ReadingModeOverlay currentChapter={currentChapter}>
           {editorContent}
         </ReadingModeOverlay>
       </FocusWritingModeOverlay>
-
-      {/* 儲存狀態面板 */}
-      <SaveStatusPanel 
-        isOpen={showSavePanel}
-        onClose={() => setShowSavePanel(false)}
-      />
 
       {/* 編輯器教學覆蓋層 */}
       <TutorialOverlay

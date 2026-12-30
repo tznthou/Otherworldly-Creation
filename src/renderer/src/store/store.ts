@@ -13,6 +13,7 @@ import notificationReducer from './slices/notificationSlice';
 import settingsReducer from './slices/settingsSlice';
 import visualCreationReducer from './slices/visualCreationSlice';
 import ebookPreparationReducer from './slices/ebookPreparationSlice';
+import { chapterSaving } from './chapterSaving';
 
 const rootReducer = {
   projects: projectsReducer,
@@ -55,7 +56,7 @@ export function createAppStore(preloadedState?: Record<string, unknown>) {
           },
         },
         thunk: true, // 確保 thunk 中間件被啟用
-      }),
+      }).concat(chapterSaving),
   });
 }
 

@@ -91,14 +91,6 @@ const editorSlice = createSlice({
     },
     
     // 編輯器行為設定
-    toggleAutoSave: (state) => {
-      state.settings.autoSave = !state.settings.autoSave;
-    },
-    
-    setAutoSaveInterval: (state, action: PayloadAction<number>) => {
-      state.settings.autoSaveInterval = Math.max(1000, Math.min(30000, action.payload));
-    },
-    
     toggleSpellCheck: (state) => {
       state.settings.spellCheck = !state.settings.spellCheck;
     },
@@ -127,8 +119,6 @@ export const {
   setParagraphSpacing,
   setTextAlign,
   setReadingModeWidth,
-  toggleAutoSave,
-  setAutoSaveInterval,
   toggleSpellCheck,
   toggleWordWrap,
   toggleLineNumbers

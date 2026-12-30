@@ -234,10 +234,10 @@ export const tauriAPI: API = {
       chapter: {
         id: chapter.id,
         title: chapter.title,
-        content: JSON.stringify(chapter.content),
+        content: chapter.content && JSON.stringify(chapter.content),
         order_index: chapter.order,
         chapter_number: chapter.chapterNumber,
-        metadata: chapter.metadata  // 🔧 添加遺失的 metadata 欄位！
+        metadata: chapter.metadata
       }
     }),
     delete: (id) => safeInvoke('delete_chapter', { id }),

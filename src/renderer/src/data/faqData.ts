@@ -54,7 +54,7 @@ export const faqData: FAQItem[] = [
   {
     id: 'auto-save',
     question: '作品會自動儲存嗎？',
-    answer: '是的，系統會每 3 秒自動儲存您的寫作進度。您也可以隨時手動儲存（Ctrl+S）。所有資料都儲存在本地資料庫中，確保您的創作安全。',
+    answer: '是的，停筆半秒就會自動儲存，一直打字時每 2 秒存一次。換章節和關閉程式前也會先存好。您也可以隨時手動儲存（Ctrl+S）。所有資料都儲存在本地資料庫中，確保您的創作安全。',
     category: 'writing',
     tags: ['儲存', '自動'],
     relatedQuestions: ['data-backup', 'file-format']
