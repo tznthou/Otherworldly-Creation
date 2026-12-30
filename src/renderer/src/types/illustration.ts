@@ -335,6 +335,7 @@ export interface IllustrationHistoryItem {
   project_id?: string;
   character_id?: string;
   original_prompt: string;
+  display_name?: string | null; // 使用者取的名稱
   enhanced_prompt?: string;
   model: string;
   width: number;

@@ -181,7 +181,7 @@ export const illustrationAPI = {
     
     const result = await api.invoke<{success: boolean; data: RenameResponse}>('rename_illustration', {
       id,
-      new_name: newName
+      newName
     });
     
     if (!result.success) {

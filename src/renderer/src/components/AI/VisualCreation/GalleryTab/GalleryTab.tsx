@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, startTransition } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import type { DragEndEvent } from '@dnd-kit/core';
 import { arrayMove } from '@dnd-kit/sortable';
@@ -8,7 +8,6 @@ import SimpleErrorBoundary from '../../../UI/SimpleErrorBoundary';
 import type { RootState, AppDispatch } from '../../../../store/store';
 import type { IllustrationHistoryItem } from '../../../../types/illustration';
 import type { ImageVersion } from '../../../../types/versionManagement';
-import type { DeleteIllustrationResponse } from '../../../../api/types';
 import {
   setSelectedImageIds,
   setActiveTab,
@@ -33,6 +32,8 @@ import type { DeleteIllustrationRequest } from '../../../../api/types';
 import { useGalleryData } from '../../../../hooks/gallery/useGalleryData';
 import GalleryHeader from './components/GalleryHeader';
 import { GalleryContent } from './components/GalleryContent';
+import TrashPanel from './components/TrashPanel';
+import { illustrationName } from '../../../../utils/illustrationName';
 import { createLogger } from '../../../../utils/logger';
 
 // 創建模組專用 logger
@@ -88,6 +89,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   const [showEbookIntegrationPanel, setShowEbookIntegrationPanel] = useState(false);
   const [showEbookPreparationPanel, setShowEbookPreparationPanel] = useState(false);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deletingImages, setDeletingImages] = useState<Set<string>>(new Set()); // 標記正在刪除的圖片
 
@@ -158,6 +160,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       if (searchTerm) {
         const searchLower = searchTerm.toLowerCase();
         const matchesPrompt = item.original_prompt.toLowerCase().includes(searchLower) ||
+                             item.display_name?.toLowerCase().includes(searchLower) ||
                              (item.enhanced_prompt && item.enhanced_prompt.toLowerCase().includes(searchLower));
         const matchesVersion = formatVersionNumber(item.versionNumber).toLowerCase().includes(searchLower) ||
                               (item.versionTags && item.versionTags.some(tag => tag.toLowerCase().includes(searchLower)));
@@ -359,267 +362,32 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
     setShowDeleteConfirmation(true);
   };
 
-  // 安全刪除 - WebView圖片引用解除 + 延遲刪除隊列
-  const handleConfirmDeleteSafe = async (request: DeleteIllustrationRequest) => {
-    let isOperationComplete = false;
-    
+  const handleConfirmDelete = async (request: DeleteIllustrationRequest) => {
+    setIsDeleting(true);
+    setDeletingImages(new Set(request.imageIds));
     try {
-      setIsDeleting(true);
-      log.debug('🔍 [UltraSafeDelete] 開始超級安全刪除流程:', request);
-      
-      // 防護性檢查
-      if (!request || !request.imageIds || request.imageIds.length === 0) {
-        throw new Error('無效的刪除請求：缺少圖片 ID');
-      }
-      
-      // 🚨 階段1：預防性UI標記 - 標記要刪除的項目但不移除
-      log.debug('🎯 [UltraSafeDelete] 階段1: 預防性UI標記');
-      const imagesToDelete = new Set(request.imageIds);
-      setDeletingImages(imagesToDelete); // 假設我們添加這個狀態來標記正在刪除的圖片
-      
-      // 清空選擇狀態
-      dispatch(setSelectedImageIds([]));
-      
-      // 🚨 階段2：強制重新渲染和DOM清理
-      log.debug('⚡ [UltraSafeDelete] 階段2: 強制DOM更新');
-      await new Promise<void>(resolve => {
-        // 使用 flushSync 強制立即渲染
-        startTransition(() => {
-          // 觸發虛擬化網格重新計算
-          updateIllustrationHistory(prev => [...prev]); // 觸發淺拷貝重新渲染
-          resolve();
-        });
-      });
-      
-      // 等待DOM完全更新
-      log.debug('⏳ [UltraSafeDelete] 等待DOM完全更新...');
-      await new Promise(resolve => setTimeout(resolve, 2000)); // 等待2秒確保DOM清理
-      
-      // 🚨 階段3：從UI數據中移除項目
-      log.debug('🗑️ [UltraSafeDelete] 階段3: 從數據中移除項目');
-      updateIllustrationHistory(prev => {
-        const filtered = prev.filter(item => !imagesToDelete.has(item.id));
-        log.debug(`📊 [UltraSafeDelete] 數據過濾: ${prev.length} -> ${filtered.length}`);
-        return filtered;
-      });
-      
-      // 再次等待確保虛擬化網格完成重新渲染
-      log.debug('⏳ [UltraSafeDelete] 等待虛擬化網格完成渲染...');
-      await new Promise(resolve => setTimeout(resolve, 1500)); // 額外1.5秒
-      
-      // 🚨 階段4：呼叫後端安全刪除API
-      log.debug('🔄 [UltraSafeDelete] 階段4: 調用後端安全刪除API');
-      const safeDeletePromise = api.illustration.deleteIllustrationsSafe({
-        imageIds: request.imageIds,
-        deleteType: request.deleteType,
-        preserveMetadata: request.preserveMetadata,
-        reason: request.reason,
-        delayMs: 1000 // 額外延遲1秒
-      });
-      
-      // 添加超時保護
-      const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error('超級安全刪除操作超時')), 45000); // 45秒超時
-      });
-      
-      const response = await Promise.race([safeDeletePromise, timeoutPromise]) as DeleteIllustrationResponse;
-      log.debug('✅ [UltraSafeDelete] 後端API響應:', response);
-      
-      if (response && response.success) {
-        log.debug('🎉 [UltraSafeDelete] 超級安全刪除成功');
-        
-        // 顯示成功通知
-        startTransition(() => {
-          try {
-            dispatch(addNotification({
-              type: 'success',
-              title: '超級安全刪除完成',
-              message: `${response.message || '操作完成'}`,
-              duration: 4000
-            }));
-            setShowDeleteConfirmation(false);
-            log.debug('✅ [UltraSafeDelete] 成功通知已發送');
-          } catch (notificationError) {
-            log.error('❌ [UltraSafeDelete] 通知發送失敗:', notificationError);
-            alert(`超級安全刪除完成: ${response.message}`);
-            setShowDeleteConfirmation(false);
-          }
-        });
-      } else {
-        log.debug('⚠️ [UltraSafeDelete] 後端刪除失敗:', response);
-        
-        // 恢復UI狀態（重新獲取數據）
-        try {
-          await fetchIllustrationHistory();
-        } catch (refetchError) {
-          log.error('❌ [UltraSafeDelete] 恢復數據失敗:', refetchError);
-        }
-        
-        startTransition(() => {
-          try {
-            dispatch(addNotification({
-              type: 'error',
-              title: '超級安全刪除失敗',
-              message: (response && response.message) || '未知錯誤',
-              duration: 0
-            }));
-          } catch (notificationError) {
-            log.error('❌ [UltraSafeDelete] 錯誤通知發送失敗:', notificationError);
-            alert(`超級安全刪除失敗: ${response?.message || '未知錯誤'}`);
-          }
-        });
-      }
-      isOperationComplete = true;
+      const response = await api.illustration.deleteIllustrations(request);
+      const deleted = new Set(response.deletedImageIds);
+      updateIllustrationHistory(prev => prev.filter(item => !deleted.has(item.id)));
+      dispatch(setSelectedImageIds(response.failedImageIds));
+      dispatch(addNotification({
+        type: response.failedCount === 0 ? 'success' : 'error',
+        title: response.failedCount === 0 ? '刪除完成' : '有圖片沒刪掉',
+        message: response.message ?? '',
+        duration: response.failedCount === 0 ? 4000 : 0
+      }));
+      setShowDeleteConfirmation(false);
     } catch (error) {
-      log.error('💥 [UltraSafeDelete] 超級安全刪除發生嚴重錯誤:', error);
-      
-      // 恢復UI狀態
-      try {
-        await fetchIllustrationHistory();
-      } catch (refetchError) {
-        log.error('❌ [UltraSafeDelete] 錯誤後恢復數據失敗:', refetchError);
-      }
-      
-      // 嘗試發送錯誤通知
-      try {
-        startTransition(() => {
-          dispatch(addNotification({
-            type: 'error',
-            title: '超級安全刪除錯誤',
-            message: error instanceof Error ? error.message : '未知嚴重錯誤',
-            duration: 0
-          }));
-        });
-      } catch (notificationError) {
-        log.error('❌ [UltraSafeDelete] 嚴重錯誤通知發送失敗:', notificationError);
-        alert(`超級安全刪除嚴重錯誤: ${error instanceof Error ? error.message : '未知錯誤'}`);
-      }
+      log.error('刪除圖片失敗:', error);
+      dispatch(addNotification({
+        type: 'error',
+        title: '刪除失敗',
+        message: error instanceof Error ? error.message : String(error),
+        duration: 0
+      }));
     } finally {
-      if (!isOperationComplete) {
-        log.warn('⚠️ [UltraSafeDelete] 操作未正常完成，強制清理狀態');
-      }
-      setDeletingImages(new Set()); // 清理刪除標記狀態
+      setDeletingImages(new Set());
       setIsDeleting(false);
-      log.debug('🏁 [UltraSafeDelete] 超級安全刪除流程完成');
-    }
-  };
-
-  // 傳統刪除（保留作為後備選項）
-  const _handleConfirmDelete = async (request: DeleteIllustrationRequest) => {
-    let isOperationComplete = false;
-    
-    try {
-      setIsDeleting(true);
-      log.debug('🔍 [DEBUG] 開始執行刪除操作:', request);
-      
-      // 防護性檢查
-      if (!request || !request.imageIds || request.imageIds.length === 0) {
-        throw new Error('無效的刪除請求：缺少圖片 ID');
-      }
-      
-      // 添加超時保護
-      const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error('刪除操作超時')), 30000);
-      });
-      
-      const deletePromise = api.illustration.deleteIllustrations(request);
-      
-      log.debug('🔄 [DEBUG] 開始 API 調用...');
-      const response = await Promise.race([deletePromise, timeoutPromise]) as DeleteIllustrationResponse;
-      log.debug('✅ [DEBUG] API 調用完成:', response);
-      
-      if (response && response.success) {
-        log.debug('🎉 [DEBUG] 刪除成功，更新 UI 狀態');
-        
-        // 安全地更新列表狀態
-        try {
-          updateIllustrationHistory(prev => 
-            prev.filter(item => !response.deletedImageIds.includes(item.id))
-          );
-          dispatch(setSelectedImageIds([]));
-        } catch (stateError) {
-          log.error('❌ [DEBUG] 狀態更新失敗:', stateError);
-        }
-        
-        const successMessage = response.deletedToPath ? 
-          `位置: ${response.deletedToPath}${response.failedCount > 0 ? `\n失敗: ${response.failedCount} 張` : ''}` :
-          `${response.failedCount > 0 ? `失敗: ${response.failedCount} 張` : ''}`;
-
-        // 使用 startTransition 批次更新狀態
-        startTransition(() => {
-          try {
-            dispatch(addNotification({
-              type: 'success',
-              title: '刪除完成',
-              message: `${response.message || '操作完成'}${successMessage ? '\n' + successMessage : ''}`,
-              duration: 4000
-            }));
-            setShowDeleteConfirmation(false);
-            log.debug('✅ [DEBUG] 成功通知已發送');
-          } catch (notificationError) {
-            log.error('❌ [DEBUG] 通知發送失敗:', notificationError);
-            // 使用原生 alert 作為備用
-            alert(`刪除完成: ${response.message}`);
-            setShowDeleteConfirmation(false);
-          }
-        });
-      } else {
-        log.debug('⚠️ [DEBUG] 刪除操作失敗:', response);
-        // 使用 startTransition 避免重啟
-        startTransition(() => {
-          try {
-            dispatch(addNotification({
-              type: 'error',
-              title: '刪除失敗',
-              message: (response && response.message) || '未知錯誤',
-              duration: 0
-            }));
-          } catch (notificationError) {
-            log.error('❌ [DEBUG] 錯誤通知發送失敗:', notificationError);
-            // 使用原生 alert 作為備用
-            alert(`刪除失敗: ${response?.message || '未知錯誤'}`);
-          }
-        });
-      }
-      isOperationComplete = true;
-    } catch (error) {
-      log.error('💥 [DEBUG] 刪除操作發生嚴重錯誤:', error);
-      
-      // 嘗試發送錯誤通知
-      try {
-        startTransition(() => {
-          dispatch(addNotification({
-            type: 'error',
-            title: '系統錯誤',
-            message: `操作失敗: ${error instanceof Error ? error.message : '未知錯誤'}`,
-            duration: 0
-          }));
-        });
-      } catch (notificationError) {
-        log.error('❌ [DEBUG] 緊急錯誤通知也失敗了:', notificationError);
-        // 最後手段：使用原生 alert
-        alert(`系統錯誤: ${error instanceof Error ? error.message : '操作失敗，請重新啟動應用程式'}`);
-      }
-      
-      isOperationComplete = true;
-    } finally {
-      // 確保無論如何都會清理狀態
-      try {
-        if (isOperationComplete) {
-          setIsDeleting(false);
-          log.debug('🧹 [DEBUG] 清理操作狀態完成');
-        }
-      } catch (cleanupError) {
-        log.error('❌ [DEBUG] 狀態清理失敗:', cleanupError);
-        // 強制清理
-        setTimeout(() => {
-          try {
-            setIsDeleting(false);
-          } catch (_) {
-            log.error('❌ [DEBUG] 強制狀態清理也失敗');
-          }
-        }, 100);
-      }
     }
   };
 
@@ -784,7 +552,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       dispatch(addNotification({
         type: 'success',
         title: '封面設定完成',
-        message: `已將「${selectedImage.original_prompt}」設為專案封面`,
+        message: `已將「${illustrationName(selectedImage)}」設為專案封面`,
         duration: 4000
       }));
       
@@ -968,7 +736,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
     return {
       id: item.id,
       url: imageUrl || '',
-      name: item.original_prompt.slice(0, 30).replace(/[^\w\s-]/g, '').trim() || `illustration_${item.id}`
+      name: item.display_name || item.original_prompt.slice(0, 30).replace(/[^\w\s-]/g, '').trim() || `illustration_${item.id}`
     };
   });
 
@@ -999,6 +767,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
         onOpenEbookIntegration={handleOpenEbookIntegration}
         onOpenBatchExport={handleOpenBatchExport}
         onDeleteSelected={handleDeleteSelected}
+        onOpenTrash={() => setShowTrash(true)}
       />
 
       {/* 主要內容區域 - 添加 flex-1 來占滿剩餘高度 */}
@@ -1081,7 +850,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1 min-w-0 mr-4">
                     <h3 className="text-lg font-semibold text-white mb-2 line-clamp-2">
-                      {previewImage.enhanced_prompt || previewImage.original_prompt}
+                      {previewImage.display_name || previewImage.enhanced_prompt || previewImage.original_prompt}
                     </h3>
                     
                     <div className="flex flex-wrap gap-2 mb-3">
@@ -1238,6 +1007,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
               selectedImageIds={selectedImageIdsArray}
               illustrations={filteredIllustrations}
               onClose={handleCloseEbookPreparation}
+              onRenamed={refetchData}
               className="w-full h-full"
             />
           </div>
@@ -1267,12 +1037,20 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
         document.body
       )}
       
+      {showTrash && currentProject && (
+        <TrashPanel
+          projectId={currentProject.id}
+          onClose={() => setShowTrash(false)}
+          onChanged={refetchData}
+        />
+      )}
+
       {/* 刪除確認對話框 */}
       <DeleteConfirmationModal
         isOpen={showDeleteConfirmation}
         selectedImages={filteredIllustrations.filter(img => selectedImages.has(img.id))}
         onClose={handleCloseDeleteConfirmation}
-        onConfirm={handleConfirmDeleteSafe}
+        onConfirm={handleConfirmDelete}
         isDeleting={isDeleting}
       />
     </div>

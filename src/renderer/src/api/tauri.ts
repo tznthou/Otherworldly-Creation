@@ -955,26 +955,6 @@ export const tauriAPI: API = {
       return novelAnalysisService.analyzeNovel(parseResult, options, onProgress);
     },
     
-    analyzeChunk: async (text, analysisType) => {
-      // 調用 AI 服務分析單個文本片段
-      const prompts = {
-        world: `分析以下文本的世界觀設定，包括時代、科技、社會結構等：\n${text}`,
-        character: `分析以下文本中的角色信息，包括姓名、性格、外貌等：\n${text}`,
-        plot: `分析以下文本的劇情結構和關鍵事件：\n${text}`,
-        style: `分析以下文本的寫作風格和語言特色：\n${text}`
-      };
-      
-      return safeInvoke('generate_ai_text', {
-        prompt: prompts[analysisType],
-        model: 'llama3.2',
-        params: {
-          temperature: 0.3,
-          max_tokens: 800,
-          top_p: 0.9
-        }
-      });
-    },
-    
     generateTemplate: async (title, analysis) => {
       // 基於分析結果生成模板（主要在前端完成）
       
@@ -1082,55 +1062,53 @@ export const tauriAPI: API = {
     // 角色一致性管理
     setupCharacterConsistency: async (characterId: string, characterName: string, description: string) => {
       return safeInvoke('setup_character_consistency', {
-        character_id: characterId,
-        character_name: characterName,
-        description: description
+        characterId,
+        characterName,
+        description
       });
     },
 
     generateConsistencyReport: async (characterId: string, characterName: string, strictMode?: boolean) => {
       return safeInvoke('generate_consistency_report', {
-        character_id: characterId,
-        character_name: characterName,
-        strict_mode: strictMode || false
+        characterId,
+        characterName,
+        strictMode: strictMode || false
       });
     },
 
     setCharacterSeed: async (characterId: string, seedValue: number, reason: string) => {
       return safeInvoke('set_character_seed', {
-        character_id: characterId,
-        seed_value: seedValue,
-        reason: reason
+        characterId,
+        seedValue,
+        reason
       });
     },
 
     addReferenceImage: async (characterId: string, imageUrl: string, imageType: string, tags: string[]) => {
       return safeInvoke('add_reference_image', {
-        character_id: characterId,
-        image_url: imageUrl,
-        image_type: imageType,
-        tags: tags
+        characterId,
+        imageUrl,
+        imageType,
+        tags
       });
     },
 
     getCharacterVisualTraits: async (characterId: string) => {
-      return safeInvoke('get_character_visual_traits', {
-        character_id: characterId
-      });
+      return safeInvoke('get_character_visual_traits', { characterId });
     },
 
     calculateSimilarityMatrix: async (projectId: string, characterIds: string[]) => {
       return safeInvoke('calculate_character_similarity_matrix', {
-        project_id: projectId,
-        character_ids: characterIds
+        projectId,
+        characterIds
       });
     },
 
     batchCheckConsistency: async (projectId: string, strictMode?: boolean, minimumScore?: number) => {
       return safeInvoke('batch_check_project_consistency', {
-        project_id: projectId,
-        strict_mode: strictMode || false,
-        minimum_score: minimumScore || 0.7
+        projectId,
+        strictMode: strictMode || false,
+        minimumScore: minimumScore ?? 0.7
       });
     },
 
@@ -1310,50 +1288,15 @@ export const tauriAPI: API = {
       file_size_bytes?: number;
       provider?: string;
     }) => {
-      return safeInvoke('confirm_temp_image_save', { temp_image_data: tempImageData });
+      return safeInvoke('confirm_temp_image_save', { tempImageData });
     },
 
     deleteTempImage: async (tempPath: string) => {
-      return safeInvoke('delete_temp_image', { temp_path: tempPath });
+      return safeInvoke('delete_temp_image', { tempPath });
     },
 
     cleanupExpiredTempImages: async () => {
       return safeInvoke('cleanup_expired_temp_images', {});
-    },
-
-    // === 批次導出功能 ===
-    exportImage: async (exportParams: {
-      imagePath: string;
-      outputPath: string;
-      format: 'png' | 'jpg' | 'webp';
-      quality: number;
-      includeMetadata: boolean;
-      metadata?: {
-        prompt: string;
-        parameters: Record<string, unknown>;
-        provider: string;
-        generationTime: number;
-      };
-    }) => {
-      return safeInvoke('export_image', {
-        image_path: exportParams.imagePath,
-        output_path: exportParams.outputPath,
-        format: exportParams.format,
-        quality: exportParams.quality,
-        include_metadata: exportParams.includeMetadata,
-        metadata: exportParams.metadata
-      });
-    },
-
-    exportMultipleImages: async (exports: Array<{
-      imagePath: string;
-      outputPath: string;
-      format: 'png' | 'jpg' | 'webp';
-      quality: number;
-      includeMetadata: boolean;
-      metadata?: Record<string, unknown>;
-    }>) => {
-      return safeInvoke('export_multiple_images', { exports });
     },
 
     // === 圖片刪除管理 ===
@@ -1371,33 +1314,12 @@ export const tauriAPI: API = {
       });
     },
 
-    // 安全刪除插畫（使用延遲刪除隊列防止崩潰）
-    deleteIllustrationsSafe: async (request: {
-      imageIds: string[];
-      deleteType: 'soft' | 'permanent';
-      preserveMetadata?: boolean;
-      reason?: string;
-      delayMs?: number;
-    }) => {
-      return safeInvoke('delete_illustrations_safe', {
-        imageIds: request.imageIds,
-        deleteType: request.deleteType,
-        preserveMetadata: request.preserveMetadata,
-        reason: request.reason,
-        delayMs: request.delayMs
-      });
-    },
-
     restoreIllustrations: async (imageIds: string[]) => {
-      return safeInvoke('restore_illustrations', { image_ids: imageIds });
+      return safeInvoke('restore_illustrations', { imageIds });
     },
 
     getDeletedIllustrations: async (projectId: string) => {
-      return safeInvoke('get_deleted_illustrations', { project_id: projectId });
-    },
-
-    permanentDeleteIllustrations: async (imageIds: string[]) => {
-      return safeInvoke('permanent_delete_illustrations', { image_ids: imageIds });
+      return safeInvoke('get_deleted_illustrations', { projectId });
     },
 
     // === 收藏管理 ===

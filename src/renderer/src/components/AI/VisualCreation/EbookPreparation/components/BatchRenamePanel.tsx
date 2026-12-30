@@ -1,15 +1,10 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import { useSelector } from 'react-redux';
-import { RootState } from '../../../../../store/store';
 import { IllustrationHistoryItem } from '../../../../../types/illustration';
-import { createLogger } from '../../../../../utils/logger';
-
-// 創建模組專用 logger
-const log = createLogger('BatchRenamePanel');
+import type { RenameRequest } from '../../../../../api/illustration';
 
 interface BatchRenamePanelProps {
   selectedImages: IllustrationHistoryItem[];
-  onRename?: (imageId: string, newName: string) => void;
+  onRename: (operations: RenameRequest[]) => Promise<void>;
 }
 
 interface RenamingRule {
@@ -32,8 +27,7 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
 }) => {
   const [activeTemplate, setActiveTemplate] = useState<string>('custom');
 
-  // 從 Redux 獲取電子書虛擬檔名設定
-  const ebookVirtualNaming = useSelector((state: RootState) => state.settings.settings.ebookVirtualNaming);
+  const [isApplying, setIsApplying] = useState(false);
   const [customRules, setCustomRules] = useState<RenamingRule[]>([
     {
       id: 'category',
@@ -150,7 +144,8 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
   // 生成所有預覽
   const previews = useMemo(() => {
     return selectedImages.map((image, index) => {
-      const oldName = image.local_file_path?.split('/').pop() ||
+      const oldName = image.display_name ||
+                     image.local_file_path?.split('/').pop() ||
                      image.image_path?.split('/').pop() ||
                      `image-${index + 1}`;
       return {
@@ -184,21 +179,15 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
     setCustomRules(prev => prev.filter(rule => rule.id !== ruleId));
   };
 
-  // 應用重命名（虛擬命名或傳統重命名）
-  const handleApplyRename = () => {
-    if (!onRename) return;
+  const changed = previews.filter(p => p.oldName !== p.newName);
 
-    // 兩種模式目前行為完全相同：虛擬檔名尚未寫入 ebook_mappings，
-    // 差別僅在多記一筆 log，因此合併為單一路徑避免誤以為有分歧邏輯
-    previews.forEach(({ image, newName }) => {
-      if (ebookVirtualNaming) {
-        log.debug('虛擬檔名（尚未寫入資料庫）', {
-          imageId: image.id,
-          virtualFilename: newName
-        });
-      }
-      onRename(image.id, newName);
-    });
+  const handleApplyRename = async () => {
+    setIsApplying(true);
+    try {
+      await onRename(changed.map(({ image, newName }) => ({ id: image.id, new_name: newName })));
+    } finally {
+      setIsApplying(false);
+    }
   };
 
   const ruleTypeOptions = [
@@ -211,49 +200,9 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 功能狀態提醒 */}
-      <div className={`border rounded-lg p-4 ${
-        ebookVirtualNaming
-          ? 'border-green-700/50 bg-green-900/20'
-          : 'border-yellow-700/50 bg-yellow-900/20'
-      }`}>
-        <div className="flex items-start space-x-3">
-          <div className={`w-5 h-5 mt-0.5 flex-shrink-0 ${
-            ebookVirtualNaming ? 'text-green-400' : 'text-yellow-400'
-          }`}>
-            {ebookVirtualNaming ? (
-              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            ) : (
-              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.728-.833-2.498 0L4.316 15.5c-.77.833.192 2.5 1.732 2.5z" />
-              </svg>
-            )}
-          </div>
-          <div>
-            <p className={`text-sm font-medium ${
-              ebookVirtualNaming ? 'text-green-400' : 'text-yellow-400'
-            }`}>
-              {ebookVirtualNaming ? '🟢 虛擬檔名模式已啟用' : '⚠️ 虛擬檔名模式未啟用'}
-            </p>
-            <p className={`text-xs mt-1 ${
-              ebookVirtualNaming ? 'text-green-300' : 'text-yellow-300'
-            }`}>
-              {ebookVirtualNaming ? (
-                '重命名將儲存為虛擬檔名，原始檔案保持不變。適合電子書導出使用。'
-              ) : (
-                '目前使用傳統重命名模式，會直接修改檔案名稱。建議啟用虛擬檔名以保護原始檔案。'
-              )}
-            </p>
-            {!ebookVirtualNaming && (
-              <p className="text-xs mt-2 text-yellow-200">
-                💡 在<strong>設定 → 一般設定 → 電子書功能設定</strong>中啟用「電子書虛擬檔名對應系統」
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
+      <p className="text-sm text-text-secondary">
+        只會改變圖庫裡顯示的名稱，硬碟上的圖片檔案和原始提示詞不會更動。
+      </p>
 
       {/* 範本選擇 */}
       <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-4">
@@ -400,7 +349,7 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
           <div>
             <span className="text-text-secondary/80">將變更：</span>
             <span className="text-green-400">
-              {previews.filter(p => p.oldName !== p.newName).length} 張
+              {changed.length} 張
             </span>
           </div>
         </div>
@@ -410,13 +359,13 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
       <div className="flex justify-end space-x-3">
         <button
           onClick={handleApplyRename}
-          disabled={previews.filter(p => p.oldName !== p.newName).length === 0}
+          disabled={isApplying || changed.length === 0}
           className="px-6 py-2 bg-gold-600 text-black font-medium rounded-lg hover:bg-gold-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center space-x-2"
         >
           <span>
-            {ebookVirtualNaming ? '📚 應用虛擬檔名' : '🏷️ 應用重命名'}
+            {isApplying ? '套用中...' : '🏷️ 套用名稱'}
           </span>
-          <span>({previews.filter(p => p.oldName !== p.newName).length})</span>
+          <span>({changed.length})</span>
         </button>
       </div>
     </div>

@@ -82,9 +82,7 @@ export const useGalleryData = (
       
       const response = await api.illustration.getIllustrationHistory(
         currentProject.id,
-        undefined, // characterId - 獲取所有角色的插畫
-        100, // limit - 獲取最近100張
-        0 // offset
+        undefined // 所有角色；不設上限，否則第 101 張以後的圖看不到也刪不掉
       );
       
       // 檢查回傳格式並取出 illustrations 陣列

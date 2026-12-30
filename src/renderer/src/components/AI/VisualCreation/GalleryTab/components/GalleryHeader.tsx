@@ -32,6 +32,7 @@ interface GalleryHeaderProps {
   onOpenEbookIntegration: () => void;
   onOpenBatchExport: () => void;
   onDeleteSelected: () => void;
+  onOpenTrash: () => void;
 }
 
 const GalleryHeader: React.FC<GalleryHeaderProps> = ({
@@ -58,6 +59,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
   onOpenEbookIntegration: _onOpenEbookIntegration,
   onOpenBatchExport,
   onDeleteSelected,
+  onOpenTrash,
 }) => {
   return (
     <div className="flex-shrink-0 bg-bg-light/50 backdrop-blur-sm/30 rounded-lg p-4 mb-4 border border-warm-gold/10">
@@ -149,6 +151,13 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
             </button>
           </div>
           
+          <button
+            onClick={onOpenTrash}
+            className="px-3 py-1 bg-bg-dark/80 hover:bg-bg-light text-text-secondary rounded text-sm transition-colors"
+          >
+            🗑️ 垃圾桶
+          </button>
+
           {/* 選擇控制 */}
           <button
             onClick={toggleSelectAll}
@@ -216,7 +225,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
               <button 
                 onClick={onDeleteSelected}
                 className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-sm transition-colors"
-                title="永久刪除選中的圖片，此操作無法復原"
+                title="刪除選中的圖片，可選擇移到垃圾桶或永久刪除"
               >
                 🗑️ 刪除選中
               </button>

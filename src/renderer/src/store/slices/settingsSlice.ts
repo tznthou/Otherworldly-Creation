@@ -76,7 +76,6 @@ export interface AppSettings {
   };
   
   // 電子書功能設定
-  ebookVirtualNaming: boolean;            // 電子書虛擬檔名對應系統
 
   // 功能開關設定
   features: {
@@ -166,7 +165,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   
   // 電子書功能預設值
-  ebookVirtualNaming: false,              // 預設關閉電子書虛擬檔名功能
 
   features: {
     extendedIllustrationServices: false,  // 🚫 已禁用 - 功能已遷移至AI Provider管理

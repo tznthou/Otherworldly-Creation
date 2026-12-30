@@ -94,6 +94,7 @@ const DraggableImageItem: React.FC<DraggableImageProps> = ({ image, index, onIma
   const getImageName = (img: IllustrationHistoryItem, idx: number): string => {
     return img.versionTags?.[0] ||
            img.model ||
+           img.display_name ||
            img.original_prompt?.slice(0, 30) ||
            `Image ${idx + 1}`;
   };
