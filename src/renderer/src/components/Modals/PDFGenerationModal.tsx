@@ -20,9 +20,9 @@ interface PDFGenerationProgress {
 
 const PDFGenerationModal: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { projects } = useAppSelector(state => state.projects);
+  const { projects, currentProject } = useAppSelector(state => state.projects);
   
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(currentProject?.id ?? '');
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState<PDFGenerationProgress | null>(null);
   const [options, setOptions] = useState<PDFGenerationOptions>({
@@ -299,7 +299,7 @@ const PDFGenerationModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
       <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg p-6 max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-serif-tc text-warm-gold">"

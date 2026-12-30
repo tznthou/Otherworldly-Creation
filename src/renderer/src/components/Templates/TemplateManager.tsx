@@ -391,7 +391,7 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
 
       {/* 刪除確認對話框 */}
       {showDeleteConfirm && selectedTemplate && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[10001]" style={{ isolation: 'isolate' }}>
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[10001]" style={{ isolation: 'isolate' }}>
           <div className="bg-bg-dark border border-warm-gold/10 rounded-lg shadow-xl w-full max-w-md">
             <div className="p-6">
               <div className="flex items-center mb-4">

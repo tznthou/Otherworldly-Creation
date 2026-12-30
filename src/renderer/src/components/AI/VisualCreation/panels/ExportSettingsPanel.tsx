@@ -69,7 +69,7 @@ const ExportSettingsPanel: React.FC<ExportSettingsPanelProps> = ({
   if (!showExportPanel) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg border border-warm-gold/10 w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto">
         {/* 標題欄 */}
         <div className="flex items-center justify-between p-6 border-b border-warm-gold/10">
