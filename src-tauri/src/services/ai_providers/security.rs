@@ -1,144 +1,74 @@
-use anyhow::{Result, anyhow};
+use anyhow::{anyhow, Result};
 
-/// 安全常數配置
-pub struct SecurityConstants;
+use super::r#trait::AIGenerationRequest;
 
-impl SecurityConstants {
-    // 參數驗證限制
-    pub const MIN_TEMPERATURE: f64 = 0.0;
-    pub const MAX_TEMPERATURE: f64 = 2.0;
-    pub const MIN_MAX_TOKENS: i32 = 1;
-    pub const MAX_MAX_TOKENS: i32 = 32768;
-    pub const MIN_TOP_P: f64 = 0.0;
-    pub const MAX_TOP_P: f64 = 1.0;
-    pub const MIN_PENALTY: f64 = -2.0;
-    pub const MAX_PENALTY: f64 = 2.0;
+/// 以字數計。中文一個字佔三個位元組，用位元組算會讓長章節還沒到上限就被擋下
+const MAX_PROMPT_CHARS: usize = 100_000;
 
+fn within(name: &str, value: f64, min: f64, max: f64) -> Result<()> {
+    // NaN 和任何數比較都是 false，所以要問「是不是在範圍內」
+    if value >= min && value <= max {
+        Ok(())
+    } else {
+        Err(anyhow!("{} 必須在 {} 到 {} 之間，目前是 {}", name, min, max, value))
+    }
 }
 
-/// 安全工具集合
-pub struct SecurityUtils;
-
-impl SecurityUtils {
-    /// 驗證 AI 生成參數的安全性和合法性
-    pub fn validate_generation_params(params: &super::r#trait::AIGenerationParams) -> Result<()> {
-        // 驗證 temperature
-        if params.temperature < SecurityConstants::MIN_TEMPERATURE || 
-           params.temperature > SecurityConstants::MAX_TEMPERATURE {
-            return Err(anyhow!(
-                "temperature 必須在 {} 到 {} 之間，當前值: {}",
-                SecurityConstants::MIN_TEMPERATURE,
-                SecurityConstants::MAX_TEMPERATURE,
-                params.temperature
-            ));
-        }
-        
-        // 驗證 max_tokens
-        if params.max_tokens < SecurityConstants::MIN_MAX_TOKENS || 
-           params.max_tokens > SecurityConstants::MAX_MAX_TOKENS {
-            return Err(anyhow!(
-                "max_tokens 必須在 {} 到 {} 之間，當前值: {}",
-                SecurityConstants::MIN_MAX_TOKENS,
-                SecurityConstants::MAX_MAX_TOKENS,
-                params.max_tokens
-            ));
-        }
-        
-        // 驗證 top_p（如果提供）
-        if let Some(top_p) = params.top_p {
-            if top_p < SecurityConstants::MIN_TOP_P || top_p > SecurityConstants::MAX_TOP_P {
-                return Err(anyhow!(
-                    "top_p 必須在 {} 到 {} 之間，當前值: {}",
-                    SecurityConstants::MIN_TOP_P,
-                    SecurityConstants::MAX_TOP_P,
-                    top_p
-                ));
-            }
-        }
-        
-        // 驗證 presence_penalty（如果提供）
-        if let Some(penalty) = params.presence_penalty {
-            if penalty < SecurityConstants::MIN_PENALTY || penalty > SecurityConstants::MAX_PENALTY {
-                return Err(anyhow!(
-                    "presence_penalty 必須在 {} 到 {} 之間，當前值: {}",
-                    SecurityConstants::MIN_PENALTY,
-                    SecurityConstants::MAX_PENALTY,
-                    penalty
-                ));
-            }
-        }
-        
-        // 驗證 frequency_penalty（如果提供）
-        if let Some(penalty) = params.frequency_penalty {
-            if penalty < SecurityConstants::MIN_PENALTY || penalty > SecurityConstants::MAX_PENALTY {
-                return Err(anyhow!(
-                    "frequency_penalty 必須在 {} 到 {} 之間，當前值: {}",
-                    SecurityConstants::MIN_PENALTY,
-                    SecurityConstants::MAX_PENALTY,
-                    penalty
-                ));
-            }
-        }
-        
-        Ok(())
+/// 送出去之前檢查參數與提示詞
+pub fn validate(request: &AIGenerationRequest) -> Result<()> {
+    if request.model.trim().is_empty() {
+        return Err(anyhow!("請先選擇模型"));
     }
-    
-    /// 驗證提示詞內容的安全性
-    pub fn validate_prompt_content(prompt: &str, system_prompt: Option<&str>) -> Result<()> {
-        // 檢查提示詞長度
-        if prompt.is_empty() {
-            return Err(anyhow!("提示詞不能為空"));
-        }
-        
-        const MAX_PROMPT_LENGTH: usize = 100_000; // 100K 字符
-        if prompt.len() > MAX_PROMPT_LENGTH {
-            return Err(anyhow!(
-                "提示詞長度超過限制，最大 {} 字符，當前 {} 字符",
-                MAX_PROMPT_LENGTH,
-                prompt.len()
-            ));
-        }
-        
-        // 檢查系統提示詞（如果提供）
-        if let Some(sys_prompt) = system_prompt {
-            if sys_prompt.len() > MAX_PROMPT_LENGTH {
-                return Err(anyhow!(
-                    "系統提示詞長度超過限制，最大 {} 字符，當前 {} 字符",
-                    MAX_PROMPT_LENGTH,
-                    sys_prompt.len()
-                ));
-            }
-        }
-        
-        Ok(())
+    if request.prompt.trim().is_empty() {
+        return Err(anyhow!("提示詞不能為空"));
     }
-    
+    for text in [Some(&request.prompt), request.system_prompt.as_ref()].into_iter().flatten() {
+        let length = text.chars().count();
+        if length > MAX_PROMPT_CHARS {
+            return Err(anyhow!("內容太長，最多 {} 字，目前 {} 字", MAX_PROMPT_CHARS, length));
+        }
+    }
+    let params = &request.params;
+    within("創意度", params.temperature, 0.0, 2.0)?;
+    within("生成長度", f64::from(params.max_tokens), 1.0, 32768.0)?;
+    if let Some(value) = params.top_p {
+        within("多樣性", value, 0.0, 1.0)?;
+    }
+    if let Some(value) = params.presence_penalty {
+        within("重複懲罰", value, -2.0, 2.0)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+    use crate::services::ai_providers::AIGenerationParams;
+
+    fn request(prompt: String, params: AIGenerationParams) -> AIGenerationRequest {
+        AIGenerationRequest { model: "m".into(), prompt, system_prompt: None, params }
+    }
+
     #[test]
-    fn test_parameter_validation() {
-        use crate::services::ai_providers::r#trait::AIGenerationParams;
-        
-        // 有效參數
-        let valid_params = AIGenerationParams {
-            temperature: 0.7,
-            max_tokens: 1000,
-            top_p: Some(0.9),
-            presence_penalty: Some(0.0),
-            frequency_penalty: Some(0.0),
-            stop: None,
-        };
-        assert!(SecurityUtils::validate_generation_params(&valid_params).is_ok());
-        
-        // 無效的 temperature
-        let invalid_temp = AIGenerationParams {
-            temperature: 3.0, // 超出範圍
-            ..valid_params.clone()
-        };
-        assert!(SecurityUtils::validate_generation_params(&invalid_temp).is_err());
+    fn a_long_chinese_chapter_is_accepted() {
+        assert!(validate(&request("字".repeat(100_000), Default::default())).is_ok());
+        assert!(validate(&request("字".repeat(100_001), Default::default())).is_err());
+        assert!(validate(&request("  ".into(), Default::default())).is_err());
+    }
+
+    #[test]
+    fn settings_outside_the_range_are_refused() {
+        let ok = AIGenerationParams::default();
+        for params in [
+            AIGenerationParams { temperature: 3.0, ..ok.clone() },
+            AIGenerationParams { temperature: f64::NAN, ..ok.clone() },
+            AIGenerationParams { max_tokens: 0, ..ok.clone() },
+            AIGenerationParams { max_tokens: 40_000, ..ok.clone() },
+            AIGenerationParams { top_p: Some(1.1), ..ok.clone() },
+            AIGenerationParams { presence_penalty: Some(-3.0), ..ok.clone() },
+        ] {
+            assert!(validate(&request("續寫".into(), params.clone())).is_err(), "{:?}", params);
+        }
+        assert!(validate(&request("續寫".into(), ok)).is_ok());
     }
 }

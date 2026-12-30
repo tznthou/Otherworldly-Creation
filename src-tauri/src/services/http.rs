@@ -64,8 +64,10 @@ pub async fn exchange(request: RequestBuilder) -> Result<(StatusCode, String), S
     Ok((status, read_text(response).await?))
 }
 
+/// serde 的錯誤會引用回應裡的值，那可能就是被送回來的金鑰，所以只說位置
 pub fn parse_json<T: DeserializeOwned>(body: &str) -> Result<T, String> {
-    serde_json::from_str(body).map_err(|e| format!("看不懂伺服器的回應: {}", e))
+    serde_json::from_str(body)
+        .map_err(|e| format!("看不懂伺服器的回應（第 {} 行第 {} 字），請確認服務位址正確", e.line(), e.column()))
 }
 
 /// 伺服器的錯誤內容可能把金鑰原樣送回來，也可能長得嚇人，給使用者看之前先處理
@@ -148,13 +150,30 @@ pub mod test_server {
         std::thread::spawn(move || {
             for response in responses {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut request = vec![0; 64 * 1024];
-                let read = stream.read(&mut request).unwrap();
-                let _ = sender.send(String::from_utf8_lossy(&request[..read]).into_owned());
+                let _ = sender.send(read_request(&mut stream));
                 let _ = stream.write_all(&response);
             }
         });
         (address, requests)
+    }
+
+    /// 內容可能分好幾次送到，照 Content-Length 讀到完
+    fn read_request(stream: &mut std::net::TcpStream) -> String {
+        let mut received = Vec::new();
+        let mut buffer = [0; 16 * 1024];
+        loop {
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            received.extend_from_slice(&buffer[..read]);
+            let text = String::from_utf8_lossy(&received);
+            let body_expected = text.to_lowercase().split_once("content-length: ").and_then(|(_, rest)| {
+                rest.split("\r\n").next().and_then(|length| length.parse::<usize>().ok())
+            });
+            let head = received.windows(4).position(|part| part == b"\r\n\r\n");
+            let complete = head.is_some_and(|end| received.len() >= end + 4 + body_expected.unwrap_or(0));
+            if read == 0 || complete {
+                return text.into_owned();
+            }
+        }
     }
 
     pub fn reply(status: &str, headers: &str, body: &str) -> Vec<u8> {

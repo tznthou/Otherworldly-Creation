@@ -475,7 +475,6 @@ export const tauriAPI: API = {
     listModels: () => safeInvoke('list_models'),
     getModelsInfo: () => safeInvoke('get_models_info'),
     checkModelAvailability: (modelName) => safeInvoke('check_model_availability', { modelName }),
-    generateText: (prompt, model, params) => safeInvoke('generate_text', { prompt, model, params }),
   },
   // AI 提供者管理 (新多提供者系統)
   aiProviders: {
@@ -497,6 +496,7 @@ export const tauriAPI: API = {
     generateText: async (request) => {
       return await safeInvoke('generate_ai_text', { request });
     },
+    ask: (providerId, model, prompt) => safeInvoke('ask_ai', { providerId, model, prompt }),
     getSupportedTypes: async () => {
       return await safeInvoke('get_supported_ai_provider_types');
     },
@@ -506,16 +506,6 @@ export const tauriAPI: API = {
     searchModels: async (request) => {
       return await safeInvoke('search_ai_models', { request });
     },
-  },
-
-  context: {
-    optimizeUltraLongContext: (params) => 
-      safeInvoke('optimize_ultra_long_context_command', {
-        originalContext: params.originalContext,
-        maxTokens: params.maxTokens,
-        focusCharacters: params.focusCharacters,
-        currentPosition: params.currentPosition
-      }),
   },
 
   settings: {

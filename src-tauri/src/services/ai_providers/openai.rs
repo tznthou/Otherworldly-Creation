@@ -1,466 +1,98 @@
-use anyhow::{Result, anyhow};
-use async_trait::async_trait;
-use reqwest::Client;
-use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-use super::r#trait::{
-    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
-};
-use super::security::SecurityUtils;
+use anyhow::{anyhow, Result};
+use async_trait::async_trait;
+use reqwest::{Client, RequestBuilder};
+use serde::Deserialize;
+
+use super::chat::{ChatRequest, ChatResponse};
+use super::r#trait::{length_limit, AIGenerationRequest, AIGenerationResponse, AIProvider, ModelInfo, ProviderConfig};
+use super::request::send;
+use super::security::validate;
 use crate::services::http;
 
-#[derive(Debug, Serialize, Deserialize)]
-struct OpenAIRequest {
-    model: String,
-    messages: Vec<OpenAIMessage>,
-    temperature: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    max_tokens: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    max_completion_tokens: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    top_p: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    presence_penalty: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    frequency_penalty: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stop: Option<Vec<String>>,
+const OFFICIAL: &str = "https://api.openai.com/v1";
+const TIMEOUT: Duration = Duration::from_secs(180);
+
+#[derive(Deserialize)]
+struct ModelList {
+    data: Vec<Model>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct OpenAIMessage {
-    role: String,
-    content: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reasoning: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reasoning_summary: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct OpenAIResponse {
+#[derive(Deserialize)]
+struct Model {
     id: String,
-    object: String,
-    created: u64,
-    model: String,
-    choices: Vec<OpenAIChoice>,
-    usage: OpenAIUsage,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct OpenAIChoice {
-    index: i32,
-    message: OpenAIMessage,
-    finish_reason: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct OpenAIUsage {
-    prompt_tokens: i32,
-    completion_tokens: i32,
-    total_tokens: i32,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct OpenAIModelsResponse {
-    object: String,
-    data: Vec<OpenAIModelData>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct OpenAIModelData {
-    id: String,
-    object: String,
-    created: u64,
-    owned_by: String,
-}
-
-/// OpenAI API 提供者
+/// OpenAI 與所有相容的服務
 pub struct OpenAIProvider {
     api_key: String,
     endpoint: String,
     client: Client,
-    timeout: Duration,
-}
-
-/// 檢測模型是否需要使用新的參數格式
-fn is_new_api_model(model: &str) -> bool {
-    // GPT-5 系列和某些新模型使用 max_completion_tokens
-    model.starts_with("gpt-5") || 
-    model.starts_with("gpt-4o") ||
-    model.contains("gpt-5-") ||
-    model.contains("o1-") // OpenAI o1 系列也使用新格式
-}
-
-/// 驗證 OpenAI 模型 ID 是否有效
-fn is_valid_openai_model(model: &str) -> bool {
-    // 🔥 修復：信任 API 提供的所有模型，移除硬編碼白名單限制
-    // 如果模型無效，OpenAI API 會返回錯誤，由錯誤處理機制處理
-    !model.is_empty()
 }
 
 impl OpenAIProvider {
     pub fn new(config: &ProviderConfig) -> Result<Self> {
-        let api_key = config.api_key
-            .as_ref()
-            .ok_or_else(|| anyhow!("OpenAI 需要 API 金鑰"))?
-            .clone();
-            
-
-        let client = http::client(Duration::from_secs(300)).map_err(|e| anyhow!(e))?;
-
-        let endpoint = config.endpoint
-            .clone()
-            .unwrap_or_else(|| "https://api.openai.com/v1".to_string());
-
         Ok(Self {
-            api_key,
-            endpoint,
-            client,
-            timeout: Duration::from_secs(120),
+            api_key: config.required_key("OpenAI")?,
+            endpoint: config.address(OFFICIAL),
+            client: http::client(TIMEOUT).map_err(|e| anyhow!(e))?,
         })
     }
 
-    /// 從 reasoning 相關欄位提取文本（增強版）
-    fn extract_text_from_reasoning_fields(choice: &OpenAIChoice) -> String {
-        // 檢查 reasoning 欄位
-        if let Some(reasoning) = &choice.message.reasoning {
-            if !reasoning.trim().is_empty() {
-                log::info!("[OpenAIProvider] ✅ 使用 reasoning 格式，生成 {} 字符", reasoning.len());
-                return reasoning.clone();
-            }
-        }
-        
-        // 檢查 reasoning_summary 欄位
-        if let Some(summary) = &choice.message.reasoning_summary {
-            if !summary.trim().is_empty() {
-                log::info!("[OpenAIProvider] ✅ 使用 reasoning_summary 格式，生成 {} 字符", summary.len());
-                return summary.clone();
-            }
-        }
-        
-        // 🔥 新增：動態檢查其他可能的欄位名稱
-        let message_value = serde_json::to_value(&choice.message).unwrap_or_default();
-        let possible_fields = [
-            "reasoning_content", "internal_thoughts", "chain_of_thought", 
-            "thoughts", "reasoning_trace", "step_by_step", "analysis"
-        ];
-        
-        for field_name in possible_fields {
-            if let Some(value) = message_value.get(field_name) {
-                if let Some(text) = value.as_str() {
-                    if !text.trim().is_empty() {
-                        log::info!("[OpenAIProvider] ✅ 使用動態欄位 '{}' 格式，生成 {} 字符", field_name, text.len());
-                        return text.to_string();
-                    }
-                }
-            }
-        }
-        
-        // 🔥 最後嘗試：檢查是否有任何字符串欄位包含內容
-        if let Some(obj) = message_value.as_object() {
-            for (key, value) in obj {
-                if let Some(text) = value.as_str() {
-                    if !text.trim().is_empty() && text.len() > 10 { // 過濾掉太短的欄位
-                        log::warn!("[OpenAIProvider] 🆘 降級：使用未知欄位 '{}' 格式，生成 {} 字符", key, text.len());
-                        return text.to_string();
-                    }
-                }
-            }
-        }
-        
-        log::warn!("[OpenAIProvider] ⚠️ 所有欄位檢查完畢，未找到有效內容");
-        String::new()
+    async fn call<T: serde::de::DeserializeOwned>(&self, request: RequestBuilder) -> Result<T> {
+        send("OpenAI", request.bearer_auth(&self.api_key), Some(&self.api_key)).await
     }
+}
 
-    /// 發送 GET 請求到 OpenAI API
-    async fn make_get_request<T>(&self, endpoint: &str) -> Result<T>
-    where
-        T: for<'de> Deserialize<'de>,
-    {
-        let url = format!("{}{}", self.endpoint, endpoint);
-        let auth_header = format!("Bearer {}", self.api_key);
-        
-        let request = self.client
-            .get(&url)
-            .header("Authorization", auth_header)
-            .header("Content-Type", "application/json")
-            .timeout(self.timeout);
-        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
-
-        if status.is_success() {
-            http::parse_json(&response_body).map_err(|e| anyhow!(e))
-        } else {
-            Err(anyhow!("OpenAI API 錯誤 {}: {}", status, http::error_excerpt(&response_body, Some(&self.api_key))))
-        }
-    }
-
-    /// 發送 POST 請求到 OpenAI API
-    async fn make_post_request<T>(&self, endpoint: &str, body: &impl Serialize) -> Result<T>
-    where
-        T: for<'de> Deserialize<'de>,
-    {
-        let url = format!("{}{}", self.endpoint, endpoint);
-        let auth_header = format!("Bearer {}", self.api_key);
-        
-        let request = self.client
-            .post(&url)
-            .header("Authorization", auth_header)
-            .header("Content-Type", "application/json")
-            .json(body)
-            .timeout(self.timeout);
-        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
-
-        if status.is_success() {
-            http::parse_json(&response_body).map_err(|e| anyhow!(e))
-        } else {
-            Err(anyhow!("OpenAI API 錯誤 {}: {}", status, http::error_excerpt(&response_body, Some(&self.api_key))))
-        }
-    }
-
-    /// 獲取預定義的熱門模型列表（用於離線情況）
-    fn get_popular_models() -> Vec<ModelInfo> {
-        vec![
-            ModelInfo {
-                id: "gpt-4o".to_string(),
-                name: "GPT-4o".to_string(),
-                description: Some("最新的多模態模型，性能卓越".to_string()),
-                max_tokens: Some(128000),
-                supports_streaming: true,
-                cost_per_token: Some(0.000015), // 輸入token成本
-            },
-            ModelInfo {
-                id: "gpt-4o-mini".to_string(),
-                name: "GPT-4o Mini".to_string(),
-                description: Some("更經濟實惠的GPT-4o版本".to_string()),
-                max_tokens: Some(128000),
-                supports_streaming: true,
-                cost_per_token: Some(0.00000015),
-            },
-            ModelInfo {
-                id: "gpt-4-turbo".to_string(),
-                name: "GPT-4 Turbo".to_string(),
-                description: Some("高性能GPT-4模型，支援更大上下文".to_string()),
-                max_tokens: Some(128000),
-                supports_streaming: true,
-                cost_per_token: Some(0.00003),
-            },
-            ModelInfo {
-                id: "gpt-3.5-turbo".to_string(),
-                name: "GPT-3.5 Turbo".to_string(),
-                description: Some("經濟實惠且快速的模型".to_string()),
-                max_tokens: Some(16384),
-                supports_streaming: true,
-                cost_per_token: Some(0.0000005),
-            },
-        ]
-    }
+/// 清單裡混著語音、圖片和向量模型，它們寫不了故事
+fn can_write(model: &str) -> bool {
+    let name = model.to_lowercase();
+    ![
+        "embed", "whisper", "tts", "dall-e", "image", "audio", "realtime", "transcribe", "moderation", "sora",
+        "babbage", "davinci", "rerank",
+    ]
+    .iter()
+    .any(|part| name.contains(part))
 }
 
 #[async_trait]
 impl AIProvider for OpenAIProvider {
-    
-    async fn check_availability(&self) -> Result<bool> {
-        log::info!("[OpenAIProvider] 檢查 OpenAI API 可用性...");
-        
-        // 嘗試獲取模型列表來測試 API 金鑰
-        match self.make_get_request::<OpenAIModelsResponse>("/models").await {
-            Ok(_) => {
-                log::info!("[OpenAIProvider] OpenAI API 可用");
-                Ok(true)
-            }
-            Err(e) => {
-                log::warn!("[OpenAIProvider] OpenAI API 不可用: {}", e);
-                Err(e)
-            }
-        }
-    }
-
     async fn get_models(&self) -> Result<Vec<ModelInfo>> {
-        log::info!("[OpenAIProvider] 獲取 OpenAI 模型列表...");
-        
-        // 先嘗試從 API 獲取
-        match self.make_get_request::<OpenAIModelsResponse>("/models").await {
-            Ok(response) => {
-                let models: Vec<ModelInfo> = response.data.into_iter()
-                    .filter(|model| {
-                        // 只顯示 GPT 模型，過濾其他類型
-                        model.id.starts_with("gpt-")
-                    })
-                    .map(|model| {
-                        // 根據模型名稱推測性能參數
-                        let (max_tokens, cost_per_token) = if model.id.contains("gpt-4") {
-                            if model.id.contains("turbo") || model.id.contains("4o") {
-                                (Some(128000), Some(0.00003))
-                            } else {
-                                (Some(8192), Some(0.00006))
-                            }
-                        } else {
-                            (Some(16384), Some(0.0000015))
-                        };
-                        
-                        ModelInfo {
-                            id: model.id.clone(),
-                            name: model.id,
-                            description: Some(format!("OpenAI 模型，由 {} 提供", model.owned_by)),
-                            max_tokens,
-                            supports_streaming: true,
-                            cost_per_token,
-                        }
-                    })
-                    .collect();
-                
-                log::info!("[OpenAIProvider] 成功獲取 {} 個模型", models.len());
-                Ok(models)
-            }
-            Err(_) => {
-                log::warn!("[OpenAIProvider] API 獲取模型失敗，使用預定義列表");
-                Ok(Self::get_popular_models())
-            }
-        }
+        let list: ModelList = self.call(self.client.get(format!("{}/models", self.endpoint))).await?;
+        let mut models: Vec<_> =
+            list.data.into_iter().filter(|model| can_write(&model.id)).map(|model| ModelInfo::new(model.id.clone(), model.id)).collect();
+        models.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(models)
     }
 
     async fn generate_text(&self, request: AIGenerationRequest) -> Result<AIGenerationResponse> {
-        // 🔒 安全驗證：檢查輸入參數
-        SecurityUtils::validate_generation_params(&request.params)?;
-        SecurityUtils::validate_prompt_content(&request.prompt, request.system_prompt.as_deref())?;
-        
-        // 🔥 修復：基本模型 ID 驗證（非空檢查）
-        if !is_valid_openai_model(&request.model) {
-            return Err(anyhow!("無效的 OpenAI 模型 ID: {} (模型名稱不能為空)", request.model));
+        validate(&request)?;
+        let limit = Some(length_limit(&request.model, request.params.max_tokens));
+        let mut body = ChatRequest::new(request.model.clone(), &request);
+        // 官方的新模型只認 max_completion_tokens，相容服務多半只認 max_tokens
+        if self.endpoint == OFFICIAL {
+            body.max_completion_tokens = limit;
+        } else {
+            body.max_tokens = limit;
         }
-        
-        log::info!("[OpenAIProvider] ✅ 開始生成文本，模型: {}", request.model);
+        let reply: ChatResponse =
+            self.call(self.client.post(format!("{}/chat/completions", self.endpoint)).json(&body)).await?;
+        reply.into_generation(request.model)
+    }
+}
 
-        // 構建訊息列表
-        let mut messages = Vec::new();
-        
-        // 添加系統提示（如果有）
-        if let Some(system_prompt) = &request.system_prompt {
-            messages.push(OpenAIMessage {
-                role: "system".to_string(),
-                content: Some(system_prompt.clone()),
-                reasoning: None,
-                reasoning_summary: None,
-            });
+#[cfg(test)]
+mod tests {
+    use super::can_write;
+
+    #[test]
+    fn only_models_that_write_are_listed() {
+        for model in ["gpt-4o", "o3-mini", "deepseek-chat", "llama-3.3-70b"] {
+            assert!(can_write(model), "{}", model);
         }
-        
-        // 添加用戶提示
-        messages.push(OpenAIMessage {
-            role: "user".to_string(),
-            content: Some(request.prompt),
-            reasoning: None,
-            reasoning_summary: None,
-        });
-
-        // 🔥 關鍵修復：根據模型類型選擇正確的參數
-        let is_new_model = is_new_api_model(&request.model);
-        
-        let (max_tokens, max_completion_tokens) = if is_new_model {
-            log::info!("[OpenAIProvider] 🆕 使用新API格式 (max_completion_tokens) 對模型: {}", request.model);
-            (None, Some(request.params.max_tokens))
-        } else {
-            log::info!("[OpenAIProvider] 📝 使用舊API格式 (max_tokens) 對模型: {}", request.model);
-            (Some(request.params.max_tokens), None)
-        };
-
-        // 🔥 新修復：GPT-5 系列模型只接受特定的參數值
-        let (temperature, top_p, presence_penalty, frequency_penalty, stop) = if is_new_model {
-            log::info!("[OpenAIProvider] 🎯 GPT-5 系列模型：使用固定參數 (temperature=1.0)");
-            (1.0, None, None, None, None) // GPT-5 系列只接受預設值
-        } else {
-            log::info!("[OpenAIProvider] 🎛️ 傳統模型：使用用戶自定義參數");
-            (
-                request.params.temperature,
-                request.params.top_p,
-                request.params.presence_penalty,
-                request.params.frequency_penalty,
-                request.params.stop.clone(),
-            )
-        };
-
-        let openai_request = OpenAIRequest {
-            model: request.model.clone(),
-            messages,
-            temperature,
-            max_tokens,
-            max_completion_tokens,
-            top_p,
-            presence_penalty,
-            frequency_penalty,
-            stop,
-        };
-
-        let response = self.make_post_request::<OpenAIResponse>("/chat/completions", &openai_request).await?;
-        
-        
-        // 🔥 使用階段一檢測邏輯處理響應格式差異
-        let model_chars = detect_model_characteristics(&request.model);
-        let actual_text = match model_chars.response_format {
-            ResponseFormat::Standard => {
-                // OpenAI 標準格式：嘗試多個欄位
-                if let Some(choice) = response.choices.first() {
-                    // 優先檢查 content 欄位
-                    if let Some(content) = &choice.message.content {
-                        if !content.trim().is_empty() {
-                            log::info!("[OpenAIProvider] ✅ 使用標準 content 格式，生成 {} 字符", content.len());
-                            content.clone()
-                        } else {
-                            // content 為空，檢查其他欄位
-                            Self::extract_text_from_reasoning_fields(choice)
-                        }
-                    } else {
-                        // content 不存在，檢查其他欄位
-                        Self::extract_text_from_reasoning_fields(choice)
-                    }
-                } else {
-                    log::warn!("[OpenAIProvider] ⚠️ choices 陣列為空");
-                    String::new()
-                }
-            },
-            _ => {
-                // 降級處理：嘗試從 choices 獲取所有可能的欄位
-                if let Some(choice) = response.choices.first() {
-                    log::info!("[OpenAIProvider] 📝 降級處理：檢查所有可能的欄位");
-                    
-                    // 檢查 content
-                    if let Some(content) = &choice.message.content {
-                        if !content.trim().is_empty() {
-                            content.clone()
-                        } else {
-                            Self::extract_text_from_reasoning_fields(choice)
-                        }
-                    } else {
-                        Self::extract_text_from_reasoning_fields(choice)
-                    }
-                } else {
-                    log::warn!("[OpenAIProvider] ⚠️ 無法獲取任何響應內容");
-                    String::new()
-                }
-            }
-        };
-        
-        if !actual_text.trim().is_empty() {
-            log::info!("[OpenAIProvider] 文本生成成功，長度: {} 字符", actual_text.len());
-            
-            let usage = AIUsageInfo {
-                prompt_tokens: Some(response.usage.prompt_tokens),
-                completion_tokens: Some(response.usage.completion_tokens),
-                total_tokens: Some(response.usage.total_tokens),
-            };
-
-            Ok(AIGenerationResponse {
-                text: actual_text,
-                model: response.model,
-                usage: Some(usage),
-                finish_reason: response.choices.first()
-                    .and_then(|c| c.finish_reason.clone()),
-            })
-        } else {
-            Err(anyhow!("OpenAI API 回應中沒有有效內容"))
+        for model in ["text-embedding-3-small", "whisper-1", "gpt-4o-mini-tts", "gpt-image-1", "dall-e-3", "gpt-4o-realtime-preview"] {
+            assert!(!can_write(model), "{}", model);
         }
     }
-
 }

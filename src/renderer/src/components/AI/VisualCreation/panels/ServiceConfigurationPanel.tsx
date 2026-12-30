@@ -436,7 +436,7 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
               <p className="text-xs text-green-200">
                 💡 API Token 用於身份驗證，可獲得更快速度和高級功能。
                 <a
-                  href="https://auth.pollinations.ai/"
+                  href="https://enter.pollinations.ai/"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-green-300 hover:text-green-200 underline ml-1"

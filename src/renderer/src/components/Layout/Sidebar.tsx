@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { toggleSidebar, openModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
+import { selectAIReady } from '../../store/slices/aiSlice';
 import { Icon, type IconName } from '../UI/Icon';
 import { createLogger } from '../../utils/logger';
 
@@ -258,14 +259,11 @@ const Sidebar: React.FC = () => {
 
 // AI 狀態指示組件
 const AIStatusIndicator: React.FC<{ collapsed: boolean }> = ({ collapsed }) => {
-  const { isOllamaConnected, availableModels, currentProviderId, providers, currentModel } = useAppSelector(state => state.ai);
+  const { currentProviderId, providers, currentModel } = useAppSelector(state => state.ai);
 
-  // 🔧 修復：使用統一的當前提供者狀態邏輯（與Dashboard一致）
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
-  const isCurrentProviderConnected = currentProviderId 
-    ? (currentProviderId === 'ollama' ? isOllamaConnected : availableModels.length > 0)
-    : false;
+  const isCurrentProviderConnected = useAppSelector(selectAIReady);
 
   return (
     <div className={`flex items-center ${collapsed ? 'justify-center' : 'space-x-3'}`}>

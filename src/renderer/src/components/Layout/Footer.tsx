@@ -1,6 +1,7 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAppSelector } from '../../hooks/redux';
+import { selectAIReady } from '../../store/slices/aiSlice';
 import StatusBar, { EditorStats } from './StatusBar';
 
 interface FooterProps {
@@ -10,18 +11,13 @@ interface FooterProps {
 
 const Footer: React.FC<FooterProps> = ({ editorStats, currentChapterTitle }) => {
   const { currentProject } = useAppSelector(state => state.projects);
-  const { isOllamaConnected, availableModels, currentProviderId, providers } = useAppSelector(state => state.ai);
   const { showStatusBar } = useAppSelector(state => state.settings.settings.ui);
   const location = useLocation();
   
   // 檢查是否在編輯器頁面
   const isEditorPage = location.pathname.includes('/project/');
 
-  // 🔧 修復：使用統一的當前提供者狀態邏輯（與Dashboard和Sidebar一致）
-  const _currentProvider = providers.find(p => p.id === currentProviderId);
-  const isCurrentProviderConnected = currentProviderId 
-    ? (currentProviderId === 'ollama' ? isOllamaConnected : availableModels.length > 0)
-    : false;
+  const isCurrentProviderConnected = useAppSelector(selectAIReady);
   
   return (
     <footer className="h-8 bg-bg-dark/30 backdrop-blur-sm border-t border-warm-gold/10 flex items-center justify-between px-6 text-xs text-gray-400">

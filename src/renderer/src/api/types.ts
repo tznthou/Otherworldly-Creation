@@ -8,7 +8,6 @@ import type {
   AIServiceStatus,
   AIModelInfo,
   AIModelAvailability,
-  AIGenerationParams,
   Settings,
   DatabaseStats,
   DatabaseHealth,
@@ -80,7 +79,6 @@ export interface API {
     listModels: () => Promise<string[]>;
     getModelsInfo: () => Promise<AIModelInfo[]>;
     checkModelAvailability: (modelName: string) => Promise<AIModelAvailability>;
-    generateText: (prompt: string, model: string, params: AIGenerationParams) => Promise<string>;
   };
 
   // AI 提供者管理 (新多提供者系統)
@@ -91,15 +89,12 @@ export interface API {
     delete: (id: string) => Promise<AIProviderResponse>;
     test: (id: string) => Promise<AIProviderTestResult>;
     generateText: (request: AIGenerationRequestData) => Promise<AIGenerationResult>;
+    /** 問一個和稿子無關的問題，不留生成紀錄 */
+    ask: (providerId: string, model: string, prompt: string) => Promise<string>;
     getSupportedTypes: () => Promise<string[]>;
     getAvailableModels: (providerId: string) => Promise<AIProviderTestResult>;
     /** 用表單上還沒儲存的設定查模型。編輯既有服務時可以不填金鑰，後端會用存好的那組 */
     searchModels: (request: AIModelSearchRequest) => Promise<AIProviderTestResult>;
-  };
-
-  // 上下文管理
-  context: {
-    optimizeUltraLongContext: (params: UltraLongContextOptimizationParams) => Promise<OptimizedContextResult>;
   };
 
   // 設定管理
@@ -157,7 +152,7 @@ export interface API {
   // 小說分析功能
   novelAnalysis: {
     parseNovel: (text: string, filename?: string) => Promise<NovelParseResult>;
-    analyzeNovel: (parseResult: NovelParseResult, options?: AnalysisOptions, onProgress?: (progress: AnalysisProgress) => void) => Promise<NovelTemplate>;
+    analyzeNovel: (parseResult: NovelParseResult, options: AnalysisOptions, onProgress?: (progress: AnalysisProgress) => void) => Promise<NovelTemplate>;
   };
 
   // EPUB 電子書生成
@@ -289,39 +284,6 @@ export interface API {
 
   // 通用 Tauri 調用方法
   invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-}
-
-// 超長上下文優化相關類型
-export interface UltraLongContextOptimizationParams {
-  originalContext: string;
-  maxTokens: number;
-  focusCharacters: string[];
-  currentPosition: number;
-}
-
-export interface OptimizedContextResult {
-  content: string;
-  originalTokenCount: number;
-  finalTokenCount: number;
-  compressionRatio: number;
-  compressionLevel: number;
-  qualityScore: number;
-  preservedElements: string[];
-  lostElements: string[];
-  optimizationStats: OptimizationStats;
-}
-
-export interface OptimizationStats {
-  blocksProcessed: number;
-  redundancyRemoved: number;
-  attentionApplied: boolean;
-  compressionStrategiesUsed: CompressionStrategy[];
-}
-
-export interface CompressionStrategy {
-  strategyType: string;
-  targetContent: string;
-  parameters: Record<string, number>;
 }
 
 // 圖片刪除管理相關類型

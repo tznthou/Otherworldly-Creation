@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
-use crate::commands::ai_providers::{delete_ai_provider, generate_ai_text, get_ai_providers};
+use crate::commands::ai_providers::{ask_ai, create_ai_provider, delete_ai_provider, generate_ai_text, get_ai_providers};
 use crate::commands::epub::delete_epub_export;
 use crate::commands::chapter::get_chapters_by_project_id;
 use crate::commands::database::{backup_database, incremental_vacuum, restore_database};
@@ -31,6 +31,7 @@ use crate::commands::epub::scan_project_illustrations;
 use crate::commands::pdf_chrome::{create_html_content, PdfOptions};
 use crate::commands::system::{get_image_path, read_image_as_base64};
 use crate::database::{connection, get_db, init_database, migrations};
+use crate::services::http::test_server::{reply, serve};
 use crate::services::key_store::{provider_account, system_store};
 use crate::utils::{app_paths, path_utils};
 
@@ -163,9 +164,50 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
         .unwrap()
         .execute("UPDATE ai_providers SET is_enabled = 0 WHERE id = 'kept'", [])
         .unwrap();
-    let request = json!({ "provider_id": "kept", "model": "m", "prompt": "續寫", "project_id": "p1", "chapter_id": "c1" });
-    let refused = block_on(generate_ai_text(serde_json::from_value(request).unwrap()));
+    let write_on = |provider_id: &str| {
+        json!({
+            "provider_id": provider_id, "model": "gpt-4o", "project_id": "p1", "chapter_id": "c2",
+            "text_before": "城門開了。\n莉亞停下腳步。", "text_after": "天亮了。", "earlier_chapters_chars": 2000,
+            "temperature": 0.8, "max_tokens": 600, "top_p": 0.9, "presence_penalty": 0.0
+        })
+    };
+    let refused = block_on(generate_ai_text(serde_json::from_value(write_on("kept")).unwrap()));
     assert!(refused.err().unwrap().contains("已停用"));
+    assert!(block_on(ask_ai("kept".into(), "m".into(), "分析".into())).unwrap_err().contains("已停用"));
+
+    // 續寫：送出去的是游標前後的故事，收到的內容去掉思考過程，並留下紀錄
+    let answer = |text: &str| {
+        let body = json!({ "model": "gpt-4o", "choices": [{ "message": { "content": text }, "finish_reason": "stop" }] });
+        reply("200 OK", "", &body.to_string())
+    };
+    let (url, sent) = serve(vec![
+        answer("<think>先想一下</think>她回過頭。\n\n「走吧。」"),
+        answer("<think>只有思考</think>"),
+        answer("分析結果"),
+    ]);
+    let service = json!({ "name": "假服務", "provider_type": "openai", "api_key": KEY, "endpoint": url, "model": "gpt-4o" });
+    let writer = block_on(create_ai_provider(serde_json::from_value(service).unwrap())).unwrap().data.unwrap().id;
+    let generate = || block_on(generate_ai_text(serde_json::from_value(write_on(&writer)).unwrap())).unwrap();
+    assert_eq!(generate().generated_text.as_deref(), Some("她回過頭。\n\n「走吧。」"));
+    let request = sent.recv().unwrap();
+    let body: serde_json::Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let prompt = body["messages"][1]["content"].as_str().unwrap();
+    for part in ["第一本", "很久以前", "城門開了。\n莉亞停下腳步。", "天亮了。", "600 字"] {
+        assert!(prompt.contains(part), "缺少 {}\n{}", part, prompt);
+    }
+    assert_eq!(body["messages"][0]["role"], "system");
+    assert_eq!(body["max_tokens"], 1200);
+    let thought_only = generate();
+    assert!(!thought_only.success && thought_only.generated_text.is_none() && thought_only.error.is_some());
+    assert_eq!(block_on(ask_ai(writer.clone(), "gpt-4o".into(), "分析".into())).unwrap(), "分析結果");
+    let (saved, position, count): (String, i64, i64) = db
+        .lock()
+        .unwrap()
+        .query_row("SELECT prompt, position, COUNT(*) FROM ai_generation_history", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .unwrap();
+    assert_eq!((saved.as_str(), position, count), (prompt, 13, 1), "只有真的寫出內容的那次留下紀錄");
 
     // Pollinations token：存、查、用、移除
     block_on(save_pollinations_token(POLLINATIONS_TOKEN.into(), Some("flower".into()))).unwrap();

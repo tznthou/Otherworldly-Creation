@@ -287,17 +287,17 @@ export interface AIGenerationResult {
 export interface AIGenerationRequestData {
   provider_id: string;
   model: string;
-  prompt: string;
-  system_prompt?: string;
   project_id: string;
   chapter_id: string;
-  position?: number;  // 新增：游標位置，用於上下文構建
-  temperature?: number;
-  max_tokens?: number;
-  top_p?: number;
-  presence_penalty?: number;
-  frequency_penalty?: number;
-  stop?: string[];
+  /** 游標之前、之後的文字，段落之間以換行分開 */
+  text_before: string;
+  text_after: string;
+  /** 前面章節最多帶入幾個字，0 代表只帶前一章的結尾 */
+  earlier_chapters_chars: number;
+  temperature: number;
+  max_tokens: number;
+  top_p: number;
+  presence_penalty: number;
 }
 
 // 字符屬性類型

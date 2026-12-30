@@ -23,37 +23,6 @@ pub struct OllamaVersionResponse {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct OllamaGenerateRequest {
-    pub model: String,
-    pub prompt: String,
-    pub stream: bool,
-    pub options: Option<OllamaOptions>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct OllamaOptions {
-    pub temperature: Option<f32>,
-    pub top_p: Option<f32>,
-    #[serde(rename = "num_predict")]
-    pub max_tokens: Option<u32>,  // Ollama 使用 num_predict 而不是 max_tokens
-    pub presence_penalty: Option<f32>,
-    pub frequency_penalty: Option<f32>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct OllamaGenerateResponse {
-    pub response: String,
-    pub done: bool,
-    pub context: Option<Vec<i32>>,
-    pub total_duration: Option<u64>,
-    pub load_duration: Option<u64>,
-    pub prompt_eval_count: Option<u32>,
-    pub prompt_eval_duration: Option<u64>,
-    pub eval_count: Option<u32>,
-    pub eval_duration: Option<u64>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
 pub struct ServiceStatus {
     pub available: bool,
     pub version: Option<String>,
@@ -75,21 +44,6 @@ pub struct ModelInfo {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct GenerateResult {
-    pub success: bool,
-    pub response: Option<String>,
-    pub error: Option<String>,
-    pub metadata: Option<GenerateMetadata>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct GenerateMetadata {
-    pub total_duration: Option<u64>,
-    pub eval_count: Option<u32>,
-    pub eval_duration: Option<u64>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
 pub struct ModelAvailability {
     pub available: bool,
     pub error: Option<String>,
@@ -99,8 +53,6 @@ pub struct OllamaService {
     client: Client,
     base_url: String,
     timeout: Duration,
-    retry_attempts: u32,
-    retry_delay: Duration,
 }
 
 impl OllamaService {
@@ -111,8 +63,6 @@ impl OllamaService {
             client,
             base_url: "http://127.0.0.1:11434".to_string(),
             timeout: Duration::from_secs(300),  // API 呼叫 timeout 設為 5 分鐘
-            retry_attempts: 2,
-            retry_delay: Duration::from_millis(500),
         }
     }
 
@@ -190,69 +140,6 @@ impl OllamaService {
         }
     }
 
-    /// 生成文本
-    pub async fn generate_text(
-        &self,
-        model: &str,
-        prompt: &str,
-        options: Option<OllamaOptions>,
-    ) -> GenerateResult {
-        log::info!("[OllamaService] 開始生成文本，模型: {}", model);
-
-        // 先檢查服務可用性
-        let service_status = self.check_service_availability().await;
-        if !service_status.available {
-            return GenerateResult {
-                success: false,
-                response: None,
-                error: service_status.error,
-                metadata: None,
-            };
-        }
-
-        let request_body = OllamaGenerateRequest {
-            model: model.to_string(),
-            prompt: prompt.to_string(),
-            stream: false,
-            options,
-        };
-
-        // 重試機制
-        let mut last_error = String::new();
-        for attempt in 1..=self.retry_attempts {
-            match self.make_post_request::<OllamaGenerateResponse>("/api/generate", &request_body).await {
-                Ok(response) => {
-                    log::info!("[OllamaService] 文本生成成功");
-                    return GenerateResult {
-                        success: true,
-                        response: Some(response.response),
-                        error: None,
-                        metadata: Some(GenerateMetadata {
-                            total_duration: response.total_duration,
-                            eval_count: response.eval_count,
-                            eval_duration: response.eval_duration,
-                        }),
-                    };
-                }
-                Err(e) => {
-                    last_error = e.to_string();
-                    log::warn!("[OllamaService] 生成文本嘗試 {}/{} 失敗: {}", attempt, self.retry_attempts, last_error);
-                    
-                    if attempt < self.retry_attempts {
-                        tokio::time::sleep(self.retry_delay).await;
-                    }
-                }
-            }
-        }
-
-        GenerateResult {
-            success: false,
-            response: None,
-            error: Some(format!("生成文本失敗 ({} 次嘗試): {}", self.retry_attempts, last_error)),
-            metadata: None,
-        }
-    }
-
     /// 檢查特定模型是否可用
     pub async fn check_model_availability(&self, model_name: &str) -> ModelAvailability {
         let models_result = self.list_models().await;
@@ -293,29 +180,6 @@ impl OllamaService {
             Err(anyhow!("Ollama 錯誤 {}: {}", status, http::error_excerpt(&response_body, None)))
         }
     }
-
-    /// 發送 POST 請求
-    async fn make_post_request<T>(&self, endpoint: &str, body: &impl Serialize) -> Result<T>
-    where
-        T: for<'de> Deserialize<'de>,
-    {
-        let url = format!("{}{}", self.base_url, endpoint);
-        let request = self.client
-            .post(&url)
-            .json(body)
-            .timeout(self.timeout);
-        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
-
-        if status.is_success() {
-            http::parse_json(&response_body).map_err(|e| anyhow!(e))
-        } else {
-            Err(anyhow!("Ollama 錯誤 {}: {}", status, http::error_excerpt(&response_body, None)))
-        }
-    }
-}
-
-#[derive(Debug, Default)]
-pub struct UpdateConfig {
 }
 
 // 全域配置

@@ -345,9 +345,9 @@ const ProjectEditorContent: React.FC = () => {
   }
 
   const editorContent = (
-    <div className="min-h-full flex" style={{ overflowX: 'auto' }}>
+    <div className="h-full flex" style={{ overflowX: 'auto' }}>
       {/* 章節列表側邊欄 */}
-      <div className="w-80 bg-bg-dark border-r border-warm-gold/10 flex flex-col">
+      <div className="w-80 flex-shrink-0 bg-bg-dark border-r border-warm-gold/10 flex flex-col">
         {/* 專案標題 */}
         <div className="p-4 border-b border-warm-gold/10">
           <h1 className="text-xl font-serif-tc font-bold text-warm-gold mb-2">
@@ -499,7 +499,7 @@ const ProjectEditorContent: React.FC = () => {
               </div>
 
               {/* 編輯器區域 */}
-              <div className="flex-1 flex overflow-hidden" style={{ maxHeight: '60vh' }} data-tutorial="writing-area">
+              <div className="flex-1 min-h-0 flex overflow-hidden" data-tutorial="writing-area">
                 {/* 主編輯器 */}
                 <div className="flex-1 min-w-0 overflow-auto">
                   {(() => {
@@ -562,7 +562,7 @@ const ProjectEditorContent: React.FC = () => {
 
         {/* AI 續寫面板 */}
         {showAIPanel && currentChapter && id && (
-          <div className="w-96 border-l border-warm-gold/10 flex-shrink-0" style={{ minWidth: '384px' }} data-tutorial="ai-panel-btn">
+          <div className="w-96 border-l border-warm-gold/10 flex-shrink-0 overflow-y-auto" style={{ minWidth: '384px' }} data-tutorial="ai-panel-btn">
             <AIWritingPanel 
               projectId={id} 
               chapterId={currentChapter.id}

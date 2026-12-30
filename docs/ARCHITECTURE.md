@@ -16,7 +16,7 @@ store/ (Redux)      │      (唯一入口)          │
 services/         ──┘                          ├──▶ services/     業務邏輯
                                                │     ├── ai_providers/
                                                │     ├── illustration/
-                                               │     ├── context/
+                                               │     ├── story_prompt
                                                │     ├── http
                                                │     └── key_store
                                                │
@@ -36,15 +36,14 @@ services/         ──┘                          ├──▶ services/     
 
 | 模組 | 職責 |
 |------|------|
-| `ai.rs` | AI 續寫核心接口 |
-| `ai_providers.rs` | 多供應商管理與切換 |
+| `ai.rs` | 本機 Ollama 的狀態與模型 |
+| `ai_providers.rs` | 多供應商管理、AI 續寫、一般提問 |
 | `ai_history.rs` | AI 生成歷史記錄 |
 | `illustration/` | 插畫生成（獨立子目錄） |
 | `pollinations_auth.rs` | Pollinations 服務認證 |
 | `character.rs` | 角色 CRUD 與分析 |
 | `chapter.rs` | 章節管理 |
 | `project.rs` | 專案管理 |
-| `context.rs` | 上下文組裝 |
 | `epub.rs` | EPUB 3.0 導出 |
 | `pdf_chrome.rs` | PDF 導出（Chrome Headless） |
 | `database.rs` | 資料庫維護操作 |
@@ -55,9 +54,9 @@ services/         ──┘                          ├──▶ services/     
 
 | 模組 | 內容 |
 |------|------|
-| `ai_providers/` | `trait.rs` 定義供應商抽象，`ollama.rs` / `openai.rs` / `gemini.rs` / `claude.rs` / `openrouter.rs` 各自實作，`security.rs` 檢查生成參數的範圍 |
+| `ai_providers/` | `trait.rs` 定義供應商抽象，`ollama.rs` / `openai.rs` / `gemini.rs` / `claude.rs` / `openrouter.rs` 各自實作，`request.rs` 統一送出與錯誤說明，`story_text.rs` 從回覆取出正文，`security.rs` 檢查生成參數的範圍 |
 | `illustration/` | Pollinations 與 Gemini／OpenRouter 的圖像 API |
-| `context/` | 超長上下文優化器，處理 10 萬字以上的文件壓縮 |
+| `story_prompt.rs` | 組出續寫的提示詞：角色、前面章節、筆記，加上畫面送來的游標前後文字 |
 | `key_store.rs` | 金鑰放進系統鑰匙圈，搬走舊的明文，備份副本去金鑰 |
 | `http.rs` | 對外連線的共同規則：逾時、大小上限、轉址與服務位址檢查 |
 

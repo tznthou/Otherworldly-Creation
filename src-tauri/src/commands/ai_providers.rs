@@ -1,11 +1,13 @@
+use crate::commands::ai_history::create_ai_history;
 use crate::database::{connection::create_connection, models::*};
-use crate::services::ai_providers::r#trait::ModelInfo;
-use crate::services::ai_providers::{AIProviderFactory, ProviderConfig};
+use crate::services::ai_providers::{
+    create_provider, AIGenerationParams, AIGenerationRequest, ModelInfo, ProviderConfig, SUPPORTED_PROVIDERS,
+};
 use crate::services::http::{check_endpoint, same_origin};
 use crate::services::key_store::{
     provider_account, provider_key, system_store, SecretStore, IN_KEYCHAIN,
 };
-use anyhow::anyhow;
+use crate::services::story_prompt::{continuation_prompt, Continuation, SYSTEM_PROMPT};
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -38,22 +40,22 @@ pub struct AIGenerationResult {
     pub error: Option<String>,
 }
 
-// 請求結構體
+/// 續寫請求。只帶游標前後的文字，角色、前情和提示詞都由後端準備
 #[derive(Debug, Deserialize)]
 pub struct AIGenerationRequestData {
     pub provider_id: String,
     pub model: String,
-    pub prompt: String,
-    pub system_prompt: Option<String>,
     pub project_id: String,
     pub chapter_id: String,
-    pub position: Option<usize>,  // 新增：游標位置，用於上下文構建
-    pub temperature: Option<f64>,
-    pub max_tokens: Option<i32>,
+    pub text_before: String,
+    pub text_after: String,
+    /// 前面章節最多帶入幾個字
+    pub earlier_chapters_chars: usize,
+    pub temperature: f64,
+    /// 希望寫多長
+    pub max_tokens: i32,
     pub top_p: Option<f64>,
     pub presence_penalty: Option<f64>,
-    pub frequency_penalty: Option<f64>,
-    pub stop: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -120,7 +122,6 @@ fn load_config(
         api_key: provider_key(store, id, stored.as_deref())?,
         endpoint: check_endpoint(provider.endpoint.as_deref(), sends_key(&provider.provider_type))?,
         provider_type: provider.provider_type,
-        model: provider.model,
         is_enabled: provider.is_enabled,
     })
 }
@@ -290,36 +291,18 @@ fn config_for(id: &str) -> Result<ProviderConfig, String> {
 fn models_to_json(models: Vec<ModelInfo>) -> Vec<serde_json::Value> {
     models
         .into_iter()
-        .map(|model| {
-            serde_json::json!({
-                "id": model.id,
-                "name": model.name,
-                "description": model.description,
-                "max_tokens": model.max_tokens,
-                "supports_streaming": model.supports_streaming,
-                "cost_per_token": model.cost_per_token,
-            })
-        })
+        .map(|model| serde_json::json!({ "id": model.id, "name": model.name, "description": model.description }))
         .collect()
 }
 
-/// 連線到服務並取得模型清單
-async fn probe(config: ProviderConfig, models_required: bool) -> AIProviderTestResult {
-    let outcome = async {
-        let provider = AIProviderFactory::create_provider(&config)?;
-        if !provider.check_availability().await? {
-            return Err(anyhow!("服務不可用，請檢查金鑰與服務位址"));
-        }
-        match provider.get_models().await {
-            Ok(models) => Ok(Some(models_to_json(models))),
-            Err(e) if models_required => Err(anyhow!("無法獲取模型列表: {}", e)),
-            Err(_) => Ok(None),
-        }
-    }
-    .await;
-
+/// 連線到服務並取得模型清單，清單拿得到就代表位址和金鑰都對
+async fn probe(config: ProviderConfig) -> AIProviderTestResult {
+    let outcome = match create_provider(&config) {
+        Ok(provider) => provider.get_models().await,
+        Err(e) => Err(e),
+    };
     let (models, error) = match outcome {
-        Ok(models) => (models, None),
+        Ok(models) => (Some(models_to_json(models)), None),
         Err(e) => (None, Some(e.to_string())),
     };
     AIProviderTestResult {
@@ -352,17 +335,10 @@ fn search_config(
         }
         (typed, _) => typed,
     };
-    // 這兩家用一次最小的生成來確認金鑰有效，所以要指定一個模型
-    let model = match request.provider_type.as_str() {
-        "claude" => "claude-haiku-4-5",
-        "gemini" => "gemini-2.5-flash",
-        _ => "",
-    };
     Ok(ProviderConfig {
         provider_type: request.provider_type,
         api_key,
         endpoint,
-        model: model.to_string(),
         is_enabled: true,
     })
 }
@@ -374,176 +350,70 @@ pub async fn search_ai_models(request: ModelSearchRequest) -> Result<AIProviderT
         let conn = create_connection().map_err(|e| e.to_string())?;
         search_config(&conn, system_store(), request)?
     };
-    Ok(probe(config, true).await)
+    Ok(probe(config).await)
 }
 
 /// 測試AI提供者連接
 #[tauri::command]
 pub async fn test_ai_provider(id: String) -> Result<AIProviderTestResult, String> {
-    Ok(probe(config_for(&id)?, false).await)
+    Ok(probe(config_for(&id)?).await)
 }
 
 /// 獲取指定AI提供者的可用模型列表
 #[tauri::command]
 #[allow(non_snake_case)]
 pub async fn get_available_models(providerId: String) -> Result<AIProviderTestResult, String> {
-    Ok(probe(config_for(&providerId)?, true).await)
+    Ok(probe(config_for(&providerId)?).await)
 }
 
-/// 使用指定提供者生成文本（帶上下文構建）
+fn enabled_config_for(id: &str) -> Result<ProviderConfig, String> {
+    let config = config_for(id)?;
+    if config.is_enabled {
+        Ok(config)
+    } else {
+        Err("這個 AI 服務已停用，請先到 AI 設定啟用".to_string())
+    }
+}
+
+/// 從游標的位置接著寫，並留下一筆生成紀錄
 #[tauri::command]
 pub async fn generate_ai_text(request: AIGenerationRequestData) -> Result<AIGenerationResult, String> {
-    log::info!("使用AI提供者生成文本（帶上下文）: {} -> {}", request.provider_id, request.model);
-    log::info!("項目ID: {}, 章節ID: {}, 位置: {:?}", request.project_id, request.chapter_id, request.position);
-    
-    let start_time = std::time::Instant::now();
-    
-    let config = config_for(&request.provider_id)?;
-    if !config.is_enabled {
-        return Err("這個 AI 服務已停用，請先到 AI 設定啟用".to_string());
-    }
-
-    // 🔥 核心修復：添加上下文構建功能（和舊版 generate_with_context 一樣）
-    let enhanced_prompt = if let Some(position) = request.position {
-        log::info!("構建上下文，位置: {}", position);
-        
-        // 1. 構建上下文（使用和舊版相同的邏輯）
-        match crate::commands::context::build_context(
-            request.project_id.clone(),
-            request.chapter_id.clone(), 
-            position,
-            Some("zh-TW".to_string())
-        ).await {
-            Ok(context) => {
-                log::info!("上下文構建成功，長度: {} 字符", context.len());
-                
-                // 2. 如果設定了最大 token，進行壓縮（和舊版一樣）
-                let final_context = if let Some(max_tokens) = request.max_tokens {
-                    if max_tokens > 1000 {  // 預留一些空間給生成內容
-                        let max_context_tokens = (max_tokens / 2) as usize; // 上下文佔一半 token
-                        match crate::commands::context::compress_context(context.clone(), max_context_tokens).await {
-                            Ok(compressed) => {
-                                log::info!("上下文壓縮成功，從 {} 字符壓縮到 {} 字符", context.len(), compressed.len());
-                                compressed
-                            }
-                            Err(e) => {
-                                log::warn!("上下文壓縮失敗，使用原始上下文: {}", e);
-                                context
-                            }
-                        }
-                    } else {
-                        context
-                    }
-                } else {
-                    context
-                };
-                
-                // 3. 構建完整的提示詞：上下文 + 原始提示
-                let full_prompt = if request.prompt.trim().is_empty() {
-                    // 如果沒有特別提示，使用預設的續寫提示
-                    format!("{}
-
-請根據以上內容繼續創作，保持一致的寫作風格和故事發展。", final_context)
-                } else {
-                    // 使用自定義提示
-                    format!("{}
-
-{}", final_context, request.prompt)
-                };
-                
-                log::info!("最終提示詞長度: {} 字符", full_prompt.len());
-                full_prompt
-            }
-            Err(e) => {
-                log::warn!("構建上下文失敗，使用原始提示: {}", e);
-                request.prompt.clone()
-            }
-        }
-    } else {
-        // 沒有位置信息，直接使用原始提示
-        log::info!("沒有位置信息，使用原始提示");
-        request.prompt.clone()
+    let started = std::time::Instant::now();
+    let config = enabled_config_for(&request.provider_id)?;
+    let prompt = {
+        let conn = create_connection().map_err(|e| e.to_string())?;
+        continuation_prompt(
+            &conn,
+            &Continuation {
+                project_id: &request.project_id,
+                chapter_id: &request.chapter_id,
+                before: &request.text_before,
+                after: &request.text_after,
+                earlier_chars: request.earlier_chapters_chars,
+                length: request.max_tokens,
+            },
+        )?
     };
-
-    // 創建提供者實例
-    let provider_instance = AIProviderFactory::create_provider(&config)
-        .map_err(|e| format!("創建提供者實例失敗: {}", e))?;
-    
-    // 構建生成請求（使用增強的上下文提示詞）
-    let generation_request = crate::services::ai_providers::AIGenerationRequest {
+    let generation = AIGenerationRequest {
         model: request.model.clone(),
-        prompt: enhanced_prompt.clone(), // 🔥 使用帶上下文的增強提示詞
-        system_prompt: request.system_prompt.clone(),
-        params: crate::services::ai_providers::AIGenerationParams {
-            temperature: request.temperature.unwrap_or(0.7),
-            max_tokens: request.max_tokens.unwrap_or(500), // 🔥 改為 500，適合小說續寫
+        prompt: prompt.clone(),
+        system_prompt: Some(SYSTEM_PROMPT.to_string()),
+        params: AIGenerationParams {
+            temperature: request.temperature,
+            // 字數寫在提示詞裡。上限放寬一倍，才不會在句子中間被切斷
+            max_tokens: request.max_tokens.saturating_mul(2),
             top_p: request.top_p,
             presence_penalty: request.presence_penalty,
-            frequency_penalty: request.frequency_penalty,
-            stop: request.stop.clone(),
         },
     };
-    
-    // 生成文本
-    match provider_instance.generate_text(generation_request).await {
-        Ok(response) => {
-            let generation_time_ms = start_time.elapsed().as_millis() as i32;
-
-            // 🔥 修復：實現歷史記錄保存功能
-            let save_history_result = {
-                use crate::commands::ai_history::create_ai_history;
-                use crate::database::models::CreateAIHistoryRequest;
-
-                let history_request = CreateAIHistoryRequest {
-                    project_id: request.project_id.clone(),
-                    chapter_id: request.chapter_id.clone(),
-                    provider_id: Some(request.provider_id.clone()),
-                    model: request.model.clone(),
-                    prompt: enhanced_prompt.clone(), // 保存實際使用的完整提示詞
-                    generated_text: response.text.clone(),
-                    parameters: Some(serde_json::json!({
-                        "temperature": request.temperature.unwrap_or(0.7),
-                        "max_tokens": request.max_tokens.unwrap_or(500),
-                        "top_p": request.top_p,
-                        "presence_penalty": request.presence_penalty,
-                        "frequency_penalty": request.frequency_penalty,
-                        "stop": request.stop
-                    }).to_string()),
-                    language_purity: None, // 可以後續實現語言純度分析
-                    token_count: response.usage.as_ref().and_then(|u| u.total_tokens),
-                    generation_time_ms: Some(generation_time_ms),
-                    position: request.position.map(|p| p as i32),
-                };
-
-                create_ai_history(history_request).await
-            };
-
-            // 記錄歷史保存結果
-            match save_history_result {
-                Ok(history) => {
-                    log::info!("✅ 成功保存AI生成歷史記錄: {}", history.id);
-                }
-                Err(e) => {
-                    log::warn!("⚠️ 保存AI生成歷史記錄失敗: {}", e);
-                    // 不影響主要功能，只是記錄警告
-                }
-            }
-            
-            Ok(AIGenerationResult {
-                success: true,
-                generated_text: Some(response.text),
-                model: Some(response.model),
-                usage: response.usage.map(|usage| serde_json::json!({
-                    "prompt_tokens": usage.prompt_tokens,
-                    "completion_tokens": usage.completion_tokens,
-                    "total_tokens": usage.total_tokens,
-                })),
-                provider_id: Some(request.provider_id),
-                error: None,
-            })
-        }
+    let response = match create_provider(&config) {
+        Ok(provider) => provider.generate_text(generation).await,
+        Err(e) => Err(e),
+    };
+    let response = match response {
+        Ok(response) => response,
         Err(e) => {
-            Ok(AIGenerationResult {
+            return Ok(AIGenerationResult {
                 success: false,
                 generated_text: None,
                 model: None,
@@ -552,13 +422,67 @@ pub async fn generate_ai_text(request: AIGenerationRequestData) -> Result<AIGene
                 error: Some(e.to_string()),
             })
         }
+    };
+
+    let history = CreateAIHistoryRequest {
+        project_id: request.project_id,
+        chapter_id: request.chapter_id,
+        provider_id: Some(request.provider_id.clone()),
+        model: request.model,
+        prompt,
+        generated_text: response.text.clone(),
+        parameters: Some(
+            serde_json::json!({
+                "temperature": request.temperature,
+                "max_tokens": request.max_tokens,
+                "top_p": request.top_p,
+                "presence_penalty": request.presence_penalty,
+            })
+            .to_string(),
+        ),
+        language_purity: None,
+        token_count: response.usage.as_ref().and_then(|usage| usage.total_tokens),
+        generation_time_ms: Some(started.elapsed().as_millis() as i32),
+        position: Some(request.text_before.chars().count() as i32),
+    };
+    // 已經寫好的內容比紀錄重要，紀錄存不進去也要把內容交給使用者
+    if let Err(e) = create_ai_history(history).await {
+        log::warn!("AI 生成紀錄沒有存成功: {}", e);
     }
+
+    Ok(AIGenerationResult {
+        success: true,
+        generated_text: Some(response.text),
+        model: Some(response.model),
+        usage: response.usage.map(|usage| {
+            serde_json::json!({
+                "prompt_tokens": usage.prompt_tokens,
+                "completion_tokens": usage.completion_tokens,
+                "total_tokens": usage.total_tokens,
+            })
+        }),
+        provider_id: Some(request.provider_id),
+        error: None,
+    })
+}
+
+/// 問 AI 一個和稿子無關的問題，例如分析匯入的小說。不留生成紀錄
+#[tauri::command]
+#[allow(non_snake_case)]
+pub async fn ask_ai(providerId: String, model: String, prompt: String) -> Result<String, String> {
+    let provider = create_provider(&enabled_config_for(&providerId)?).map_err(|e| e.to_string())?;
+    let params = AIGenerationParams { temperature: 0.3, ..Default::default() };
+    provider
+        .generate_text(AIGenerationRequest { model, prompt, system_prompt: None, params })
+        .await
+        .map(|response| response.text)
+        .map_err(|e| e.to_string())
 }
 
 /// 獲取支援的AI提供者類型
 #[tauri::command]
 pub async fn get_supported_ai_provider_types() -> Result<Vec<String>, String> {
-    Ok(AIProviderFactory::supported_providers().iter().map(|s| s.to_string()).collect())
+    Ok(SUPPORTED_PROVIDERS.map(String::from).to_vec())
 }
 
 #[cfg(test)]
@@ -726,11 +650,11 @@ mod tests {
     fn searching_models_uses_the_saved_key_without_saving_anything() {
         let (mut conn, store) = (database(), MemoryStore::default());
         let body = r#"{"object":"list","data":[{"id":"gpt-x","object":"model","created":1,"owned_by":"o"}]}"#;
-        let (url, requests) = serve(vec![reply("200 OK", "", body), reply("200 OK", "", body)]);
+        let (url, requests) = serve(vec![reply("200 OK", "", body)]);
         let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), Some(&url))).unwrap().id;
 
         let config = search_config(&conn, &store, search(Some(&id), None, Some(&url))).unwrap();
-        let result = block_on(probe(config, true));
+        let result = block_on(probe(config));
         assert!(result.success, "{:?}", result.error);
         assert_eq!(result.models.unwrap()[0]["id"], "gpt-x");
         assert!(requests.recv().unwrap().contains(&format!("Bearer {}", KEY)));
@@ -760,19 +684,6 @@ mod tests {
     }
 
     #[test]
-    fn services_checked_by_generating_get_a_model_to_generate_with() {
-        let (conn, store) = (database(), MemoryStore::default());
-        for provider_type in ["claude", "gemini"] {
-            let request = ModelSearchRequest {
-                provider_type: provider_type.to_string(),
-                ..search(None, Some(KEY), None)
-            };
-            let model = search_config(&conn, &store, request).unwrap().model;
-            assert!(model.starts_with(provider_type), "{}", model);
-        }
-    }
-
-    #[test]
     fn a_refused_connection_is_explained_without_the_key() {
         let (url, _requests) = serve(vec![reply("401 Unauthorized", "", &format!("bad key {}", KEY)); 4]);
         for provider_type in ["openai", "claude", "gemini", "openrouter"] {
@@ -781,11 +692,10 @@ mod tests {
                     provider_type: provider_type.to_string(),
                     api_key: Some(KEY.to_string()),
                     endpoint: Some(endpoint.to_string()),
-                    model: "m".to_string(),
                     is_enabled: true,
                 };
-                let provider = AIProviderFactory::create_provider(&config).unwrap();
-                let request = crate::services::ai_providers::AIGenerationRequest {
+                let provider = create_provider(&config).unwrap();
+                let request = AIGenerationRequest {
                     model: "m".to_string(),
                     prompt: "hi".to_string(),
                     system_prompt: None,

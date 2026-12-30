@@ -23,6 +23,8 @@ export interface AnalysisProgress {
   current: number;
   total: number;
   message: string;
+  /** 完成了，但有一部分沒有分析成功 */
+  incomplete?: boolean;
 }
 
 // AI 角色分析回應類型
@@ -45,7 +47,9 @@ export interface DetailedAnalysis {
 }
 
 export interface AnalysisOptions {
-  projectId?: string;
+  /** 用哪個 AI 服務和模型來分析 */
+  providerId: string;
+  model: string;
   depth?: 'basic' | 'standard' | 'deep';
   focusAreas?: ('world' | 'character' | 'plot' | 'style')[];
   language?: 'zh-TW' | 'zh-CN' | 'en' | 'ja';
@@ -136,20 +140,17 @@ const ANALYSIS_PROMPTS = {
 };
 
 export class NovelAnalysisService {
-  private analysisCache = new Map<string, DetailedAnalysis>();
-
   /**
    * 分析小說並生成模板
    */
   async analyzeNovel(
     parseResult: NovelParseResult,
-    options: AnalysisOptions = {},
+    options: AnalysisOptions,
     onProgress?: (progress: AnalysisProgress) => void
   ): Promise<NovelTemplate> {
     const { 
       depth = 'standard',
-      focusAreas = ['world', 'character', 'plot', 'style'],
-      projectId: _projectId
+      focusAreas = ['world', 'character', 'plot', 'style']
     } = options;
 
     // 開始分析
@@ -172,6 +173,9 @@ export class NovelAnalysisService {
       message: `開始分析 ${chunks.length} 個文本片段...`
     });
 
+    const ask = (prompt: string) => api.aiProviders.ask(options.providerId, options.model, prompt);
+    const failures: string[] = [];
+
     // 分析每個片段
     const analysisResults: DetailedAnalysis[] = [];
     
@@ -180,7 +184,8 @@ export class NovelAnalysisService {
       const chunkAnalysis = await this.analyzeChunk(
         chunk, 
         focusAreas,
-        _projectId,
+        ask,
+        failures,
         (area) => {
           processedChunks++;
           const progress = 10 + (processedChunks / totalChunks) * 70;
@@ -193,6 +198,10 @@ export class NovelAnalysisService {
         }
       );
       
+      // 第一段就全部失敗，後面也不會好，不必讓使用者等完整本
+      if (analysisResults.length === 0 && chunkAnalysis.confidence === 0) {
+        throw new Error(`AI 分析沒有成功：${failures[0]}`);
+      }
       analysisResults.push(chunkAnalysis);
     }
 
@@ -220,7 +229,10 @@ export class NovelAnalysisService {
       stage: 'complete',
       current: 100,
       total: 100,
-      message: '分析完成！'
+      message: failures.length === 0
+        ? '分析完成'
+        : `有 ${failures.length} 項沒有分析成功，結果可能不完整：${failures[0]}`,
+      incomplete: failures.length > 0
     });
 
     return template;
@@ -232,100 +244,60 @@ export class NovelAnalysisService {
   private async analyzeChunk(
     chunk: string,
     focusAreas: string[],
-    projectId?: string,
+    ask: (prompt: string) => Promise<string>,
+    failures: string[],
     onAreaComplete?: (area: string) => void
   ): Promise<DetailedAnalysis> {
-    const analysis: Partial<DetailedAnalysis> = {
-      confidence: 0
+    const analysis: Partial<DetailedAnalysis> = {};
+    const steps: Record<string, { label: string; run: () => Promise<void> }> = {
+      world: {
+        label: '世界觀',
+        run: async () => {
+          analysis.worldSetting = this.parseWorldSetting(await ask(ANALYSIS_PROMPTS.worldSetting + chunk));
+        },
+      },
+      character: {
+        label: '角色',
+        run: async () => {
+          analysis.characters = this.parseCharacters(await ask(ANALYSIS_PROMPTS.characterAnalysis + chunk));
+        },
+      },
+      plot: {
+        label: '劇情',
+        run: async () => {
+          analysis.plotStructure = this.parsePlotStructure(await ask(ANALYSIS_PROMPTS.plotAnalysis + chunk));
+        },
+      },
+      style: {
+        label: '風格',
+        run: async () => {
+          analysis.writingStyle = this.parseWritingStyle(await ask(ANALYSIS_PROMPTS.styleAnalysis + chunk));
+        },
+      },
     };
 
     let successCount = 0;
-
-    // 分析世界觀
-    if (focusAreas.includes('world')) {
+    for (const area of focusAreas) {
+      const { label, run } = steps[area];
       try {
-        const worldResult = await this.analyzeWithAI(
-          ANALYSIS_PROMPTS.worldSetting + chunk,
-          projectId
-        );
-        analysis.worldSetting = this.parseWorldSetting(worldResult);
+        await run();
         successCount++;
       } catch (error) {
-        log.error('世界觀分析失敗:', error);
+        log.error(`${label}分析失敗:`, error);
+        failures.push((error as Error).message);
       }
-      onAreaComplete?.('世界觀');
+      onAreaComplete?.(label);
     }
 
-    // 分析角色
-    if (focusAreas.includes('character')) {
-      try {
-        const characterResult = await this.analyzeWithAI(
-          ANALYSIS_PROMPTS.characterAnalysis + chunk,
-          projectId
-        );
-        analysis.characters = this.parseCharacters(characterResult);
-        successCount++;
-      } catch (error) {
-        log.error('角色分析失敗:', error);
-      }
-      onAreaComplete?.('角色');
-    }
-
-    // 分析劇情
-    if (focusAreas.includes('plot')) {
-      try {
-        const plotResult = await this.analyzeWithAI(
-          ANALYSIS_PROMPTS.plotAnalysis + chunk,
-          projectId
-        );
-        analysis.plotStructure = this.parsePlotStructure(plotResult);
-        successCount++;
-      } catch (error) {
-        log.error('劇情分析失敗:', error);
-      }
-      onAreaComplete?.('劇情');
-    }
-
-    // 分析風格
-    if (focusAreas.includes('style')) {
-      try {
-        const styleResult = await this.analyzeWithAI(
-          ANALYSIS_PROMPTS.styleAnalysis + chunk,
-          projectId
-        );
-        analysis.writingStyle = this.parseWritingStyle(styleResult);
-        successCount++;
-      } catch (error) {
-        log.error('風格分析失敗:', error);
-      }
-      onAreaComplete?.('風格');
-    }
-
-    // 計算置信度
     analysis.confidence = successCount / focusAreas.length;
-
     return analysis as DetailedAnalysis;
   }
 
-  /**
-   * 調用 AI 進行分析
-   */
-  private async analyzeWithAI(prompt: string, _projectId?: string): Promise<string> {
+  private parseReply(aiResponse: string) {
     try {
-      const response = await api.ai.generateText(
-        prompt,
-        'llama3.2', // 使用默認模型
-        {
-          temperature: 0.3, // 降低溫度以獲得更穩定的結果
-          maxTokens: 800,
-          topP: 0.9
-        }
-      );
-
-      return response;
-    } catch (error) {
-      log.error('AI 分析失敗:', error);
-      throw error;
+      return JSON.parse(aiResponse.match(/\{[\s\S]*\}/)![0]);
+    } catch {
+      throw new Error('AI 沒有照要求的格式回答，換一個模型再試試看');
     }
   }
 
@@ -333,107 +305,60 @@ export class NovelAnalysisService {
    * 解析世界觀設定
    */
   private parseWorldSetting(aiResponse: string): WorldSetting {
-    try {
-      // 提取 JSON 部分
-      const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
-        throw new Error('無法找到 JSON 格式的回應');
-      }
-
-      const parsed = JSON.parse(jsonMatch[0]);
-      
-      return {
-        era: parsed.era || '未知時代',
-        technology: parsed.technology || '普通',
-        society: parsed.society || '未知社會結構',
-        specialElements: parsed.specialElements || [],
-        geography: parsed.geography,
-        culture: parsed.culture
-      };
-    } catch (error) {
-      log.error('解析世界觀設定失敗:', error);
-      return {
-        era: '未知時代',
-        technology: '普通',
-        society: '未知社會結構',
-        specialElements: []
-      };
-    }
+    const parsed = this.parseReply(aiResponse);
+    return {
+      era: parsed.era || '未知時代',
+      technology: parsed.technology || '普通',
+      society: parsed.society || '未知社會結構',
+      specialElements: parsed.specialElements || [],
+      geography: parsed.geography,
+      culture: parsed.culture
+    };
   }
 
   /**
    * 解析角色資訊
    */
   private parseCharacters(aiResponse: string): CharacterArchetypeTemplate[] {
-    try {
-      const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) return [];
-
-      const parsed = JSON.parse(jsonMatch[0]);
-      const characters = parsed.characters || [];
-
-      return characters.map((char: AICharacterResponse) => ({
-        name: char.name || '未命名角色',
-        description: `${char.role || '角色'}：${char.personality || ''}`,
-        personality: char.personality || '',
-        appearance: char.appearance,
-        background: char.background,
-        commonTraits: char.traits || [],
-        typicalRoles: [char.role || '未定義'],
-        tags: this.generateCharacterTags(char)
-      }));
-    } catch (error) {
-      log.error('解析角色資訊失敗:', error);
-      return [];
-    }
+    const characters = this.parseReply(aiResponse).characters || [];
+    return characters.map((char: AICharacterResponse) => ({
+      name: char.name || '未命名角色',
+      description: `${char.role || '角色'}：${char.personality || ''}`,
+      personality: char.personality || '',
+      appearance: char.appearance,
+      background: char.background,
+      commonTraits: char.traits || [],
+      typicalRoles: [char.role || '未定義'],
+      tags: this.generateCharacterTags(char)
+    }));
   }
 
   /**
    * 解析劇情結構
    */
   private parsePlotStructure(aiResponse: string): PlotFramework[] {
-    try {
-      const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) return [];
-
-      const parsed = JSON.parse(jsonMatch[0]);
-      
-      return [{
-        phase: parsed.stage || '未知階段',
-        description: `主要衝突：${(parsed.conflicts || []).join('、')}`,
-        keyEvents: parsed.keyEvents || [],
-        characterDevelopment: parsed.turningPoints?.join('、') || ''
-      }];
-    } catch (error) {
-      log.error('解析劇情結構失敗:', error);
-      return [];
-    }
+    const parsed = this.parseReply(aiResponse);
+    return [{
+      phase: parsed.stage || '未知階段',
+      description: `主要衝突：${(parsed.conflicts || []).join('、')}`,
+      keyEvents: parsed.keyEvents || [],
+      characterDevelopment: parsed.turningPoints?.join('、') || ''
+    }];
   }
 
   /**
    * 解析寫作風格
    */
   private parseWritingStyle(aiResponse: string): WritingGuidelines {
-    try {
-      const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
-        return this.getDefaultWritingGuidelines();
-      }
-
-      const parsed = JSON.parse(jsonMatch[0]);
-      
-      return {
-        tone: parsed.tone || '中性',
-        style: parsed.style || '標準',
-        pacing: parsed.pacing || '適中',
-        themes: parsed.themes || [],
-        commonTropes: parsed.rhetoric || [],
-        avoidances: []
-      };
-    } catch (error) {
-      log.error('解析寫作風格失敗:', error);
-      return this.getDefaultWritingGuidelines();
-    }
+    const parsed = this.parseReply(aiResponse);
+    return {
+      tone: parsed.tone || '中性',
+      style: parsed.style || '標準',
+      pacing: parsed.pacing || '適中',
+      themes: parsed.themes || [],
+      commonTropes: parsed.rhetoric || [],
+      avoidances: []
+    };
   }
 
   /**

@@ -21,16 +21,10 @@ export interface AppSettings {
     ollamaRetryAttempts: number;
     ollamaRetryDelay: number; // 毫秒
     
-    // 智能上下文優化設定
-    intelligentContext: {
-      enabled: boolean;                                    // 啟用智能上下文優化
-      optimizationLevel: 'basic' | 'advanced' | 'experimental';  // 優化等級
-      preserveDialogue: boolean;                          // 保留對話內容
-      maxTokenBudget: number;                            // 最大Token預算
-      plotAnalysisWeight: number;                        // 劇情分析權重 (0-1)
-      statusWeight: number;                              // 章節狀態權重 (0-1)
-      proximityWeight: number;                           // 位置接近權重 (0-1)
-      enablePerformanceMode: boolean;                    // 性能模式（減少分析複雜度）
+    /** 續寫時把前面章節的內容也交給 AI，越多越連貫，也越慢、越花額度 */
+    earlierChapters: {
+      enabled: boolean;
+      maxChars: number;
     };
   };
   
@@ -82,9 +76,6 @@ export interface AppSettings {
     // AI 插畫功能
     extendedIllustrationServices: boolean;  // 擴展AI插圖服務 (Gemini、OpenRouter等)
     smartApiDetection: boolean;             // 智能API檢測
-    
-    // 智能上下文功能
-    intelligentContextOptimization: boolean; // 智能多維度上下文優化
   };
 }
 
@@ -106,16 +97,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     ollamaRetryAttempts: 3,
     ollamaRetryDelay: 1000, // 1 秒
 
-    // 智能上下文優化預設設定
-    intelligentContext: {
-      enabled: false,                       // 預設關閉，需要用戶手動啟用
-      optimizationLevel: 'advanced',       // 預設高級模式
-      preserveDialogue: true,              // 預設保留對話
-      maxTokenBudget: 8000,               // 預設8000 Token預算
-      plotAnalysisWeight: 0.4,            // 劇情分析權重40%
-      statusWeight: 0.3,                  // 章節狀態權重30%
-      proximityWeight: 0.3,               // 位置接近權重30%
-      enablePerformanceMode: false,       // 預設完整分析模式
+    earlierChapters: {
+      enabled: false,
+      maxChars: 6000,
     },
   },
   
@@ -169,9 +153,27 @@ export const DEFAULT_SETTINGS: AppSettings = {
   features: {
     extendedIllustrationServices: false,  // 🚫 已禁用 - 功能已遷移至AI Provider管理
     smartApiDetection: false,             // 🚫 已禁用 - 功能已遷移至AI Provider管理
-    intelligentContextOptimization: false, // 🚫 預設關閉智能上下文優化
   },
 };
+
+interface OldContextSettings {
+  ai?: { intelligentContext?: { enabled?: boolean; maxTokenBudget?: number } };
+  features?: { intelligentContextOptimization?: boolean };
+}
+
+/** 「智能上下文」的開關與篇幅換成「帶入前面章節」。讀過一次就拿掉舊欄位，之後不會再蓋掉新設定 */
+function moveOldContextSettings(settings: AppSettings): AppSettings {
+  const { intelligentContext, ...ai } = settings.ai as AppSettings['ai'] & OldContextSettings['ai'];
+  const { intelligentContextOptimization, ...features } =
+    (settings.features ?? DEFAULT_SETTINGS.features) as AppSettings['features'] & OldContextSettings['features'];
+  const earlierChapters = intelligentContext
+    ? {
+        enabled: Boolean(intelligentContextOptimization && intelligentContext.enabled),
+        maxChars: intelligentContext.maxTokenBudget ?? DEFAULT_SETTINGS.ai.earlierChapters.maxChars,
+      }
+    : ai.earlierChapters ?? DEFAULT_SETTINGS.ai.earlierChapters;
+  return { ...settings, ai: { ...ai, earlierChapters }, features };
+}
 
 // 設定狀態介面
 interface SettingsState {
@@ -196,15 +198,7 @@ const settingsSlice = createSlice({
   reducers: {
     // 載入設定
     loadSettings: (state, action: PayloadAction<AppSettings>) => {
-      const loadedSettings = action.payload;
-
-      // 🛡️ Migration: 確保新增的 intelligentContext 設定存在
-      if (!loadedSettings.ai?.intelligentContext) {
-        loadedSettings.ai = {
-          ...loadedSettings.ai,
-          intelligentContext: DEFAULT_SETTINGS.ai.intelligentContext
-        };
-      }
+      const loadedSettings = moveOldContextSettings(action.payload);
 
       // 🔧 Migration (v1.3.5): 強制重置音效和通知預設值為關閉
       if (loadedSettings.ui) {

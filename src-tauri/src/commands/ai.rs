@@ -1,4 +1,4 @@
-use crate::services::ollama::{get_ollama_service, OllamaOptions};
+use crate::services::ollama::get_ollama_service;
 use serde::{Deserialize, Serialize};
 use tauri::command;
 
@@ -20,16 +20,6 @@ pub struct ServiceInfo {
 pub struct ModelsInfo {
     pub count: usize,
     pub list: Vec<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct GenerateParams {
-    pub temperature: Option<f32>,
-    pub top_p: Option<f32>,
-    pub max_tokens: Option<u32>,
-    pub presence_penalty: Option<f32>,
-    pub frequency_penalty: Option<f32>,
-    pub max_context_tokens: Option<u32>,
 }
 
 /// 檢查 Ollama 服務是否可用
@@ -121,45 +111,4 @@ pub async fn check_model_availability(model_name: String) -> Result<crate::servi
     let service = ollama_service.lock().await;
     let result = service.check_model_availability(&model_name).await;
     Ok(result)
-}
-
-/// 生成文本
-#[command]
-pub async fn generate_text(
-    prompt: String,
-    model: String,
-    params: GenerateParams,
-) -> Result<String, String> {
-    log::info!("=== 開始生成文本，模型: {} ===", model);
-    
-    let options = OllamaOptions {
-        temperature: params.temperature,
-        top_p: params.top_p,
-        max_tokens: params.max_tokens,
-        presence_penalty: params.presence_penalty,
-        frequency_penalty: params.frequency_penalty,
-    };
-    
-    let ollama_service = get_ollama_service();
-    let service = ollama_service.lock().await;
-    let result = service.generate_text(&model, &prompt, Some(options)).await;
-    
-    if result.success {
-        Ok(result.response.unwrap_or_default())
-    } else {
-        Err(result.error.unwrap_or("生成文本失敗".to_string()))
-    }
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct UpdateConfigRequest {
-    pub base_url: Option<String>,
-    pub timeout: Option<u64>,
-    pub retry_attempts: Option<u32>,
-    pub retry_delay: Option<u64>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct ConfigUpdateResult {
-    pub success: bool,
 }

@@ -1,10 +1,9 @@
 // 模板匯入精靈組件
 import React, { useState, useCallback } from 'react';
-import { useDispatch } from 'react-redux';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../api';
 import { createCustomTemplate } from '../../store/slices/templatesSlice';
-import type { AppDispatch } from '../../store/store';
+import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import type { NovelParseResult, AnalysisOptions } from '../../services/novelAnalysisService';
 import type { AnalysisProgress } from '../../services/novelAnalysisService';
 import type { NovelTemplate } from '../../types/template';
@@ -34,7 +33,10 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
   onClose,
   onComplete
 }) => {
-  const dispatch = useDispatch<AppDispatch>();
+  const dispatch = useAppDispatch();
+  const { currentModel, currentProviderId, providers } = useAppSelector(state => state.ai);
+  const provider = providers.find(candidate => candidate.id === currentProviderId);
+  const model = currentModel || provider?.model;
   const [currentStep, setCurrentStep] = useState<WizardStep>('upload');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileContent, setFileContent] = useState<string>('');
@@ -160,6 +162,10 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
   // 開始分析
   const handleStartAnalysis = useCallback(async () => {
     if (!parseResult) return;
+    if (!provider || !model) {
+      setError('分析要用到 AI，請先到設定新增 AI 服務並選好模型');
+      return;
+    }
 
     setIsProcessing(true);
     setCurrentStep('analyzing');
@@ -167,6 +173,8 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
 
     try {
       const analysisOptions: AnalysisOptions = {
+        providerId: provider.id,
+        model,
         depth: options.analysisDepth,
         focusAreas: options.focusAreas,
         language: options.language
@@ -186,7 +194,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
     } finally {
       setIsProcessing(false);
     }
-  }, [parseResult, options]);
+  }, [parseResult, options, provider, model]);
 
   // 儲存模板
   const handleSaveTemplate = useCallback(async () => {
@@ -316,6 +324,11 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
             )}
 
             {/* 步驟 4: 預覽模板 */}
+            {currentStep === 'preview' && analysisProgress?.incomplete && (
+              <div role="alert" className="mb-4 p-3 bg-orange-900/40 border border-orange-700 rounded-lg text-sm text-orange-300">
+                {analysisProgress.message}
+              </div>
+            )}
             {currentStep === 'preview' && generatedTemplate && (
               <PreviewStep
                 template={generatedTemplate}

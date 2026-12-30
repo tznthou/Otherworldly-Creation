@@ -15,6 +15,9 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Restoring a backup asks first and keeps a copy of your current data, so picking the wrong file is recoverable
 - A copy of the database is kept before every schema upgrade
 - A larger view of any gallery image, with arrow keys to move between them
+- "Include earlier chapters" for AI writing, with a slider for how much to send
+- AI history shows the full text and can copy it
+- Claude and Gemini models are listed by asking the service, so new ones appear without an app update
 
 ### Changed
 - Renaming an illustration changes only its display name. The file on disk and the original prompt stay as they were
@@ -22,7 +25,21 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Removed the "virtual e-book filenames" switch; renaming never touches the original file now, so the switch did nothing
 - Removed about 46,000 lines nothing could reach: illustration version management, character consistency, the backend batch queue, and 11 npm packages. 43 commands the interface never called are gone too
 
+- The seven "smart context" options became one switch and one slider. What the old ones computed was never sent to the AI
+- The manuscript, chapter list and AI panel scroll separately, and the manuscript now uses the full height
+
 ### Fixed
+- AI writing received fragments of the save format with punctuation stripped, no paragraphs, and no idea where to continue. It now gets the story around the cursor, plus characters, relationships and chapter notes
+- Multi-paragraph results were squeezed into one, and replaced any selected text
+- Cancel did not stop anything, "regenerate" reported success without changing the text, and results could land in a different chapter
+- A reply that was only the model thinking, or a refusal, was treated as story or as a bare failure. The reason is shown now
+- Newer Claude models and OpenAI reasoning models failed on every request
+- Building a template from a novel always used one fixed local model, and said "done" even when every step had failed
+- PDF paper size, font size, cover and page-break options did nothing; failures gave no reason, and an existing file with the same name could be overwritten
+- Illustrations that matched no chapter vanished from exports; they go at the end of the book now
+- Plot and character analysis read a whole Chinese paragraph as one sentence and could not find names or speakers
+- Some buttons had blank icons
+- Working AI services were marked unavailable when Ollama was not running
 - Upgrading from very old versions deleted every chapter
 - A schema upgrade that failed midway left the database half-migrated
 - Restore overwrote the live database file directly, even when the chosen backup was corrupt
@@ -55,6 +72,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Changing a service address requires entering the key again. A restored backup that points a service at another host does not get the key either
 - Connections that carry a key must be encrypted, unless the service runs on your own computer or local network
 - Every connection has a time limit and a size limit, and redirects cannot carry a key to another site
+- Errors about unreadable replies no longer quote the reply, which could contain a key
 - Images load only from the app's own image folder, and external links can only open web pages
 - Packages with known vulnerabilities are updated, with a weekly automatic check from now on
 

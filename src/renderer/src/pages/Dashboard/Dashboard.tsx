@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { fetchProjects, setCurrentProject } from '../../store/slices/projectsSlice';
-import { setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { selectAIReady, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
 import { openModal } from '../../store/slices/uiSlice';
 import { Icon } from '../../components/UI/Icon';
 import type { Chapter } from '../../api/models';
@@ -18,7 +18,7 @@ const Dashboard: React.FC = () => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { projects, loading } = useAppSelector(state => state.projects);
-  const { isOllamaConnected, availableModels, modelsInfo, currentProviderId, providers } = useAppSelector(state => state.ai);
+  const { availableModels, currentProviderId, providers } = useAppSelector(state => state.ai);
   
   // 章節統計狀態
   const [chapterStats, setChapterStats] = useState({
@@ -31,25 +31,11 @@ const Dashboard: React.FC = () => {
   // 將 useRef 移到組件頂層
   const hasLoadedRef = useRef(false);
   
-  // 🔧 修復：計算當前提供者的連接狀態和名稱
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
   
-  // 🐛 調試：記錄關鍵數據
-  log.debug('Dashboard: AI狀態調試 -', {
-    currentProviderId,
-    currentProviderName,
-    availableModelsLength: availableModels.length,
-    availableModels,
-    isOllamaConnected,
-    providersCount: providers.length
-  });
-  
-  // 修復連接狀態判斷邏輯
-  const isCurrentProviderConnected = currentProviderId 
-    ? (currentProviderId === 'ollama' ? isOllamaConnected : availableModels.length > 0)
-    : false;
-  
+  const isCurrentProviderConnected = useAppSelector(selectAIReady);
+
   // 計算章節統計
   const calculateChapterStats = useCallback(async () => {
     try {
@@ -192,13 +178,6 @@ const Dashboard: React.FC = () => {
     
     // AI 服務狀態完全由 App.tsx 處理，這裡不再重複調用
     log.debug('Dashboard: AI 服務由 App.tsx 統一管理');
-    log.debug('Dashboard: AI 狀態 -', {
-      isOllamaConnected,
-      availableModels: availableModels.length,
-      modelsInfo: modelsInfo?.success,
-      currentProviderId,
-      currentProviderName
-    });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]); // 移除會頻繁變化的依賴項，避免無窮重繪
 

@@ -1,6 +1,6 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { api } from '../../api';
-import type { AIProvider } from '../../api/models';
+import type { AIGenerationRequestData, AIProvider } from '../../api/models';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -12,7 +12,6 @@ interface AIState {
   isInitializing: boolean;
   error: string | null;
   generating: boolean;
-  generationHistory: GenerationResult[];
   currentModel: string | null;
   availableModels: string[];
   modelSizes: Record<string, number>;
@@ -46,29 +45,6 @@ interface AIState {
   autoUseDefault: boolean;          // 新增：是否自動使用預設提供者
 }
 
-interface GenerationResult {
-  id: string;
-  prompt: string;
-  result: string;
-  model: string;
-  providerId?: string;
-  timestamp: Date;
-  params: AIParameters;
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    total_tokens?: number;
-  };
-}
-
-interface AIParameters {
-  temperature: number;
-  topP: number;
-  maxTokens: number;
-  presencePenalty?: number;
-  frequencyPenalty?: number;
-}
-
 const initialState: AIState = {
   // Multi-provider support
   providers: [],
@@ -91,7 +67,6 @@ const initialState: AIState = {
   // Generation state
   generating: false,
   error: null,
-  generationHistory: [],
 };
 
 // 異步 thunks
@@ -195,29 +170,6 @@ export const checkModelAvailability = createAsyncThunk(
   }
 );
 
-export const generateText = createAsyncThunk(
-  'ai/generateText',
-  async (params: {
-    prompt: string;
-    model: string;
-    aiParams: AIParameters;
-  }) => {
-    const result = await api.ai.generateText(
-      params.prompt,
-      params.model,
-      params.aiParams
-    );
-    
-    return {
-      id: Date.now().toString(),
-      prompt: params.prompt,
-      result,
-      model: params.model,
-      timestamp: new Date(),
-      params: params.aiParams,
-    };
-  }
-);
 // 🛡️ 防止重複調用的全局變量
 let lastFetchTime = 0;
 let isCurrentlyFetching = false;
@@ -305,87 +257,21 @@ export const setActiveProvider = createAsyncThunk(
 
 export const generateTextWithProvider = createAsyncThunk(
   'ai/generateTextWithProvider',
-  async (params: {
-    prompt: string;
-    providerId: string;
-    model: string;
-    projectId: string;
-    chapterId: string;
-    position?: number;  // 新增：位置參數
-    aiParams: AIParameters;
-    systemPrompt?: string;
-  }) => {
-    const result = await api.aiProviders.generateText({
-      provider_id: params.providerId,
-      model: params.model,
-      prompt: params.prompt,
-      system_prompt: params.systemPrompt,
-      project_id: params.projectId,
-      chapter_id: params.chapterId,
-      position: params.position,  // 🔥 新增：傳遞位置參數
-      temperature: params.aiParams.temperature,
-      max_tokens: params.aiParams.maxTokens,
-      top_p: params.aiParams.topP,
-      presence_penalty: params.aiParams.presencePenalty,
-      frequency_penalty: params.aiParams.frequencyPenalty,
-    });
-    
-    log.debug('🔍 後端回應結構:', result);
-    
-    // 🔥 修復：檢查 success 字段和錯誤處理
-    if (typeof result === 'object' && result && 'success' in result) {
-      if (!result.success) {
-        // 後端明確返回失敗
-        const errorMessage = result.error || 'AI生成失敗，原因未知';
-        log.error('❌ AI生成失敗:', errorMessage);
-        throw new Error(errorMessage);
-      }
-      
-      // 成功情況：提取生成的文本
-      const generatedText = result.generated_text || '';
-      log.debug('✅ AI生成成功，文本長度:', generatedText.length);
-      
-      if (!generatedText.trim()) {
-        log.warn('⚠️ 生成的文本為空');
-        throw new Error('AI生成的文本為空，請重試');
-      }
-      
-      return {
-        id: Date.now().toString(),
-        prompt: params.prompt,
-        result: generatedText,
-        model: params.model,
-        providerId: params.providerId,
-        timestamp: new Date(),
-        params: params.aiParams,
-        usage: typeof result.usage === 'object' && result.usage ? result.usage as {
-          prompt_tokens?: number;
-          completion_tokens?: number;
-          total_tokens?: number;
-        } : undefined,
-      };
-    } else {
-      // 舊格式或字符串回應（向後兼容）
-      const text = typeof result === 'string' ? result : '';
-      log.debug('📝 使用舊格式，文本長度:', text.length);
-      
-      if (!text.trim()) {
-        throw new Error('AI生成的文本為空，請檢查模型連接');
-      }
-      
-      return {
-        id: Date.now().toString(),
-        prompt: params.prompt,
-        result: text,
-        model: params.model,
-        providerId: params.providerId,
-        timestamp: new Date(),
-        params: params.aiParams,
-        usage: undefined,
-      };
+  async (request: AIGenerationRequestData) => {
+    const result = await api.aiProviders.generateText(request);
+    if (!result.success || !result.generated_text) {
+      throw new Error(result.error || 'AI 沒有回傳內容');
     }
+    return result.generated_text;
   }
 );
+
+/** 沒開 Ollama 只影響沒有選服務的人，不能把其他服務的模型清掉 */
+function forgetModelsWithoutProvider(state: AIState) {
+  if (state.currentProviderId) return;
+  state.availableModels = [];
+  state.currentModel = null;
+}
 
 const aiSlice = createSlice({
   name: 'ai',
@@ -446,24 +332,17 @@ const aiSlice = createSlice({
       // checkOllamaService
       .addCase(checkOllamaService.fulfilled, (state, action) => {
         state.isOllamaConnected = action.payload;
-        if (!action.payload) {
-          state.availableModels = [];
-          state.currentModel = null;
-        }
+        if (!action.payload) forgetModelsWithoutProvider(state);
       })
       .addCase(checkOllamaService.rejected, (state) => {
         state.isOllamaConnected = false;
-        state.availableModels = [];
-        state.currentModel = null;
+        forgetModelsWithoutProvider(state);
       })
 
       // initializeAIServiceLazy
       .addCase(initializeAIServiceLazy.fulfilled, (state, action) => {
         state.isOllamaConnected = action.payload;
-        if (!action.payload) {
-          state.availableModels = [];
-          state.currentModel = null;
-        }
+        if (!action.payload) forgetModelsWithoutProvider(state);
       })
       .addCase(initializeAIServiceLazy.rejected, (state) => {
         // 延遲初始化失敗不影響應用程式運行
@@ -489,10 +368,7 @@ const aiSlice = createSlice({
           lastChecked: new Date()
         };
         state.isOllamaConnected = payload.service?.available || false;
-        if (!payload.service?.available) {
-          state.availableModels = [];
-          state.currentModel = null;
-        }
+        if (!payload.service?.available) forgetModelsWithoutProvider(state);
       })
       .addCase(fetchServiceStatus.rejected, (state, action) => {
         state.error = action.error.message || '獲取服務狀態失敗';
@@ -563,24 +439,6 @@ const aiSlice = createSlice({
         }
       })
       
-      // generateText
-      .addCase(generateText.pending, (state) => {
-        state.generating = true;
-        state.error = null;
-      })
-      .addCase(generateText.fulfilled, (state, action) => {
-        state.generating = false;
-        state.generationHistory.unshift(action.payload);
-        // 限制歷史記錄數量
-        if (state.generationHistory.length > 50) {
-          state.generationHistory = state.generationHistory.slice(0, 50);
-        }
-      })
-      .addCase(generateText.rejected, (state, action) => {
-        state.generating = false;
-        state.error = action.error.message || 'AI 生成失敗';
-      })
-
       // Multi-provider reducers
       // fetchAIProviders
       .addCase(fetchAIProviders.fulfilled, (state, action) => {
@@ -648,13 +506,8 @@ const aiSlice = createSlice({
         state.generating = true;
         state.error = null;
       })
-      .addCase(generateTextWithProvider.fulfilled, (state, action) => {
+      .addCase(generateTextWithProvider.fulfilled, (state) => {
         state.generating = false;
-        state.generationHistory.unshift(action.payload);
-        // 限制歷史記錄數量
-        if (state.generationHistory.length > 50) {
-          state.generationHistory = state.generationHistory.slice(0, 50);
-        }
       })
       .addCase(generateTextWithProvider.rejected, (state, action) => {
         state.generating = false;
@@ -669,5 +522,9 @@ export const {
   setDefaultProvider,
   setDefaultModel,
 } = aiSlice.actions;
+
+/** 目前選的 AI 服務連得上，而且拿得到模型 */
+export const selectAIReady = ({ ai }: { ai: AIState }) =>
+  Boolean(ai.currentProviderId) && ai.availableModels.length > 0;
 
 export default aiSlice.reducer;

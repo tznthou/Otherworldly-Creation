@@ -152,8 +152,8 @@ npm run setup              # Quick project setup
 ### AI Provider Integration
 - **Ollama**: Local, privacy-first (dynamic model list)
 - **OpenAI**: Industry standard (dynamic model list)
-- **Gemini**: Multimodal, long context (hardcoded list, Gemini 2.5 series)
-- **Claude**: Deep understanding (hardcoded list: claude-opus-5 / claude-sonnet-5 / claude-haiku-4-5)
+- **Gemini**: Multimodal, long context (dynamic model list)
+- **Claude**: Deep understanding (dynamic model list)
 - **OpenRouter**: 100+ models unified API (dynamic model list)
 
 ### Modern Features (v1.2.0+)
@@ -161,7 +161,7 @@ npm run setup              # Quick project setup
 - **Plot Analysis Modal**: Full-screen modal for story plot analysis
 - **Visual Creation Center**: AI illustration with batch processing
 - **Smart API Detection**: Intelligent provider recommendation based on available API keys
-- **Dynamic Model Discovery**: Auto-discovery of available models (Ollama / OpenAI / OpenRouter only; Claude & Gemini use hardcoded lists)
+- **Dynamic Model Discovery**: Auto-discovery of available models from all five services. Claude and Gemini fall back to a short built-in list only when a compatible server has no model list
 
 ### Security & API Key Management
 - **Keychain only**: the database holds a marker (`keychain:v1`), never the key. Plaintext left by old versions is moved at startup
@@ -182,7 +182,7 @@ npm run setup              # Quick project setup
 
 **Scope**: TDD applies **forward only**. New code gets tests first; existing code gets tests only when you touch it. Never retrofit tests across the codebase.
 
-**Baseline (must stay green)**: frontend 91 passed / Rust 152 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
+**Baseline (must stay green)**: frontend 123 passed / Rust 186 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
 
 ```bash
 npm test                                          # jest (unit + integration projects)

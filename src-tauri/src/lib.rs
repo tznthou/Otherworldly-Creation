@@ -18,11 +18,10 @@ use commands::character::{
 };
 use commands::ai::{
     check_ollama_service, get_service_status, list_models, get_models_info, check_model_availability,
-    generate_text,
 };
 use commands::ai_providers::{
     get_ai_providers, create_ai_provider, update_ai_provider, delete_ai_provider,
-    test_ai_provider, generate_ai_text, get_supported_ai_provider_types, get_available_models, search_ai_models
+    test_ai_provider, ask_ai, generate_ai_text, get_supported_ai_provider_types, get_available_models, search_ai_models
 };
 use commands::settings::{set_setting, get_all_settings, reset_settings};
 use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, get_database_stats, health_check, reindex_database, incremental_vacuum, get_wal_mode_status, set_wal_mode};
@@ -39,7 +38,6 @@ use commands::pollinations_auth::{
     save_pollinations_token, get_pollinations_token_info,
     remove_pollinations_token, test_pollinations_token
 };
-use services::context::optimize_ultra_long_context_command;
 use tauri_plugin_log::{Target, TargetKind, RotationStrategy, TimezoneStrategy};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -139,14 +137,13 @@ pub fn run() {
       list_models,
       get_models_info,
       check_model_availability,
-      generate_text,
       // AI Providers commands (new multi-provider system)
       get_ai_providers,
       create_ai_provider,
       update_ai_provider,
       delete_ai_provider,
       test_ai_provider,
-      generate_ai_text,
+      ask_ai, generate_ai_text,
       get_supported_ai_provider_types,
       get_available_models,
       search_ai_models,
@@ -202,7 +199,6 @@ pub fn run() {
       remove_pollinations_token,
       test_pollinations_token,
       // Context Optimization commands
-      optimize_ultra_long_context_command,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
