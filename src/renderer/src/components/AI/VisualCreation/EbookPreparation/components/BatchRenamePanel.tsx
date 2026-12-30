@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { IllustrationHistoryItem } from '../../../../../types/illustration';
-import type { RenameRequest } from '../../../../../api/illustration';
+import type { RenameRequest } from '../../../../../types/illustration';
 
 interface BatchRenamePanelProps {
   selectedImages: IllustrationHistoryItem[];
@@ -85,8 +85,7 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
   const generatePreviewName = useCallback((image: IllustrationHistoryItem, templateId: string, index: number): string => {
     const template = templates.find(t => t.id === templateId);
     // 從多個可能的檔案路徑中提取檔案名稱
-    const originalFilename = image.local_file_path?.split('/').pop() ||
-                           image.image_path?.split('/').pop() ||
+    const originalFilename = image.image_path?.split('/').pop() ||
                            `image-${index + 1}`;
     if (!template) return originalFilename;
 
@@ -145,7 +144,6 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
   const previews = useMemo(() => {
     return selectedImages.map((image, index) => {
       const oldName = image.display_name ||
-                     image.local_file_path?.split('/').pop() ||
                      image.image_path?.split('/').pop() ||
                      `image-${index + 1}`;
       return {
@@ -247,7 +245,7 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
             </h4>
             <button
               onClick={addCustomRule}
-              className="px-3 py-1 bg-warm-gold text-white text-sm rounded hover:bg-warm-gold transition-colors"
+              className="px-3 py-1 bg-warm-gold text-bg-dark text-sm rounded hover:bg-warm-gold transition-colors"
             >
               添加規則
             </button>

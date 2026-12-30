@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
 import api from '../../api';
+import type { RestoreResult } from '../../api/models';
 import ConfirmDialog from '../UI/ConfirmDialog';
 import RestoreCompleteDialog from '../UI/RestoreCompleteDialog';
 import { createLogger } from '../../utils/logger';
@@ -14,7 +15,7 @@ const BackupManagerModal: React.FC = () => {
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<string | null>(null);
-  const [safetyCopyPath, setSafetyCopyPath] = useState<string | null>(null);
+  const [restoreResult, setRestoreResult] = useState<RestoreResult | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   const handleClose = () => {
@@ -92,7 +93,7 @@ const BackupManagerModal: React.FC = () => {
     setIsRestoring(true);
     setMessage({ type: 'info', text: '正在還原備份...' });
     try {
-      setSafetyCopyPath(await api.database.restore(backupPath));
+      setRestoreResult(await api.database.restore(backupPath));
       setMessage(null);
     } catch (error: unknown) {
       log.error('還原失敗:', error);
@@ -102,7 +103,7 @@ const BackupManagerModal: React.FC = () => {
     }
   };
 
-  if (safetyCopyPath) return <RestoreCompleteDialog safetyCopyPath={safetyCopyPath} />;
+  if (restoreResult) return <RestoreCompleteDialog result={restoreResult} />;
 
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">

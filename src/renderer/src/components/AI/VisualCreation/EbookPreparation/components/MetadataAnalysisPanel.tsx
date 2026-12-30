@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { illustrationName } from '../../../../../utils/illustrationName';
 import { IllustrationHistoryItem } from '../../../../../types/illustration';
 import { formatFileSize } from '../../../../../utils/format';
 
@@ -278,13 +279,11 @@ const MetadataAnalysisPanel: React.FC<MetadataAnalysisPanelProps> = ({
         </h4>
 
         <div className="max-h-96 overflow-y-auto space-y-3">
-          {imageAnalyses.map((analysis, index) => {
+          {imageAnalyses.map((analysis) => {
             const image = selectedImages.find(img => img.id === analysis.id);
             if (!image) return null;
 
-            const fileName = image.local_file_path?.split('/').pop() ||
-                           image.image_path?.split('/').pop() ||
-                           `圖片-${index + 1}`;
+            const fileName = illustrationName(image);
 
             return (
               <div key={analysis.id} className="bg-bg-light/40 rounded-lg p-3">
@@ -292,7 +291,7 @@ const MetadataAnalysisPanel: React.FC<MetadataAnalysisPanelProps> = ({
                   <h5 className="font-medium text-text-secondary/40 truncate flex-1 mr-2">{fileName}</h5>
                   <div className="flex space-x-1 text-xs">
                     <span className={`px-2 py-1 rounded ${
-                      analysis.resolution === 'ultra' ? 'bg-warm-gold text-white' :
+                      analysis.resolution === 'ultra' ? 'bg-warm-gold text-bg-dark' :
                       analysis.resolution === 'high' ? 'bg-green-600 text-white' :
                       analysis.resolution === 'medium' ? 'bg-yellow-600 text-black' :
                       'bg-red-600 text-white'

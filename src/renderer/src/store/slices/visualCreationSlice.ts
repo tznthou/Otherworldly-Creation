@@ -1,643 +1,348 @@
-import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk, nanoid, PayloadAction } from '@reduxjs/toolkit';
 import { api } from '../../api';
-import { createLogger } from '../../utils/logger';
+import type { Character } from '../../api/models';
+import type { IllustrationHistoryItem, ImageModel, ImageProvider } from '../../types/illustration';
+import {
+  buildImagePrompt,
+  type ArtStyle,
+  type ColorMode,
+  type SceneType,
+} from '../../utils/imagePrompt';
+import { loadDrawingPreferences } from '../../utils/drawingPreferences';
+import { addNotification } from './notificationSlice';
 
-// 創建模組專用 logger
-const log = createLogger('visualCreationSlice');
+/** 服務一直要我們等的話，等幾次就放棄 */
+const MAX_WAITS = 3;
 
-// 類型定義
-export interface TempImageData {
-  id: string;
-  prompt: string;
-  temp_path: string;
-  image_url?: string;
-  parameters: {
-    model: string;
-    width: number;
-    height: number;
-    seed?: number;
-    enhance: boolean;
-    style?: string;
-  };
-  file_size_bytes: number;
-  generation_time_ms: number;
-  provider: string;
-  is_free: boolean;
-  is_temp: boolean;
-  project_id?: string;
-  character_id?: string;
-  original_prompt: string;
-}
-
-export interface GenerationTask {
-  id: string;
-  prompt: string;
-  provider: 'pollinations' | 'imagen';
-  status: 'pending' | 'running' | 'completed' | 'failed';
-  progress: number;
-  selectedCharacterIds: string[];
-  sceneType: 'portrait' | 'scene' | 'interaction';
-  error?: string;
-  result?: TempImageData;
-}
-
-export interface GenerationHistory {
+export interface DrawingRequest {
   id: string;
   projectId: string;
-  provider: 'pollinations' | 'imagen';
-  totalImages: number;
-  successfulImages: number;
-  timestamp: string;
-  images: TempImageData[];
-}
-
-// 導出格式選項
-export type ExportFormat = 'png' | 'jpg' | 'webp';
-
-// 導出設定介面
-export interface ExportSettings {
-  format: ExportFormat;
-  quality: number; // 1-100，僅適用於 JPG/WebP
-  prefix: string; // 檔名前綴
-  includeMetadata: boolean; // 是否包含生成參數
-}
-
-// 導出任務介面
-export interface ExportTask {
-  id: string;
-  imageIds: string[];
-  settings: ExportSettings;
-  status: 'pending' | 'processing' | 'completed' | 'failed';
-  progress: number;
-  exportedFiles: string[];
+  description: string;
+  characterIds: string[];
+  sceneType: SceneType;
+  status: 'ready' | 'drawing' | 'waiting' | 'failed';
+  /** 服務要求等候時，還剩幾秒 */
+  secondsLeft?: number;
   error?: string;
 }
 
-// 狀態介面
 export interface VisualCreationState {
-  // UI 狀態
-  activeTab: 'create' | 'gallery' | 'templates' | 'versions';
-  currentProvider: 'pollinations' | 'gemini' | 'openrouter';
-  
-  // 創建狀態
+  activeTab: 'create' | 'gallery';
+  /** 目前這份草稿屬於哪一本書 */
+  projectId: string | null;
+
+  // 畫圖設定，整份清單共用
+  provider: ImageProvider;
+  models: Partial<Record<ImageProvider, string>>;
+  artStyle: ArtStyle;
+  colorMode: ColorMode;
+  hasPollinationsKey: boolean;
+
+  // 目前服務能用的模型
+  modelList: ImageModel[];
+  modelListStatus: 'loading' | 'ready' | 'failed';
+  modelListError: string | null;
+
   selectedCharacters: string[];
-  sceneType: 'portrait' | 'scene' | 'interaction';
-  artStyle: 'anime' | 'realistic' | 'fantasy' | 'watercolor' | 'digital_art';
-  
-  // 生成狀態
-  isGenerating: boolean;
-  generationProgress: number;
-  currentGenerationId: string | null;
-  generationQueue: GenerationTask[];
-  
-  // 預覽狀態
-  tempImages: TempImageData[];
-  showImagePreview: boolean;
+  sceneType: SceneType;
+  description: string;
+
+  requests: DrawingRequest[];
+  isDrawing: boolean;
+  stopRequested: boolean;
+
+  /** 畫好但還沒採用的圖，新的在前 */
+  drafts: IllustrationHistoryItem[];
+  isPreviewOpen: boolean;
+
+  /** 圖庫裡勾選的圖 */
   selectedImageIds: string[];
-  currentImageIndex: number;
-  showImageDetails: boolean;
-  
-  // 導出狀態
-  exportSettings: ExportSettings;
-  isExporting: boolean;
-  exportProgress: number;
-  exportTask: ExportTask | null;
-  showExportPanel: boolean;
-  
-  // 歷史記錄
-  generationHistory: GenerationHistory[];
-  
-  // 版本管理整合
-  versionManagement: {
-    currentImageId: string | null; // 當前查看版本的圖片ID
-    showVersionPanel: boolean; // 顯示版本管理面板
-    selectedImageForVersioning: TempImageData | null; // 選中要進行版本管理的圖片
-    autoCreateVersions: boolean; // 自動為生成的圖片創建版本
-    pendingVersionCreation: string[]; // 待創建版本的圖片ID列表
-    lastGeneratedImageId: string | null; // 最後生成的圖片ID
-  };
-  
-  // 錯誤處理
-  error: string | null;
-  
-  // 載入狀態
-  loading: {
-    initializing: boolean;
-    generating: boolean;
-    loadingHistory: boolean;
-    savingImages: boolean;
-    exporting: boolean;
-  };
 }
 
-// 初始狀態
-const initialState: VisualCreationState = {
-  // UI 狀態
+const initialState = (): VisualCreationState => ({
   activeTab: 'create',
-  currentProvider: 'pollinations',
-  
-  // 創建狀態
+  projectId: null,
+  ...loadDrawingPreferences(),
+  artStyle: 'anime',
+  colorMode: 'color',
+  hasPollinationsKey: false,
+  modelList: [],
+  modelListStatus: 'loading',
+  modelListError: null,
   selectedCharacters: [],
-  sceneType: 'portrait',
-  artStyle: 'realistic',
-  
-  // 生成狀態
-  isGenerating: false,
-  generationProgress: 0,
-  currentGenerationId: null,
-  generationQueue: [],
-  
-  // 預覽狀態
-  tempImages: [],
-  showImagePreview: false,
+  sceneType: 'scene',
+  description: '',
+  requests: [],
+  isDrawing: false,
+  stopRequested: false,
+  drafts: [],
+  isPreviewOpen: false,
   selectedImageIds: [],
-  currentImageIndex: 0,
-  showImageDetails: false,
-  
-  // 導出狀態
-  exportSettings: {
-    format: 'png',
-    quality: 90,
-    prefix: 'illustration',
-    includeMetadata: true,
-  },
-  isExporting: false,
-  exportProgress: 0,
-  exportTask: null,
-  showExportPanel: false,
-  
-  // 歷史記錄
-  generationHistory: [],
-  
-  // 版本管理整合
-  versionManagement: {
-    currentImageId: null,
-    showVersionPanel: false,
-    selectedImageForVersioning: null,
-    autoCreateVersions: true,
-    pendingVersionCreation: [],
-    lastGeneratedImageId: null,
-  },
-  
-  // 錯誤處理
-  error: null,
-  
-  // 載入狀態
-  loading: {
-    initializing: false,
-    generating: false,
-    loadingHistory: false,
-    savingImages: false,
-    exporting: false,
-  },
-};
+});
 
-// Async Thunks
-export const initializeVisualCreation = createAsyncThunk(
-  'visualCreation/initialize',
-  async (_projectId: string) => {
-    try {
-      // 初始化批次管理器
-      const batchResult = await api.illustration.initializeBatchManager();
-      
-      // 清理過期的臨時圖像
-      try {
-        await api.illustration.cleanupExpiredTempImages();
-      } catch (error) {
-        log.warn('清理臨時圖像失敗:', error);
-      }
-      
-      // 載入插畫歷史 (如果需要的話)
-      // const historyResult = await api.illustration.getIllustrationHistory(projectId);
-      
-      return {
-        success: batchResult.success,
-        message: batchResult.message,
-      };
-    } catch (error) {
-      throw new Error(error instanceof Error ? error.message : '初始化失敗');
-    }
+interface StateWithDrawing {
+  visualCreation: VisualCreationState;
+  characters: { characters: Character[] };
+}
+
+const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
+
+/** 沒有金鑰的 Pollinations 由服務決定模型，其他服務一定要先選 */
+export const needsModel = (state: VisualCreationState): boolean =>
+  state.provider !== 'pollinations' || state.hasPollinationsKey;
+
+/** 現在按下去為什麼還不能畫，可以畫就是 null */
+export function drawingProblem(state: VisualCreationState): string | null {
+  if (state.modelListStatus === 'loading') return '正在確認服務能不能用';
+  if (state.modelListStatus === 'failed') return '讀不到這個服務的模型清單，還不能畫';
+  if (needsModel(state) && !state.models[state.provider]) return '請先選一個模型';
+  return null;
+}
+
+export const fetchImageModels = createAsyncThunk(
+  'visualCreation/fetchImageModels',
+  async (provider: ImageProvider) => {
+    const hasPollinationsKey = provider === 'pollinations'
+      && Boolean(await api.invoke('get_pollinations_token_info'));
+    return { hasPollinationsKey, list: await api.illustration.listModels(provider) };
   }
 );
 
-export const generateIllustration = createAsyncThunk(
-  'visualCreation/generate',
-  async (params: {
-    prompt: string;
-    width?: number;
-    height?: number;
-    model?: 'flux' | 'gptimage' | 'kontext' | 'sdxl';
-    seed?: number;
-    enhance?: boolean;
-    style?: 'anime' | 'realistic' | 'fantasy' | 'watercolor' | 'digital_art';
-    projectId?: string;
-    characterId?: string;
-    provider: 'pollinations' | 'imagen' | 'gemini';
-  }) => {
-    if (params.provider === 'pollinations') {
-      return await api.illustration.generateFreeIllustration(
-        params.prompt,
-        params.width,
-        params.height,
-        params.model,
-        params.seed,
-        params.enhance,
-        params.style,
-        params.projectId,
-        params.characterId
-      );
-    } else if (params.provider === 'imagen') {
-      // Imagen 實現
-      throw new Error('Imagen provider not implemented yet');
-    } else if (params.provider === 'gemini') {
-      // Gemini 2.5 Flash Image Preview 實現
-      throw new Error('Gemini 2.5 Flash Image Preview integration pending - API exists but needs command integration');
-    } else {
-      throw new Error('Unknown provider');
-    }
-  }
+export const fetchDrafts = createAsyncThunk(
+  'visualCreation/fetchDrafts',
+  async (projectId: string) =>
+    (await api.illustration.getIllustrationHistory(projectId)).filter(image => image.status === 'draft')
 );
 
-export const saveSelectedImages = createAsyncThunk(
-  'visualCreation/saveImages',
-  async (selectedImageIds: string[], { getState }) => {
-    const state = getState() as { visualCreation: VisualCreationState };
-    const selectedImages = state.visualCreation.tempImages.filter(
-      img => selectedImageIds.includes(img.id)
-    );
-    
-    const savedImages: TempImageData[] = [];
-    
-    for (const imageData of selectedImages) {
+/** 照順序畫完清單。一張失敗就記下原因，繼續畫下一張 */
+export const drawRequests = createAsyncThunk<number, string, { state: StateWithDrawing }>(
+  'visualCreation/drawRequests',
+  async (projectId, { dispatch, getState }) => {
+    const current = () => getState().visualCreation;
+    const { requestStarted, requestWaiting, requestFailed, requestDrawn } = visualCreationSlice.actions;
+    const ids = current().requests.filter(request => request.projectId === projectId).map(request => request.id);
+    // 整份清單用同一組設定，畫到一半換服務不會混在一起
+    const { provider, models, artStyle, colorMode } = current();
+    const model = needsModel(current()) ? models[provider] ?? null : null;
+    let drawn = 0;
+    let failed = 0;
+
+    for (const id of ids) {
+      const request = current().requests.find(item => item.id === id);
+      if (current().stopRequested) break;
+      if (!request) continue;
+      dispatch(requestStarted(id));
+
+      const characters = getState().characters.characters.filter(({ id: characterId }) =>
+        request.characterIds.includes(characterId));
       try {
-        const result = await api.illustration.confirmTempImageSave(imageData);
-        if (result.success) {
-          savedImages.push(imageData);
+        for (let waits = 0; ; waits++) {
+          const outcome = await api.illustration.generate({
+            provider,
+            model,
+            description: request.description,
+            prompt: buildImagePrompt({ ...request, characters, artStyle, colorMode }),
+            projectId,
+            characterId: characters[0]?.id ?? null,
+          });
+          if (outcome.status === 'drawn') {
+            drawn++;
+            dispatch(requestDrawn({ id, illustration: outcome.illustration }));
+            break;
+          }
+          if (waits >= MAX_WAITS) throw new Error(outcome.reason);
+          for (let left = outcome.seconds + 1; left > 0 && !current().stopRequested; left--) {
+            dispatch(requestWaiting({ id, secondsLeft: left }));
+            await new Promise(resolve => setTimeout(resolve, 1000));
+          }
+          if (current().stopRequested) break;
+          dispatch(requestStarted(id));
         }
       } catch (error) {
-        log.error(`保存圖像失敗: ${imageData.id}`, error);
+        failed++;
+        dispatch(requestFailed({ id, error: reasonOf(error) }));
       }
     }
-    
-    // 清理未選中的臨時圖像
-    const unselectedImages = state.visualCreation.tempImages.filter(
-      img => !selectedImageIds.includes(img.id)
-    );
-    
-    for (const imageData of unselectedImages) {
-      try {
-        await api.illustration.deleteTempImage(imageData.temp_path);
-      } catch (error) {
-        log.error(`清理臨時圖像失敗: ${imageData.id}`, error);
-      }
+    // 視窗可能已經關掉，結果要在外面也看得到
+    if (failed > 0) {
+      dispatch(addNotification({
+        type: 'error',
+        title: `有 ${failed} 張沒有畫成`,
+        message: `畫好 ${drawn} 張。沒畫成的留在插畫中心的清單，上面有原因`,
+        duration: 0,
+      }));
+    } else if (drawn > 0) {
+      dispatch(addNotification({ type: 'success', title: `畫好 ${drawn} 張`, message: '先存成草稿，到插畫中心決定要不要採用' }));
     }
-    
-    return savedImages;
+    return drawn;
+  },
+  {
+    condition: (_projectId, { getState }) => {
+      const state = getState().visualCreation;
+      return !state.isDrawing && drawingProblem(state) === null;
+    },
   }
 );
 
-
-// Slice
 export const visualCreationSlice = createSlice({
   name: 'visualCreation',
   initialState,
   reducers: {
-    // UI 狀態管理
     setActiveTab: (state, action: PayloadAction<VisualCreationState['activeTab']>) => {
       state.activeTab = action.payload;
     },
-    
-    setCurrentProvider: (state, action: PayloadAction<VisualCreationState['currentProvider']>) => {
-      state.currentProvider = action.payload;
+
+    /** 換書時清掉上一本的選取，等著畫的清單留著，回到那本書還看得到 */
+    enterProject: (state, action: PayloadAction<string>) => {
+      if (state.projectId === action.payload) return;
+      state.projectId = action.payload;
+      state.selectedCharacters = [];
+      state.sceneType = 'scene';
+      state.description = '';
+      state.drafts = [];
+      state.isPreviewOpen = false;
+      state.selectedImageIds = [];
     },
-    
-    // 創建狀態管理
+
+    setProvider: (state, action: PayloadAction<ImageProvider>) => {
+      state.provider = action.payload;
+    },
+    setModel: (state, action: PayloadAction<string>) => {
+      state.models[state.provider] = action.payload;
+    },
+    setArtStyle: (state, action: PayloadAction<ArtStyle>) => {
+      state.artStyle = action.payload;
+    },
+    setColorMode: (state, action: PayloadAction<ColorMode>) => {
+      state.colorMode = action.payload;
+    },
+
     setSelectedCharacters: (state, action: PayloadAction<string[]>) => {
       state.selectedCharacters = action.payload;
     },
-    
     toggleCharacterSelection: (state, action: PayloadAction<string>) => {
-      const characterId = action.payload;
-      const index = state.selectedCharacters.indexOf(characterId);
-      if (index === -1) {
-        state.selectedCharacters.push(characterId);
-      } else {
-        state.selectedCharacters.splice(index, 1);
-      }
+      state.selectedCharacters = state.selectedCharacters.includes(action.payload)
+        ? state.selectedCharacters.filter(id => id !== action.payload)
+        : [...state.selectedCharacters, action.payload];
     },
-    
-    setSceneType: (state, action: PayloadAction<VisualCreationState['sceneType']>) => {
+    setSceneType: (state, action: PayloadAction<SceneType>) => {
       state.sceneType = action.payload;
     },
-    
-    setArtStyle: (state, action: PayloadAction<VisualCreationState['artStyle']>) => {
-      state.artStyle = action.payload;
+    setDescription: (state, action: PayloadAction<string>) => {
+      state.description = action.payload;
     },
-    
-    // 預覽狀態管理
-    setTempImages: (state, action: PayloadAction<TempImageData[]>) => {
-      state.tempImages = action.payload;
+
+    addRequest: {
+      reducer: (state, action: PayloadAction<DrawingRequest>) => {
+        state.requests.push(action.payload);
+        state.description = '';
+      },
+      prepare: (request: Omit<DrawingRequest, 'id' | 'status'>) => ({
+        payload: { ...request, id: nanoid(), status: 'ready' as const },
+      }),
     },
-    
-    addTempImage: (state, action: PayloadAction<TempImageData>) => {
-      state.tempImages.push(action.payload);
-      // 自動選中新添加的圖片
-      if (!state.selectedImageIds.includes(action.payload.id)) {
-        state.selectedImageIds.push(action.payload.id);
-      }
-      // 顯示預覽
-      state.showImagePreview = true;
+    removeRequest: (state, action: PayloadAction<string>) => {
+      state.requests = state.requests.filter(request =>
+        request.id !== action.payload || request.status === 'drawing' || request.status === 'waiting');
     },
-    
-    clearTempImages: (state) => {
-      state.tempImages = [];
+    requestStarted: (state, action: PayloadAction<string>) => {
+      const request = state.requests.find(({ id }) => id === action.payload);
+      if (request) Object.assign(request, { status: 'drawing', error: undefined, secondsLeft: undefined });
     },
-    
-    setShowImagePreview: (state, action: PayloadAction<boolean>) => {
-      state.showImagePreview = action.payload;
+    requestWaiting: (state, action: PayloadAction<{ id: string; secondsLeft: number }>) => {
+      const request = state.requests.find(({ id }) => id === action.payload.id);
+      if (request) Object.assign(request, { status: 'waiting', secondsLeft: action.payload.secondsLeft });
     },
-    
+    requestFailed: (state, action: PayloadAction<{ id: string; error: string }>) => {
+      const request = state.requests.find(({ id }) => id === action.payload.id);
+      if (request) Object.assign(request, { status: 'failed', error: action.payload.error, secondsLeft: undefined });
+    },
+    requestDrawn: (state, action: PayloadAction<{ id: string; illustration: IllustrationHistoryItem }>) => {
+      const { id, illustration } = action.payload;
+      state.requests = state.requests.filter(request => request.id !== id);
+      if (illustration.project_id === state.projectId) state.drafts.unshift(illustration);
+    },
+    stopDrawing: (state) => {
+      state.stopRequested = state.isDrawing;
+    },
+
+    /** 採用或丟掉之後，就不再是草稿 */
+    draftsHandled: (state, action: PayloadAction<string[]>) => {
+      state.drafts = state.drafts.filter(({ id }) => !action.payload.includes(id));
+      if (state.drafts.length === 0) state.isPreviewOpen = false;
+    },
+    setPreviewOpen: (state, action: PayloadAction<boolean>) => {
+      state.isPreviewOpen = action.payload && state.drafts.length > 0;
+    },
+
     setSelectedImageIds: (state, action: PayloadAction<string[]>) => {
       state.selectedImageIds = action.payload;
     },
-    
-    toggleImageSelection: (state, action: PayloadAction<string>) => {
-      const imageId = action.payload;
-      const index = state.selectedImageIds.indexOf(imageId);
-      if (index === -1) {
-        state.selectedImageIds.push(imageId);
-      } else {
-        state.selectedImageIds.splice(index, 1);
-      }
-    },
-
-    removeTempImages: (state, action: PayloadAction<string[]>) => {
-      const imageIdsToRemove = action.payload;
-      state.tempImages = state.tempImages.filter(img => !imageIdsToRemove.includes(img.id));
-      // 同時清理選中狀態中相關的ID
-      state.selectedImageIds = state.selectedImageIds.filter(id => !imageIdsToRemove.includes(id));
-    },
-    
-    selectAllImages: (state) => {
-      state.selectedImageIds = state.tempImages.map(img => img.id);
-    },
-    
-    deselectAllImages: (state) => {
-      state.selectedImageIds = [];
-    },
-    
-    setCurrentImageIndex: (state, action: PayloadAction<number>) => {
-      state.currentImageIndex = action.payload;
-    },
-    
-    setShowImageDetails: (state, action: PayloadAction<boolean>) => {
-      state.showImageDetails = action.payload;
-    },
-    
-    closeImagePreview: (state) => {
-      state.showImagePreview = false;
-      state.currentImageIndex = 0;
-      state.showImageDetails = false;
-    },
-    
-    // 導出狀態管理
-    setExportSettings: (state, action: PayloadAction<Partial<ExportSettings>>) => {
-      state.exportSettings = { ...state.exportSettings, ...action.payload };
-    },
-    
-    setShowExportPanel: (state, action: PayloadAction<boolean>) => {
-      state.showExportPanel = action.payload;
-    },
-    
-    setExportProgress: (state, action: PayloadAction<number>) => {
-      state.exportProgress = action.payload;
-    },
-    
-    setExportTask: (state, action: PayloadAction<ExportTask | null>) => {
-      state.exportTask = action.payload;
-      if (action.payload) {
-        state.isExporting = action.payload.status === 'processing';
-        state.exportProgress = action.payload.progress;
-      } else {
-        state.isExporting = false;
-        state.exportProgress = 0;
-      }
-    },
-    
-    clearExportTask: (state) => {
-      state.exportTask = null;
-      state.isExporting = false;
-      state.exportProgress = 0;
-      state.showExportPanel = false;
-    },
-    
-    // 版本管理整合
-    setVersionCurrentImageId: (state, action: PayloadAction<string | null>) => {
-      state.versionManagement.currentImageId = action.payload;
-    },
-    
-    setShowVersionPanel: (state, action: PayloadAction<boolean>) => {
-      state.versionManagement.showVersionPanel = action.payload;
-    },
-    
-    setSelectedImageForVersioning: (state, action: PayloadAction<TempImageData | null>) => {
-      state.versionManagement.selectedImageForVersioning = action.payload;
-    },
-    
-    setAutoCreateVersions: (state, action: PayloadAction<boolean>) => {
-      state.versionManagement.autoCreateVersions = action.payload;
-    },
-    
-    // 版本創建狀態管理
-    addPendingVersionCreation: (state, action: PayloadAction<string>) => {
-      if (!state.versionManagement.pendingVersionCreation.includes(action.payload)) {
-        state.versionManagement.pendingVersionCreation.push(action.payload);
-      }
-    },
-    
-    removePendingVersionCreation: (state, action: PayloadAction<string>) => {
-      state.versionManagement.pendingVersionCreation = state.versionManagement.pendingVersionCreation
-        .filter(id => id !== action.payload);
-    },
-    
-    clearPendingVersionCreation: (state) => {
-      state.versionManagement.pendingVersionCreation = [];
-    },
-    
-    setLastGeneratedImageId: (state, action: PayloadAction<string | null>) => {
-      state.versionManagement.lastGeneratedImageId = action.payload;
-    },
-    
-    openVersionPanel: (state, action: PayloadAction<TempImageData>) => {
-      state.versionManagement.selectedImageForVersioning = action.payload;
-      state.versionManagement.currentImageId = action.payload.id;
-      state.versionManagement.showVersionPanel = true;
-      state.activeTab = 'versions';
-    },
-    
-    closeVersionPanel: (state) => {
-      state.versionManagement.showVersionPanel = false;
-      state.versionManagement.selectedImageForVersioning = null;
-      state.versionManagement.currentImageId = null;
-    },
-    
-    // 錯誤處理
-    setError: (state, action: PayloadAction<string | null>) => {
-      state.error = action.payload;
-    },
-    
-    clearError: (state) => {
-      state.error = null;
-    },
-    
-    // 載入狀態
-    setLoading: (state, action: PayloadAction<{ key: keyof VisualCreationState['loading']; value: boolean }>) => {
-      state.loading[action.payload.key] = action.payload.value;
-    },
-    
-    // 重置狀態
-    resetVisualCreation: () => initialState,
   },
-  
+
   extraReducers: (builder) => {
-    // 初始化
     builder
-      .addCase(initializeVisualCreation.pending, (state) => {
-        state.loading.initializing = true;
-        state.error = null;
+      .addCase(fetchImageModels.pending, (state) => {
+        state.modelList = [];
+        state.modelListStatus = 'loading';
+        state.modelListError = null;
       })
-      .addCase(initializeVisualCreation.fulfilled, (state) => {
-        state.loading.initializing = false;
-        state.error = null;
+      .addCase(fetchImageModels.fulfilled, (state, { payload, meta }) => {
+        if (meta.arg !== state.provider) return;
+        state.modelList = payload.list;
+        state.modelListStatus = 'ready';
+        state.hasPollinationsKey = payload.hasPollinationsKey;
+        // 選過的模型可能已經下架，留著會一直失敗
+        const chosen = state.models[state.provider];
+        if (chosen && !payload.list.some(({ id }) => id === chosen)) delete state.models[state.provider];
       })
-      .addCase(initializeVisualCreation.rejected, (state, action) => {
-        state.loading.initializing = false;
-        state.error = action.error.message || '初始化失敗';
-      });
-    
-    // 生成插畫
-    builder
-      .addCase(generateIllustration.pending, (state) => {
-        state.isGenerating = true;
-        state.loading.generating = true;
-        state.error = null;
-        state.generationProgress = 0;
+      .addCase(fetchImageModels.rejected, (state, { error, meta }) => {
+        if (meta.arg !== state.provider) return;
+        state.modelListStatus = 'failed';
+        state.modelListError = error.message ?? '讀不到模型清單';
       })
-      .addCase(generateIllustration.fulfilled, (state, action) => {
-        state.isGenerating = false;
-        state.loading.generating = false;
-        state.generationProgress = 100;
-        
-        if (action.payload.success && action.payload.image_path) {
-          // 添加新生成的圖像到臨時列表
-          const newImage: TempImageData = {
-            id: action.payload.id || Date.now().toString(),
-            prompt: action.payload.prompt || '',
-            temp_path: action.payload.image_path,
-            image_url: action.payload.image_url,
-            parameters: {
-              model: action.payload.parameters?.model || 'flux',
-              width: action.payload.parameters?.width || 1024,
-              height: action.payload.parameters?.height || 1024,
-              seed: action.payload.parameters?.seed,
-              enhance: action.payload.parameters?.enhance || false,
-              style: action.payload.parameters?.style || undefined,
-            },
-            file_size_bytes: 0,
-            generation_time_ms: action.payload.generation_time_ms || 0,
-            provider: state.currentProvider,
-            is_free: state.currentProvider === 'pollinations',
-            is_temp: true,
-            project_id: undefined,
-            character_id: undefined,
-            original_prompt: action.payload.prompt || '',
-          };
-          
-          state.tempImages.push(newImage);
-          // 自動選中新生成的圖像
-          state.selectedImageIds.push(newImage.id);
-          state.showImagePreview = true;
-          
-          // 版本管理整合：標記新圖像需要創建版本
-          if (state.versionManagement.autoCreateVersions) {
-            state.versionManagement.pendingVersionCreation.push(newImage.id);
-            state.versionManagement.lastGeneratedImageId = newImage.id;
-          }
+
+      .addCase(fetchDrafts.fulfilled, (state, { payload, meta }) => {
+        if (meta.arg === state.projectId) state.drafts = payload;
+      })
+
+      .addCase(drawRequests.pending, (state) => {
+        state.isDrawing = true;
+        state.stopRequested = false;
+      })
+      .addCase(drawRequests.fulfilled, (state, { payload, meta }) => {
+        state.isDrawing = false;
+        state.stopRequested = false;
+        for (const request of state.requests) {
+          if (request.status !== 'failed') Object.assign(request, { status: 'ready', secondsLeft: undefined });
         }
+        if (payload > 0 && meta.arg === state.projectId) state.isPreviewOpen = state.drafts.length > 0;
       })
-      .addCase(generateIllustration.rejected, (state, action) => {
-        state.isGenerating = false;
-        state.loading.generating = false;
-        state.generationProgress = 0;
-        state.error = action.error.message || '生成失敗';
+      .addCase(drawRequests.rejected, (state, { meta }) => {
+        if (meta.condition) return;
+        state.isDrawing = false;
+        state.stopRequested = false;
       });
-    
-    // 保存圖像
-    builder
-      .addCase(saveSelectedImages.pending, (state) => {
-        state.loading.savingImages = true;
-        state.error = null;
-      })
-      .addCase(saveSelectedImages.fulfilled, (state, action) => {
-        state.loading.savingImages = false;
-        // 清理已保存的臨時圖像
-        state.tempImages = [];
-        state.selectedImageIds = [];
-        state.showImagePreview = false;
-        state.currentImageIndex = 0;
-        state.showImageDetails = false;
-        
-        // 可以在這裡添加成功保存的通知
-        log.debug(`成功保存 ${action.payload.length} 張圖像`);
-      })
-      .addCase(saveSelectedImages.rejected, (state, action) => {
-        state.loading.savingImages = false;
-        state.error = action.error.message || '保存圖像失敗';
-      });
-    
   },
 });
 
-// 導出 actions
 export const {
   setActiveTab,
-  setCurrentProvider,
+  enterProject,
+  setProvider,
+  setModel,
+  setArtStyle,
+  setColorMode,
   setSelectedCharacters,
   toggleCharacterSelection,
   setSceneType,
-  setArtStyle,
-  setTempImages,
-  addTempImage,
-  clearTempImages,
-  setShowImagePreview,
+  setDescription,
+  addRequest,
+  removeRequest,
+  stopDrawing,
+  draftsHandled,
+  setPreviewOpen,
   setSelectedImageIds,
-  toggleImageSelection,
-  removeTempImages,
-  selectAllImages,
-  deselectAllImages,
-  setCurrentImageIndex,
-  setShowImageDetails,
-  closeImagePreview,
-  setExportSettings,
-  setShowExportPanel,
-  setExportProgress,
-  setExportTask,
-  clearExportTask,
-  setVersionCurrentImageId,
-  setShowVersionPanel,
-  setSelectedImageForVersioning,
-  setAutoCreateVersions,
-  addPendingVersionCreation,
-  removePendingVersionCreation,
-  clearPendingVersionCreation,
-  setLastGeneratedImageId,
-  openVersionPanel,
-  closeVersionPanel,
-  setError,
-  clearError,
-  setLoading,
-  resetVisualCreation,
 } = visualCreationSlice.actions;
 
-// 導出 reducer
 export default visualCreationSlice.reducer;

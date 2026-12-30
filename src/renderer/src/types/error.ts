@@ -219,21 +219,3 @@ export interface ErrorState {
   dismissedErrors: string[];
   globalErrorHandler: boolean;
 }
-
-// 錯誤處理動作類型
-export type ErrorAction = 
-  | { type: 'ADD_ERROR'; payload: AppError }
-  | { type: 'REMOVE_ERROR'; payload: string }
-  | { type: 'DISMISS_ERROR'; payload: string }
-  | { type: 'RESOLVE_ERROR'; payload: string }
-  | { type: 'CLEAR_ERRORS' }
-  | { type: 'TOGGLE_GLOBAL_HANDLER'; payload: boolean };
-
-// 進度指示器動作類型
-export type ProgressAction = 
-  | { type: 'START_PROGRESS'; payload: Omit<ProgressIndicator, 'id' | 'startTime' | 'status'> }
-  | { type: 'UPDATE_PROGRESS'; payload: { id: string; progress: number; currentStep?: string } }
-  | { type: 'COMPLETE_PROGRESS'; payload: string }
-  | { type: 'FAIL_PROGRESS'; payload: { id: string; error: AppError } }
-  | { type: 'CANCEL_PROGRESS'; payload: string }
-  | { type: 'REMOVE_PROGRESS'; payload: string };

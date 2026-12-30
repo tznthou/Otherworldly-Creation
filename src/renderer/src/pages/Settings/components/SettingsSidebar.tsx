@@ -9,8 +9,6 @@ interface SettingsSidebarProps {
   hasUnsavedChanges: boolean;
   isSaving: boolean;
   onSave: () => void;
-  onExport: () => void;
-  onImport: () => void;
   onReset: () => void;
 }
 
@@ -20,8 +18,6 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
   hasUnsavedChanges,
   isSaving,
   onSave,
-  onExport,
-  onImport,
   onReset,
 }) => {
   const { t } = useI18n();
@@ -80,21 +76,6 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({
             </span>
           )}
         </button>
-
-        <div className="flex space-x-2">
-          <button
-            onClick={onExport}
-            className="flex-1 bg-bg-light/80 hover:bg-bg-light text-text-primary font-sans-tc text-sm px-3 py-2 rounded-2xl border border-warm-gold/20 hover:border-warm-gold/40 transition-all duration-300 hover:-translate-y-0.5"
-          >
-            {t('settings.actions.export')}
-          </button>
-          <button
-            onClick={onImport}
-            className="flex-1 bg-bg-light/80 hover:bg-bg-light text-text-primary font-sans-tc text-sm px-3 py-2 rounded-2xl border border-warm-gold/20 hover:border-warm-gold/40 transition-all duration-300 hover:-translate-y-0.5"
-          >
-            {t('settings.actions.import')}
-          </button>
-        </div>
 
         <button
           onClick={onReset}

@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useAppDispatch } from '../../hooks/redux';
+import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
-import { setCurrentModel, setCurrentProvider, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { setActiveProvider, setCurrentModel, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
 import ConfirmDialog from '../UI/ConfirmDialog';
-import { Icon } from '../UI/Icon';
+import { Icon, type IconName } from '../UI/Icon';
 import { api } from '../../api';
+import AIServiceGuide from './AIServiceGuide';
 import { createLogger } from '../../utils/logger';
 import type {
+  AIModelSearchRequest,
   AIProvider,
   CreateAIProviderRequest,
   UpdateAIProviderRequest,
@@ -19,6 +21,7 @@ const log = createLogger('AISettingsModal');
 
 const AISettingsModal: React.FC = () => {
   const dispatch = useAppDispatch();
+  const currentProviderId = useAppSelector(state => state.ai.currentProviderId);
   const modalRef = useRef<HTMLDivElement>(null);
   
   const [providers, setProviders] = useState<AIProvider[]>([]);
@@ -88,92 +91,31 @@ const AISettingsModal: React.FC = () => {
     loadSupportedTypes();
   }, []); // 🔥 修復無限循環：只在組件掛載時執行一次
 
-  const searchAvailableModels = async (providerType: string, apiKey?: string, endpoint?: string): Promise<Array<{id: string; name: string}>> => {
+  const searchAvailableModels = async (request: AIModelSearchRequest): Promise<Array<{id: string; name: string}>> => {
     try {
-      // 根據提供者類型設置預設端點
-      let finalEndpoint = endpoint;
-      if (!finalEndpoint) {
-        switch (providerType) {
-          case 'ollama':
-            finalEndpoint = 'http://127.0.0.1:11434';
-            break;
-          case 'openrouter':
-            finalEndpoint = 'https://openrouter.ai/api/v1';
-            break;
-          default:
-            finalEndpoint = undefined; // OpenAI, Gemini, Claude 不需要自定義端點
-            break;
-        }
+      const result = await api.aiProviders.searchModels(request);
+      if (!result.success || !result.models) {
+        throw new Error(result.error || '無法獲取模型列表');
       }
-      
-      // 創建臨時提供者配置來測試連接
-      // 為不同 provider 類型設置有效的預設模型名稱
-      const getDefaultModelName = (type: string): string => {
-        switch (type) {
-          case 'gemini': return 'gemini-2.5-flash';
-          case 'openai': return 'gpt-3.5-turbo';
-          case 'claude': return 'claude-3-sonnet-20240229';
-          case 'openrouter': return 'openai/gpt-3.5-turbo';
-          case 'ollama': return 'llama3.2'; // Ollama 使用常見模型名
-          default: return 'default-model';
-        }
-      };
-      
-      const tempProvider: CreateAIProviderRequest = {
-        name: `temp-${providerType}`,
-        provider_type: providerType,
-        model: getDefaultModelName(providerType),
-        api_key: apiKey,
-        endpoint: finalEndpoint,
-        is_enabled: true,
-      };
-      
-      // 先創建臨時提供者
-      const createResponse = await api.aiProviders.create(tempProvider);
-      
-      if (createResponse.success && createResponse.data) {
-        try {
-          // 測試連接並獲取模型列表
-          const testResult = await api.aiProviders.test(createResponse.data.id);
-          
-          if (testResult.success && testResult.models) {
-            // 轉換模型格式
-            const models = testResult.models.map((model: unknown) => {
-              const modelObj = model as Record<string, unknown>;
-              return {
-                id: String(modelObj.id || modelObj.name || model),
-                name: String(modelObj.name || modelObj.id || model)
-              };
-            });
-            
-            dispatch(addNotification({
-              type: 'success',
-              title: '模型搜尋成功',
-              message: `找到 ${models.length} 個可用模型`,
-              duration: 3000,
-            }));
-            
-            return models;
-          } else {
-            throw new Error(testResult.error || '無法獲取模型列表');
-          }
-        } finally {
-          // 刪除臨時提供者
-          await api.aiProviders.delete(createResponse.data.id);
-        }
-      } else {
-        throw new Error(createResponse.error || '無法創建臨時提供者');
-      }
-      
+      const models = result.models.map((model: unknown) => {
+        const { id, name } = model as { id?: string; name?: string };
+        return { id: String(id || name), name: String(name || id) };
+      });
+      dispatch(addNotification({
+        type: 'success',
+        title: '模型搜尋成功',
+        message: `找到 ${models.length} 個可用模型`,
+        duration: 3000,
+      }));
+      return models;
     } catch (error) {
       log.error('搜尋模型失敗:', error);
       dispatch(addNotification({
         type: 'error',
         title: '模型搜尋失敗',
         message: error instanceof Error ? error.message : '無法搜尋可用模型',
-        duration: 3000,
+        duration: 5000,
       }));
-      
       return [];
     }
   };
@@ -193,11 +135,11 @@ const AISettingsModal: React.FC = () => {
         message: result.success ? `${result.provider_type} 連接成功` : `連接失敗: ${result.error}`,
         duration: 3000,
       }));
-    } catch (_error) {
+    } catch (error) {
       dispatch(addNotification({
         type: 'error',
         title: '測試失敗',
-        message: '無法測試提供者連接',
+        message: error instanceof Error ? error.message : '無法測試提供者連接',
         duration: 3000,
       }));
     }
@@ -241,7 +183,7 @@ const AISettingsModal: React.FC = () => {
       dispatch(addNotification({
         type: 'error',
         title: '模型獲取失敗',
-        message: '獲取模型列表時發生錯誤',
+        message: error instanceof Error ? error.message : '獲取模型列表時發生錯誤',
         duration: 3000,
       }));
     }
@@ -287,7 +229,7 @@ const AISettingsModal: React.FC = () => {
         type: 'error',
         title: '新增失敗',
         message: error instanceof Error ? error.message : '新增 AI 提供者時發生錯誤',
-        duration: 3000,
+        duration: 6000,
       }));
     } finally {
       setIsSubmitting(false);
@@ -325,6 +267,8 @@ const AISettingsModal: React.FC = () => {
         
         setEditProvider(null);
         await loadProviders();
+        // 金鑰或位址可能改了，使用中的服務要重新連一次才知道通不通
+        if (updatedProvider.id === currentProviderId) dispatch(setActiveProvider(updatedProvider.id));
       } else {
         throw new Error(response.error || '更新失敗');
       }
@@ -333,7 +277,7 @@ const AISettingsModal: React.FC = () => {
         type: 'error',
         title: '更新失敗',
         message: error instanceof Error ? error.message : '更新 AI 提供者時發生錯誤',
-        duration: 3000,
+        duration: 6000,
       }));
     } finally {
       setIsSubmitting(false);
@@ -352,9 +296,9 @@ const AISettingsModal: React.FC = () => {
   };
   
   // 設為當前模型
-  const handleSetCurrentModel = (provider: AIProvider) => {
-    // 先設定當前提供者，再設定模型
-    dispatch(setCurrentProvider(provider.id));
+  const handleSetCurrentModel = async (provider: AIProvider) => {
+    // 一起讀回模型清單，側邊欄靠它判斷有沒有連上
+    await dispatch(setActiveProvider(provider.id));
     dispatch(setCurrentModel(provider.model));
     dispatch(addNotification({
       type: 'success',
@@ -367,6 +311,7 @@ const AISettingsModal: React.FC = () => {
     // 設定預設提供者和模型
     dispatch(setDefaultProvider(provider.id));
     dispatch(setDefaultModel(provider.model));
+    dispatch(setActiveProvider(provider.id));
     dispatch(addNotification({
       type: 'success',
       title: '預設模型已設定',
@@ -399,11 +344,11 @@ const AISettingsModal: React.FC = () => {
           setSelectedProvider(remaining.length > 0 ? remaining[0] : null);
         }
       }
-    } catch (_error) {
+    } catch (error) {
       dispatch(addNotification({
         type: 'error',
         title: '刪除失敗',
-        message: '刪除 AI 提供者時發生錯誤',
+        message: error instanceof Error ? error.message : '刪除 AI 提供者時發生錯誤',
         duration: 3000,
       }));
     } finally {
@@ -412,14 +357,14 @@ const AISettingsModal: React.FC = () => {
     }
   };
 
-  const getProviderIcon = (type: string): { name: string; variant: 'outline' | 'solid' } => {
+  const getProviderIcon = (type: string): { name: IconName; variant: 'outline' | 'solid' } => {
     switch (type) {
-      case 'openai': return { name: 'Cpu', variant: 'outline' };
+      case 'openai': return { name: 'CpuChip', variant: 'outline' };
       case 'gemini': return { name: 'Sparkles', variant: 'solid' };
       case 'claude': return { name: 'AcademicCap', variant: 'outline' };
       case 'openrouter': return { name: 'ArrowPath', variant: 'outline' };
       case 'ollama': return { name: 'CommandLine', variant: 'outline' };
-      default: return { name: 'Cpu', variant: 'outline' };
+      default: return { name: 'CpuChip', variant: 'outline' };
     }
   };
 
@@ -447,16 +392,19 @@ const AISettingsModal: React.FC = () => {
       allLoadingStates: isLoadingModels
     });
 
+    const canSearchModels = formData.provider_type === 'ollama' || !!formData.api_key || !!provider?.has_api_key;
+
     const handleSearchModels = async () => {
-      if (formData.provider_type === 'ollama' || formData.api_key) {
+      if (canSearchModels) {
         setIsLoadingModels(prev => ({ ...prev, [formId]: true }));
         
         try {
-          const models = await searchAvailableModels(
-            formData.provider_type, 
-            formData.api_key, 
-            formData.endpoint
-          );
+          const models = await searchAvailableModels({
+            provider_id: provider?.id,
+            provider_type: formData.provider_type,
+            api_key: formData.api_key,
+            endpoint: formData.endpoint,
+          });
           
           log.debug(`獲取到模型列表:`, models);
           
@@ -513,9 +461,9 @@ const AISettingsModal: React.FC = () => {
           <div>
             <label className="block text-gray-300 mb-2">
               API 金鑰
-              {isEdit && !formData.api_key && (
+              {provider?.has_api_key && !formData.api_key && (
                 <span className="text-xs text-gray-400 ml-2">
-                  (已保存，留空保持原有金鑰)
+                  (已存在系統鑰匙圈，留空就不變)
                 </span>
               )}
             </label>
@@ -523,7 +471,7 @@ const AISettingsModal: React.FC = () => {
               type="password"
               value={formData.api_key || ''}
               onChange={(e) => setFormData({ api_key: e.target.value })}
-              placeholder={isEdit ? "留空保持原有金鑰，或輸入新金鑰" : "輸入您的 API 金鑰"}
+              placeholder={provider?.has_api_key ? "留空保持原有金鑰，或輸入新金鑰" : "輸入您的 API 金鑰"}
               className="w-full bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
             />
           </div>
@@ -552,7 +500,7 @@ const AISettingsModal: React.FC = () => {
             <button
               type="button"
               onClick={handleSearchModels}
-              disabled={isSearchingModels || (formData.provider_type !== 'ollama' && !formData.api_key)}
+              disabled={isSearchingModels || !canSearchModels}
               className="btn-secondary text-xs px-3 py-1 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSearchingModels ? (
@@ -734,6 +682,14 @@ const AISettingsModal: React.FC = () => {
                                     return modelName.length > 35 ? `${modelName.substring(0, 32)}...` : modelName;
                                   })()}
                                 </p>
+                                {provider.provider_type !== 'ollama' && !provider.has_api_key && (
+                                  <p className="text-sm text-yellow-400">還沒有金鑰，請按「編輯」輸入</p>
+                                )}
+                                {provider.key_needs_move && (
+                                  <p className="text-sm text-yellow-400">
+                                    金鑰還留在資料庫裡，沒能搬進系統鑰匙圈。下次啟動會再試，也可以按「編輯」重新輸入
+                                  </p>
+                                )}
                               </div>
                             </div>
 
@@ -770,7 +726,7 @@ const AISettingsModal: React.FC = () => {
                               </button>
                               <button
                                 onClick={() => handleTestModels(provider.id)}
-                                className="btn-secondary text-xs px-3 py-1 bg-warm-gold hover:bg-warm-gold"
+                                className="btn-secondary text-xs px-3 py-1"
                               >
                                 獲取模型
                               </button>
@@ -778,7 +734,7 @@ const AISettingsModal: React.FC = () => {
                                 <>
                                   <button
                                     onClick={() => handleSetCurrentModel(provider)}
-                                    className="text-warm-gold hover:text-warm-gold text-xs px-3 py-1 border border-warm-gold rounded hover:bg-warm-gold hover:text-text-primary transition-colors"
+                                    className="text-warm-gold hover:text-warm-gold text-xs px-3 py-1 border border-warm-gold rounded hover:bg-warm-gold hover:text-bg-dark transition-colors"
                                   >
                                     設為當前
                                   </button>
@@ -798,7 +754,6 @@ const AISettingsModal: React.FC = () => {
                                   model: provider.model,
                                   is_enabled: provider.is_enabled,
                                   endpoint: provider.endpoint,
-                                  api_key: undefined, // API key is encrypted in the provider object
                                 })}
                                 className="text-warm-gold hover:text-warm-gold text-sm"
                               >
@@ -834,246 +789,7 @@ const AISettingsModal: React.FC = () => {
                   </div>
                 )}
 
-                {/* AI插畫功能與提供者指南 */}
-                <div>
-                  <h3 className="text-lg font-medium text-warm-gold mb-4 flex items-center gap-2">
-                    <Icon name="PaintBrush" variant="solid" className="w-5 h-5" />
-                    AI插畫功能指南
-                  </h3>
-                  <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg p-4 text-sm text-gray-300">
-
-                    {/* 智能推薦系統說明 */}
-                    <div className="mb-6 p-4 bg-gradient-to-r from-bg-dark to-bg-light rounded-lg">
-                      <h4 className="text-warm-gold font-medium text-base mb-3 flex items-center">
-                        <span className="text-xl mr-2">🧠</span>
-                        智能推薦系統
-                      </h4>
-                      <p className="text-sm text-gray-100 leading-relaxed">
-                        系統會根據小說內容自動推薦最適合的AI提供者，每個提供者都有獨特優勢。建議開啟多個提供者讓系統智能選擇最佳方案。
-                      </p>
-                    </div>
-
-                    {/* 提供者詳細說明 */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                      <div className="bg-bg-light/40 p-4 rounded-lg border border-warm-gold/10">
-                        <h5 className="text-warm-gold mb-3 font-medium text-base flex items-center">
-                          <span className="text-xl mr-2">🦙</span>
-                          Ollama (本地隱私)
-                        </h5>
-                        <ul className="space-y-2 text-sm text-gray-200">
-                          <li className="flex items-start">
-                            <span className="text-green-400 mr-2 mt-1">•</span>
-                            <span>完全本地運行，無隱私風險</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-warm-gold mr-2 mt-1">•</span>
-                            <span>最新推薦: llama3.2, qwen2.5</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-yellow-400 mr-2 mt-1">🎨</span>
-                            <span><strong>插畫特色:</strong> 離線可用，速度快</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-clay-orange mr-2 mt-1">💡</span>
-                            <span>點擊「🔍 搜尋模型」自動獲取</span>
-                          </li>
-                        </ul>
-                      </div>
-                      <div className="bg-bg-light/40 p-4 rounded-lg border border-warm-gold/10">
-                        <h5 className="text-warm-gold mb-3 font-medium text-base flex items-center">
-                          <span className="text-xl mr-2">✨</span>
-                          Gemini (多模態之王)
-                        </h5>
-                        <ul className="space-y-2 text-sm text-gray-200">
-                          <li className="flex items-start">
-                            <span className="text-red-400 mr-2 mt-1">•</span>
-                            <span>需要 Google AI API 金鑰</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-warm-gold mr-2 mt-1">•</span>
-                            <span>最新推薦: gemini-2.0-flash (2024)</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-yellow-400 mr-2 mt-1">🎨</span>
-                            <span><strong>插圖特色:</strong> 最懂中文文化，創意豐富</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-green-400 mr-2 mt-1">🚀</span>
-                            <span><strong>高速生成:</strong> Flash版本針對插圖優化</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-clay-orange mr-2 mt-1">💡</span>
-                            <span><strong>文化理解:</strong> 對中式奇幻元素理解極佳</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-pink-400 mr-2 mt-1">🎭</span>
-                            <span><strong>風格多樣:</strong> 支援動漫、古風、現代等風格</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-orange-400 mr-2 mt-1">💰</span>
-                            <span><strong>免費額度:</strong> Google AI Studio 提供免費試用</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-cyan-400 mr-2 mt-1">•</span>
-                            <span>輸入API金鑰後可搜尋模型</span>
-                          </li>
-                        </ul>
-                      </div>
-                      <div className="bg-bg-light/40 p-4 rounded-lg border border-warm-gold/10">
-                        <h5 className="text-warm-gold mb-3 font-medium text-base flex items-center">
-                          <span className="text-xl mr-2">🤖</span>
-                          OpenAI (商業級穩定)
-                        </h5>
-                        <ul className="space-y-2 text-sm text-gray-200">
-                          <li className="flex items-start">
-                            <span className="text-red-400 mr-2 mt-1">•</span>
-                            <span>需要 OpenAI API 金鑰</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-warm-gold mr-2 mt-1">•</span>
-                            <span>最新推薦: gpt-4o, gpt-image-1</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-yellow-400 mr-2 mt-1">🎨</span>
-                            <span><strong>插畫特色:</strong> 圖像品質穩定，商業可靠</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-cyan-400 mr-2 mt-1">•</span>
-                            <span>輸入API金鑰後可搜尋模型</span>
-                          </li>
-                        </ul>
-                      </div>
-                      <div className="bg-bg-light/40 p-4 rounded-lg border border-warm-gold/10">
-                        <h5 className="text-warm-gold mb-3 font-medium text-base flex items-center">
-                          <span className="text-xl mr-2">🧠</span>
-                          Claude (深度理解)
-                        </h5>
-                        <ul className="space-y-2 text-sm text-gray-200">
-                          <li className="flex items-start">
-                            <span className="text-red-400 mr-2 mt-1">•</span>
-                            <span>需要 Anthropic API 金鑰</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-warm-gold mr-2 mt-1">•</span>
-                            <span>推薦模型: claude-3.5-sonnet, claude-3.5-haiku</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-yellow-400 mr-2 mt-1">🎨</span>
-                            <span><strong>插畫特色:</strong> 深度文本理解，細膩描述</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-cyan-400 mr-2 mt-1">•</span>
-                            <span>輸入API金鑰後可搜尋模型</span>
-                          </li>
-                        </ul>
-                      </div>
-                      <div className="bg-bg-light/40 p-4 rounded-lg border border-warm-gold/10">
-                        <h5 className="text-warm-gold mb-3 font-medium text-base flex items-center">
-                          <span className="text-xl mr-2">🔄</span>
-                          OpenRouter (百模聚合)
-                        </h5>
-                        <ul className="space-y-2 text-sm text-gray-200">
-                          <li className="flex items-start">
-                            <span className="text-red-400 mr-2 mt-1">•</span>
-                            <span>需要 OpenRouter API 金鑰</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-yellow-400 mr-2 mt-1">🎨</span>
-                            <span><strong>插圖亮點:</strong> 100+ 圖像模型統一接口</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-green-400 mr-2 mt-1">⚡</span>
-                            <span><strong>Gemini Flash Image:</strong> $0.03/圖，高品質</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-warm-gold mr-2 mt-1">🆓</span>
-                            <span><strong>免費模型:</strong> Stable Diffusion 系列可用</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-clay-orange mr-2 mt-1">💎</span>
-                            <span><strong>頂級選擇:</strong> DALL-E、Midjourney 等</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-orange-400 mr-2 mt-1">🎯</span>
-                            <span><strong>成本透明:</strong> 按使用量精確計費</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-pink-400 mr-2 mt-1">📊</span>
-                            <span><strong>模型比較:</strong> 輕鬆測試不同模型效果</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-cyan-400 mr-2 mt-1">•</span>
-                            <span>輸入API金鑰後可搜尋模型</span>
-                          </li>
-                        </ul>
-                      </div>
-                    </div>
-
-                    {/* 使用建議 */}
-                    <div className="mt-8 mb-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
-                      <div className="p-5 bg-bg-dark/80 rounded-lg border border-warm-gold/10">
-                        <p className="text-warm-gold font-medium text-base mb-3 flex items-center">
-                          <span className="text-xl mr-2">💡</span>
-                          插圖服務建議組合
-                        </p>
-                        <ul className="text-sm space-y-2 text-gray-200">
-                          <li className="flex items-start">
-                            <span className="text-green-400 mr-2 mt-1">✅</span>
-                            <span><strong>新手推薦:</strong> Gemini + Pollinations (免費開始)</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-warm-gold mr-2 mt-1">✅</span>
-                            <span><strong>隱私優先:</strong> 主用 Ollama (完全本地)</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-clay-orange mr-2 mt-1">✅</span>
-                            <span><strong>品質穩定:</strong> OpenAI + Gemini 組合</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-orange-400 mr-2 mt-1">✅</span>
-                            <span><strong>成本優化:</strong> OpenRouter 免費模型 + Gemini</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-yellow-400 mr-2 mt-1">✅</span>
-                            <span><strong>專業創作:</strong> OpenRouter 付費模型最全</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-warm-gold mr-2 mt-1">⭐</span>
-                            <span><strong>中文小說:</strong> Gemini 理解度最佳</span>
-                          </li>
-                        </ul>
-                      </div>
-                      <div className="p-5 bg-bg-dark/80 rounded-lg border border-warm-gold/10">
-                        <p className="text-warm-gold font-medium text-base mb-3 flex items-center">
-                          <span className="text-xl mr-2">🎯</span>
-                          插圖功能亮點
-                        </p>
-                        <ul className="text-sm space-y-2 text-gray-200">
-                          <li className="flex items-start">
-                            <span className="text-green-400 mr-2 mt-1">🚀</span>
-                            <span><strong>Gemini Flash:</strong> 2秒生成，理解中文情境</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-clay-orange mr-2 mt-1">💎</span>
-                            <span><strong>OpenRouter:</strong> 一個API調用百種模型</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-warm-gold mr-2 mt-1">🔧</span>
-                            <span><strong>模型搜尋:</strong> 輸入API金鑰自動獲取模型</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-orange-400 mr-2 mt-1">💰</span>
-                            <span><strong>成本控制:</strong> OpenRouter按圖精確計費</span>
-                          </li>
-                          <li className="flex items-start">
-                            <span className="text-pink-400 mr-2 mt-1">🎨</span>
-                            <span><strong>智能推薦:</strong> 系統自動選最適合模型</span>
-                          </li>
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <AIServiceGuide />
               </div>
             )}
           </div>

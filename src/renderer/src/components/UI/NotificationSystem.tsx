@@ -61,7 +61,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
         return {
           bg: 'bg-green-900/90',
           border: 'border-green-500',
-          iconName: 'CheckCircle',
+          iconName: 'CheckCircle' as const,
           iconVariant: 'solid' as const,
           iconBg: 'bg-green-500'
         };
@@ -69,7 +69,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
         return {
           bg: 'bg-red-900/90',
           border: 'border-red-500',
-          iconName: 'XCircle',
+          iconName: 'XCircle' as const,
           iconVariant: 'solid' as const,
           iconBg: 'bg-red-500'
         };
@@ -77,7 +77,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
         return {
           bg: 'bg-yellow-900/90',
           border: 'border-yellow-500',
-          iconName: 'ExclamationTriangle',
+          iconName: 'ExclamationTriangle' as const,
           iconVariant: 'solid' as const,
           iconBg: 'bg-yellow-500'
         };
@@ -85,7 +85,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
         return {
           bg: 'bg-warm-gold/20',
           border: 'border-warm-gold',
-          iconName: 'InformationCircle',
+          iconName: 'InformationCircle' as const,
           iconVariant: 'outline' as const,
           iconBg: 'bg-warm-gold/30'
         };
@@ -93,7 +93,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
         return {
           bg: 'bg-gray-900/90',
           border: 'border-gray-500',
-          iconName: 'DocumentText',
+          iconName: 'DocumentText' as const,
           iconVariant: 'outline' as const,
           iconBg: 'bg-gray-500'
         };
@@ -142,7 +142,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
                   }}
                   className={`
                     px-3 py-1 rounded text-xs font-medium transition-colors
-                    ${action.style === 'primary' ? 'bg-gold-600 hover:bg-gold-700 text-white' :
+                    ${action.style === 'primary' ? 'bg-gold-600 hover:bg-gold-700 text-bg-dark' :
                       action.style === 'danger' ? 'bg-red-600 hover:bg-red-700 text-white' :
                       'bg-gray-600 hover:bg-gray-700 text-white'}
                   `}
@@ -316,5 +316,3 @@ export const useNotification = () => {
     clear: NotificationService.clear
   };
 };
-
-export default NotificationContainer;

@@ -118,9 +118,11 @@ describe('前端與 Rust 的命令契約', () => {
     );
 
     // 解析器壞掉時清單會變空，下面的比對就會無條件通過
-    expect(registered.size).toBeGreaterThan(100);
+    expect(registered.size).toBeGreaterThan(50);
     expect([...registered].filter(name => !commands[name])).toEqual([]);
-    expect(new Set(calls.map(c => c.command)).size).toBeGreaterThan(100);
+    // 註冊了卻沒有畫面在用的命令，只會多出一個對外的入口
+    const called = new Set(calls.map(c => c.command));
+    expect([...registered].filter(name => !called.has(name))).toEqual([]);
 
     expect(findMismatches(commands, registered, calls)).toEqual([]);
   });

@@ -28,13 +28,9 @@ const createImage = (overrides: Partial<IllustrationHistoryItem> = {}): Illustra
   model: 'flux',
   width: 1024,
   height: 768,
-  enhance: false,
   status: 'completed',
   created_at: '2026-08-05T00:00:00Z',
-  is_favorite: false,
   provider: 'pollinations',
-  is_free: true,
-  is_confirmed: true,
   ...overrides,
 });
 

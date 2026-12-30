@@ -1,17 +1,15 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo } from 'react';
 import { FixedSizeGrid as Grid, GridChildComponentProps } from 'react-window';
 import { IllustrationHistoryItem } from '../../../../types/illustration';
 import { SafeImage } from '../../../UI/SafeImage';
+import { serviceName, statusName } from '../../../../utils/illustrationLabels';
 import { formatDateTime } from '../../../../utils/dateUtils';
-import { createLogger } from '../../../../utils/logger';
-
-// 創建模組專用 logger
-const log = createLogger('VirtualizedImageGrid');
 
 interface VirtualizedImageGridProps {
   illustrations: IllustrationHistoryItem[];
   selectedImages: Set<string>;
   onToggleSelection: (imageId: string) => void;
+  onPreview: (imageId: string) => void;
   containerHeight: number;
   containerWidth: number;
   deletingImages?: Set<string>; // 新增：正在刪除的圖片集合，可選
@@ -22,6 +20,7 @@ interface ItemData {
   columnCount: number;
   selectedImages: Set<string>;
   onToggleSelection: (imageId: string) => void;
+  onPreview: (imageId: string) => void;
   deletingImages: Set<string>; // 新增：正在刪除的圖片集合
 }
 
@@ -58,20 +57,9 @@ const getStatusIcon = (status: string) => {
   }
 };
 
-// 獲取狀態名稱
-const getStatusName = (status: string) => {
-  switch (status) {
-    case 'completed': return '完成';
-    case 'failed': return '失敗';
-    case 'pending': return '等待';
-    case 'processing': return '處理中';
-    default: return '未知';
-  }
-};
-
 // 網格項目組件 - 使用 React.memo 防止不必要的重新渲染
 const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ columnIndex, rowIndex, style, data }) => {
-  const { illustrations, columnCount, selectedImages, onToggleSelection, deletingImages } = data;
+  const { illustrations, columnCount, selectedImages, onToggleSelection, onPreview, deletingImages } = data;
   const itemIndex = rowIndex * columnCount + columnIndex;
   
   // 如果超出數據範圍，渲染空項目
@@ -107,7 +95,6 @@ const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ colu
           {(() => {
             // 🚨 如果正在刪除，顯示刪除中狀態而不是實際圖片
             if (isDeleting) {
-              log.debug('🗑️ VirtualizedImageGrid: 顯示刪除中狀態', { itemId: item.id });
               return (
                 <div className="flex flex-col items-center justify-center text-red-400 text-center p-4">
                   <div className="text-2xl mb-2 animate-spin">🗑️</div>
@@ -116,26 +103,11 @@ const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ colu
               );
             }
             
-            log.debug('🔍 VirtualizedImageGrid: 檢查圖片渲染條件', {
-              itemId: item.id,
-              hasImageUrl: !!item.image_url,
-              hasLocalFilePath: !!item.image_path,
-              hasFullPath: !!item.full_path,
-              imageUrl: item.image_url,
-              localFilePath: item.image_path,
-              fullPath: item.full_path,
-              status: item.status,
-              model: item.model,
-              provider: item.provider
-            });
-
-            if (item.image_url || item.image_path || item.full_path) {
-              log.debug('✅ VirtualizedImageGrid: 渲染SafeImage組件', { itemId: item.id });
+            if (item.image_path || item.full_path) {
               return (
                 <SafeImage
                   key={`safe-image-${item.id}`}
-                  imageUrl={item.image_url && item.image_url.startsWith('http') ? item.image_url : undefined}
-                  localFilePath={item.full_path || item.image_path}
+                  localFilePath={item.full_path || item.image_path || undefined}
                   alt={item.original_prompt}
                   className="w-full h-full object-cover"
                   loading="lazy"
@@ -143,7 +115,6 @@ const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ colu
                 />
               );
             } else {
-              log.debug('❌ VirtualizedImageGrid: 顯示狀態圖標', { itemId: item.id, status: item.status });
               return (
                 <div className="text-text-secondary/80 text-xl">
                   {getStatusIcon(item.status)}
@@ -162,26 +133,35 @@ const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ colu
           {selectedImages.has(item.id) && '✓'}
         </div>
         
+        <button
+          type="button"
+          aria-label="看大圖"
+          title="看大圖"
+          onClick={(e) => {
+            e.stopPropagation();
+            onPreview(item.id);
+          }}
+          className="absolute top-1.5 left-9 px-1.5 py-0.5 rounded bg-black/60 text-xs opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+        >
+          🔍
+        </button>
+
         {/* 服務標籤 */}
-        <div className={`absolute top-2 right-2 px-2 py-1 rounded text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity ${
-          item.is_free 
-            ? 'bg-green-600 text-white' 
-            : 'bg-warm-gold text-white'
-        }`}>
-          {item.is_free ? '免費' : '付費'}
+        <div className="absolute top-2 right-2 px-2 py-1 rounded text-xs font-medium opacity-0 group-hover:opacity-100 transition-opacity bg-gold-600 text-bg-dark">
+          {serviceName(item.provider)}
         </div>
         
-        {/* 未確認狀態標籤 */}
-        {!item.is_confirmed && (
+        {/* 採用之前不會放進電子書 */}
+        {item.status === 'draft' && (
           <div className="absolute bottom-2 right-2 px-2 py-1 rounded text-xs font-medium bg-yellow-600 text-white opacity-90 group-hover:opacity-100 transition-opacity">
-            未確認
+            草稿
           </div>
         )}
         
         {/* 懸停信息 */}
         <div className="absolute inset-x-0 bottom-0 bg-black/70 text-white p-2 opacity-0 group-hover:opacity-100 transition-opacity">
           <p className="text-xs truncate font-medium">
-            {getStatusName(item.status)} - {item.model}
+            {statusName(item.status)} - {item.model}
           </p>
           <p className="text-xs truncate text-gray-300">
             {formatDate(item.created_at)}
@@ -196,14 +176,11 @@ const VirtualizedImageGrid: React.FC<VirtualizedImageGridProps> = ({
   illustrations,
   selectedImages,
   onToggleSelection,
+  onPreview,
   containerHeight,
   containerWidth,
   deletingImages = new Set() // 預設為空集合
 }) => {
-  // 穩定化函數引用，防止無限重新渲染
-  const stableToggleSelection = useCallback((imageId: string) => {
-    onToggleSelection(imageId);
-  }, [onToggleSelection]);
   const columnCount = useMemo(() => 
     calculateColumnCount(containerWidth), [containerWidth]
   );
@@ -212,35 +189,14 @@ const VirtualizedImageGrid: React.FC<VirtualizedImageGridProps> = ({
     Math.ceil(illustrations.length / columnCount), [illustrations.length, columnCount]
   );
   
-  // 使用 JSON.stringify 來穩定化 Set 物件的比較（保留以備未來使用）
-  const _selectedImagesArray = useMemo(() => Array.from(selectedImages), [selectedImages]);
-  const _deletingImagesArray = useMemo(() => Array.from(deletingImages), [deletingImages]);
-  
   const itemData: ItemData = useMemo(() => ({
     illustrations,
     columnCount,
     selectedImages,
-    onToggleSelection: stableToggleSelection,
+    onToggleSelection,
+    onPreview,
     deletingImages,
-  }), [illustrations, columnCount, selectedImages, stableToggleSelection, deletingImages]);
-  
-  // 如果沒有數據，顯示空狀態
-  if (illustrations.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full text-center">
-        <div className="text-6xl mb-6">🖼️</div>
-        <h3 className="text-xl font-serif-tc text-text-secondary mb-2">
-          尚無插畫
-        </h3>
-        <p className="text-text-secondary/80 mb-4">
-          開始創建您的第一張插畫吧！
-        </p>
-        <button className="px-4 py-2 bg-gold-600 hover:bg-gold-700 text-white rounded-lg transition-colors">
-          🎨 開始創作
-        </button>
-      </div>
-    );
-  }
+  }), [illustrations, columnCount, selectedImages, onToggleSelection, onPreview, deletingImages]);
   
   return (
     <Grid

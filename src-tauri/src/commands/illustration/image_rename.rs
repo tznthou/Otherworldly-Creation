@@ -72,17 +72,6 @@ fn rename(conn: &Connection, id: &str, new_name: &str) -> Result<String, String>
     Ok(record.display_name)
 }
 
-/// 重命名單個插畫
-#[command]
-pub async fn rename_illustration(id: String, new_name: String) -> Result<Value, String> {
-    let conn = create_connection().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-    let old_name = rename(&conn, &id, &new_name)?;
-    Ok(json!({
-        "success": true,
-        "data": { "id": id, "old_name": old_name, "new_name": new_name, "success": true, "error": null }
-    }))
-}
-
 fn rename_all(conn: &Connection, operations: Vec<RenameRequest>) -> Value {
     let results: Vec<Value> = operations
         .into_iter()

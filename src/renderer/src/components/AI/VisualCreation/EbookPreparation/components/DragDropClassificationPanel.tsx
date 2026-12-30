@@ -1,3 +1,4 @@
+import { illustrationName } from '../../../../../utils/illustrationName';
 import React, { useState, useCallback, useMemo } from 'react';
 import {
   DndContext,
@@ -91,14 +92,6 @@ const DraggableImageItem: React.FC<DraggableImageProps> = ({ image, index, onIma
     zIndex: isDragging ? 1000 : 'auto',
   } : undefined;
 
-  const getImageName = (img: IllustrationHistoryItem, idx: number): string => {
-    return img.versionTags?.[0] ||
-           img.model ||
-           img.display_name ||
-           img.original_prompt?.slice(0, 30) ||
-           `Image ${idx + 1}`;
-  };
-
   return (
     <div
       ref={setNodeRef}
@@ -115,8 +108,8 @@ const DraggableImageItem: React.FC<DraggableImageProps> = ({ image, index, onIma
     >
       {/* 拖曳狀態指示器 */}
       {isDragging && (
-        <div className="absolute inset-0 bg-warm-gold/30 bg-opacity-20 border-2 border-warm-gold rounded-lg flex items-center justify-center z-40">
-          <div className="bg-warm-gold text-white px-2 py-1 rounded text-sm font-bold">
+        <div className="absolute inset-0 bg-warm-gold/20 border-2 border-warm-gold rounded-lg flex items-center justify-center z-40">
+          <div className="bg-warm-gold text-bg-dark px-2 py-1 rounded text-sm font-bold">
             🚀 拖曳中
           </div>
         </div>
@@ -125,16 +118,15 @@ const DraggableImageItem: React.FC<DraggableImageProps> = ({ image, index, onIma
       <div className="bg-white rounded-lg shadow-md overflow-hidden">
         <SafeImage
           key={`safe-image-${image.id}`}
-          imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
-          localFilePath={image.local_file_path || image.image_path}
-          alt={getImageName(image, index)}
+          localFilePath={image.image_path || undefined}
+          alt={illustrationName(image)}
           className="w-full aspect-square object-cover pointer-events-none select-none"
           loading="lazy"
           fallbackIcon="🎨"
         />
         <div className="p-2">
           <h4 className="text-sm font-medium text-gray-800 truncate">
-            {getImageName(image, index)}
+            {illustrationName(image)}
           </h4>
           <p className="text-xs text-gray-500 truncate">
             {image.model || 'Unknown Model'}
@@ -206,7 +198,7 @@ const DroppableCategoryArea: React.FC<DroppableCategoryProps> = ({
 
       {/* Hover狀態指示器 */}
       {isOver && (
-        <div className="absolute inset-0 bg-yellow-400 bg-opacity-20 border-2 border-yellow-400 rounded-lg flex items-center justify-center z-30">
+        <div className="absolute inset-0 bg-yellow-400/20 border-2 border-yellow-400 rounded-lg flex items-center justify-center z-30">
           <div className="bg-yellow-600 text-white px-3 py-1 rounded-full font-bold text-sm">
             🎯 放置到 {category.name}
           </div>
@@ -226,8 +218,7 @@ const DroppableCategoryArea: React.FC<DroppableCategoryProps> = ({
               <div key={`${image.id}-${index}`} className="relative">
                 <SafeImage
                   key={`categorized-image-${image.id}`}
-                  imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
-                  localFilePath={image.local_file_path || image.image_path}
+                  localFilePath={image.image_path || undefined}
                   alt={`${category.name} ${index + 1}`}
                   className="w-full aspect-square object-cover rounded shadow-sm"
                   loading="lazy"

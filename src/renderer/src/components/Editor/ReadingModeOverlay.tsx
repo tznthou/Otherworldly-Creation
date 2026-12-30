@@ -4,6 +4,8 @@ import { selectEditorSettings, selectIsReadingMode, toggleReadingMode } from '..
 import { Descendant } from 'slate';
 import { ReactEditor } from 'slate-react';
 import SlateEditor from './SlateEditor';
+import { useFullscreen } from '../../hooks/useFullscreen';
+import { countWords, plainText } from '../../utils/wordCount';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -30,6 +32,7 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
   const dispatch = useAppDispatch();
   const settings = useAppSelector(selectEditorSettings);
   const isReadingMode = useAppSelector(selectIsReadingMode);
+  const toggleFullscreen = useFullscreen(isReadingMode);
   const [showControls, setShowControls] = useState(false);
   const [hideTimeout, setHideTimeout] = useState<NodeJS.Timeout | null>(null);
 
@@ -58,12 +61,7 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
             break;
           case 'F11':
             event.preventDefault();
-            // 切換全螢幕（如果支援）
-            if (document.fullscreenElement) {
-              document.exitFullscreen();
-            } else {
-              document.documentElement.requestFullscreen();
-            }
+            toggleFullscreen();
             break;
         }
       }
@@ -71,7 +69,7 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isReadingMode, dispatch]);
+  }, [isReadingMode, dispatch, toggleFullscreen]);
 
   // 清理定時器
   useEffect(() => {
@@ -89,26 +87,7 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
   
   log.debug('ReadingModeOverlay: In reading mode, applying overlay');
 
-  // 計算字數
-  const getWordCount = () => {
-    if (!currentChapter?.content || !Array.isArray(currentChapter.content)) {
-      return 0;
-    }
-    
-    let totalChars = 0;
-    currentChapter.content.forEach((node: Descendant) => {
-      if ('type' in node && node.type === 'paragraph' && 'children' in node) {
-        node.children.forEach((child: Descendant) => {
-          if ('text' in child && typeof child.text === 'string') {
-            totalChars += child.text.length;
-          }
-        });
-      }
-    });
-    return totalChars;
-  };
-
-  const wordCount = getWordCount();
+  const wordCount = countWords(plainText(currentChapter?.content ?? []));
 
   return (
     <div 
@@ -118,9 +97,6 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
       }}
       onMouseMove={handleMouseMove}
     >
-      {/* 背景遮罩 */}
-      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/10" />
-      
       {/* 主要編輯區域 */}
       <div className="relative h-full flex flex-col">
         {/* 頂部標題欄 */}
@@ -161,14 +137,15 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
           <div 
             className="h-full mx-auto px-8 py-6 overflow-y-auto"
             style={{
-              maxWidth: `${Math.max(settings.readingModeWidth || 800, 800)}px`
+              maxWidth: `${settings.readingModeWidth}px`
             }}
           >
             {currentChapter ? (
               <SlateEditor
                 key={`reading-editor-${currentChapter.id}`}
                 value={currentChapter.content || [{ type: 'paragraph', children: [{ text: '' }] }]}
-                onChange={() => {}} // 閱讀模式不允許編輯
+                onChange={() => {}}
+                readOnly
                 placeholder="閱讀模式 - 享受沉浸式閱讀體驗..."
                 onEditorReady={onEditorReady}
                 isSaving={false}
@@ -198,26 +175,9 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
           showControls ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'
         }`}
       >
-        {/* 設定按鈕 */}
-        <button
-          className="p-2 bg-black/50 backdrop-blur-sm rounded-lg text-white hover:bg-black/70 transition-colors"
-          title="設定"
-        >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-          </svg>
-        </button>
-
         {/* 全螢幕按鈕 */}
         <button
-          onClick={() => {
-            if (document.fullscreenElement) {
-              document.exitFullscreen();
-            } else {
-              document.documentElement.requestFullscreen();
-            }
-          }}
+          onClick={toggleFullscreen}
           className="p-2 bg-black/50 backdrop-blur-sm rounded-lg text-white hover:bg-black/70 transition-colors"
           title="全螢幕 (F11)"
         >

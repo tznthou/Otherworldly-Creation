@@ -6,13 +6,15 @@
 //!    而且成功時還原前的資料也留有一份。
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 
 use super::migrations;
+use crate::services::key_store::leave_keys_out_of_copy;
 
 /// 自動備份檔名前綴。rotation 靠它辨認哪些檔案歸自己管，
 /// 使用者放在同一個資料夾的其他檔案不會被掃到。
@@ -39,6 +41,9 @@ pub fn backup_db_file(source_path: &Path, dest_path: &Path) -> Result<(), String
     if is_same_file(source_path, dest_path) {
         return Err("不能把備份存到使用中的資料庫檔案上，請換一個檔名或資料夾".to_string());
     }
+    if dest_path.exists() && !looks_like_database(dest_path) {
+        return Err("那個位置已經有別的檔案，而且不是備份。請換一個檔名".to_string());
+    }
     if let Some(parent) = dest_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("無法建立目標目錄: {}", e))?;
     }
@@ -57,12 +62,24 @@ pub fn backup_db_file(source_path: &Path, dest_path: &Path) -> Result<(), String
     result
 }
 
+/// 只有舊備份可以被新備份取代。空檔案是系統存檔視窗預先建立的。
+fn looks_like_database(path: &Path) -> bool {
+    let mut header = [0u8; 16];
+    match fs::File::open(path).and_then(|mut file| file.read(&mut header)) {
+        Ok(0) => true,
+        Ok(_) => &header == b"SQLite format 3\0",
+        Err(_) => false,
+    }
+}
+
 fn write_verified_copy(source_path: &Path, partial: &Path) -> Result<(), String> {
     let source = Connection::open(source_path).map_err(|e| format!("無法開啟來源資料庫: {}", e))?;
     let mut dest = Connection::open(partial).map_err(|e| format!("無法建立備份檔: {}", e))?;
 
     copy_database(&source, &mut dest, 100)?;
     check_integrity(&dest)?;
+    // 鑰匙圈壞掉時金鑰會暫時留在資料庫裡，但不能跟著備份檔離開這台電腦
+    leave_keys_out_of_copy(&dest)?;
 
     // 收成單一檔案，複製到隨身碟或唯讀位置也能直接開
     dest.pragma_update(None, "journal_mode", "DELETE")
@@ -122,15 +139,34 @@ pub fn restore_into(
 
     let safety = create_safety_copy(live_path, safety_dir, "restore", timestamp)?;
 
+    // 安全副本不含金鑰，要退回到一字不差得用這一份
+    let mut original = Connection::open_in_memory().map_err(|e| format!("無法準備還原: {}", e))?;
+    copy_database(live, &mut original, -1)?;
+
     copy_database(&staged, live, -1)?;
     if let Err(e) = check_integrity(live) {
-        let original = Connection::open_with_flags(&safety, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        copy_database(&original, live, -1)
             .map_err(|e| format!("還原失敗，原本的資料在 {}: {}", safety.display(), e))?;
-        copy_database(&original, live, -1)?;
         return Err(format!("還原後的資料有問題，已退回原本的內容: {}", e));
     }
 
     Ok(safety)
+}
+
+/// 分頁大小不同就不是一對。SQLite 3.54 以前硬讀會把記憶體裡的舊內容當成資料（CVE-2026-119375）
+fn wal_belongs_to(wal: &Path, database: &Path) -> bool {
+    let read = |path: &Path, at: usize, len: usize| -> Option<u32> {
+        let mut header = Vec::new();
+        fs::File::open(path).ok()?.take(32).read_to_end(&mut header).ok()?;
+        Some(header.get(at..at + len)?.iter().fold(0, |value, byte| (value << 8) | u32::from(*byte)))
+    };
+    match (read(wal, 8, 4), read(database, 16, 2)) {
+        (Some(wal_page), Some(1)) => wal_page == 65536,
+        (Some(wal_page), Some(page)) => wal_page == page,
+        // 空的 -wal 沒有內容可讀
+        (None, _) => true,
+        (_, None) => false,
+    }
 }
 
 /// 複製一份備份到暫存目錄檢查並升級，全程不動使用者的備份檔
@@ -141,8 +177,11 @@ fn open_staged_copy(source_path: &Path, staging: &Path) -> Result<Connection, St
     // 使用者可能是直接複製整個資料夾來備份的，-wal 裡有還沒併進主檔的章節
     let wal = sidecar_path(source_path, "-wal");
     if wal.is_file() {
-        fs::copy(&wal, sidecar_path(&staged_path, "-wal"))
-            .map_err(|e| format!("無法讀取備份檔: {}", e))?;
+        let staged_wal = sidecar_path(&staged_path, "-wal");
+        fs::copy(&wal, &staged_wal).map_err(|e| format!("無法讀取備份檔: {}", e))?;
+        if !wal_belongs_to(&staged_wal, &staged_path) {
+            return Err("備份檔和旁邊的 -wal 檔不是同一份資料，請把 -wal 檔移開再試".to_string());
+        }
     }
 
     let conn = Connection::open(&staged_path).map_err(|e| format!("無法開啟備份檔: {}", e))?;
@@ -308,6 +347,24 @@ mod backup_tests {
         let conn = Connection::open(db_path).expect("開啟資料庫失敗");
         conn.query_row("SELECT COUNT(*) FROM chapters", [], |row| row.get(0))
             .expect("查詢章節數失敗")
+    }
+
+    #[test]
+    fn backing_up_does_not_replace_a_file_that_is_not_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.db");
+        let _conn = open_db_with_uncheckpointed_rows(&source, 0);
+        let letter = dir.path().join("letter.txt");
+        fs::write(&letter, "重要的信，內容比十六個位元組還長").unwrap();
+
+        assert!(backup_db_file(&source, &letter).unwrap_err().contains("換一個檔名"));
+        assert_eq!(fs::read_to_string(&letter).unwrap(), "重要的信，內容比十六個位元組還長");
+
+        let backup = dir.path().join("old.db");
+        fs::write(&backup, "").unwrap();
+        backup_db_file(&source, &backup).unwrap();
+        backup_db_file(&source, &backup).unwrap();
+        assert_eq!(count_chapters(&backup), 1);
     }
 
     /// 這是整個備份功能的核心保證：app 執行中未 checkpoint 的內容也要進備份。
@@ -627,6 +684,24 @@ mod backup_tests {
         assert_eq!(contents(&t.live), ["原稿"]);
     }
 
+    #[test]
+    fn only_a_wal_with_the_same_page_size_belongs_to_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let belongs = |wal_page: u32, page: u16| {
+            let (wal, database) = (dir.path().join("a-wal"), dir.path().join("a"));
+            fs::write(&wal, [&[0; 8][..], &wal_page.to_be_bytes()[..], &[0; 20][..]].concat()).unwrap();
+            fs::write(&database, [&[0; 16][..], &page.to_be_bytes()[..], &[0; 80][..]].concat()).unwrap();
+            wal_belongs_to(&wal, &database)
+        };
+        assert!(belongs(4096, 4096) && belongs(65536, 1));
+        assert!(!belongs(8192, 4096) && !belongs(1, 1) && !belongs(4096, 1));
+
+        let (empty, database) = (dir.path().join("empty"), dir.path().join("a"));
+        fs::write(&empty, "").unwrap();
+        assert!(wal_belongs_to(&empty, &database), "空的 -wal 不影響還原");
+        assert!(!wal_belongs_to(&dir.path().join("a-wal"), &empty));
+    }
+
     /// 直接複製資料夾得到的備份，最新章節可能還在 -wal 裡
     #[test]
     fn restore_reads_wal_next_to_the_backup_without_touching_it() {
@@ -651,6 +726,13 @@ mod backup_tests {
         assert_eq!(contents(&t.live), ["只在 WAL 裡"]);
         assert_eq!(fs::read(raw_dir.join("copy.db-wal")).unwrap(), before);
         assert_eq!(fs::read_dir(&raw_dir).unwrap().count(), 2, "在使用者的備份旁邊留下了檔案");
+
+        let mut foreign = before;
+        foreign[8..12].copy_from_slice(&8192u32.to_be_bytes());
+        fs::write(raw_dir.join("copy.db-wal"), foreign).unwrap();
+        let expected = contents(&t.live);
+        assert!(t.run(&raw_dir.join("copy.db")).is_err());
+        assert_eq!(contents(&t.live), expected);
     }
 
     /// 別的連線正握著寫入鎖時要在時限內回報，不能停在「還原中」，也不能動到資料
@@ -687,6 +769,21 @@ mod backup_tests {
         copy_database(&source, &mut dest, 100).unwrap();
         release.join().unwrap();
         assert_eq!(dest.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0)).unwrap(), 7);
+    }
+
+    /// 大資料庫要分很多次才複製完。把「還沒完」當成「被占用」，稿子一多就備份不了
+    #[test]
+    fn copying_in_many_steps_is_not_mistaken_for_a_lock() {
+        let source = Connection::open_in_memory().unwrap();
+        source.execute_batch("CREATE TABLE t(x)").unwrap();
+        let text = "稿".repeat(1_000_000);
+        source.execute("INSERT INTO t VALUES (?1)", [&text]).unwrap();
+        let pages: u128 = source.query_row("PRAGMA page_count", [], |r| r.get::<_, i64>(0)).unwrap() as u128;
+        assert!(pages * 50 > LOCK_TIMEOUT.as_millis(), "資料太小，測不出差別: {} 頁", pages);
+
+        let mut dest = Connection::open_in_memory().unwrap();
+        copy_database(&source, &mut dest, 1).unwrap();
+        assert_eq!(dest.query_row("SELECT x FROM t", [], |r| r.get::<_, String>(0)).unwrap(), text);
     }
 
     /// 蓋掉舊備份時，旁邊殘留的 -wal 會被 SQLite 套到新備份上，內容就錯了

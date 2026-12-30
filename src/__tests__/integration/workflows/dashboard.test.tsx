@@ -1,5 +1,6 @@
 import React from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockTauriCommand, createMockTauriProject } from '../setup';
 import Dashboard from '../../../renderer/src/pages/Dashboard/Dashboard';
@@ -11,7 +12,7 @@ import Dashboard from '../../../renderer/src/pages/Dashboard/Dashboard';
  * 餵給真實的 Tauri 命令通道，不繞過 api 層自己塞 Redux state。
  */
 describe('Dashboard 專案列表', () => {
-  it('沒有專案時不顯示「最近專案」區塊', async () => {
+  it('沒有專案時不顯示「我的專案」區塊', async () => {
     mockTauriCommand('get_all_projects', () => []);
 
     renderWithProviders(<Dashboard />);
@@ -20,7 +21,7 @@ describe('Dashboard 專案列表', () => {
       expect(screen.getByText('創作是孤獨的旅程')).toBeInTheDocument();
     });
 
-    expect(screen.queryByText('最近專案')).not.toBeInTheDocument();
+    expect(screen.queryByText('我的專案')).not.toBeInTheDocument();
   });
 
   it('有專案時列出專案名稱', async () => {
@@ -32,11 +33,20 @@ describe('Dashboard 專案列表', () => {
     renderWithProviders(<Dashboard />);
 
     await waitFor(() => {
-      expect(screen.getByText('最近專案')).toBeInTheDocument();
+      expect(screen.getByText('我的專案')).toBeInTheDocument();
     });
 
     expect(screen.getByText('專案一')).toBeInTheDocument();
     expect(screen.getByText('專案二')).toBeInTheDocument();
+  });
+
+  it('每一本都列得出來，用鍵盤也打得開', async () => {
+    mockTauriCommand('get_all_projects', () =>
+      Array.from({ length: 9 }, (_, i) => createMockTauriProject({ id: `p${i}`, name: `第${i + 1}本` })));
+    renderWithProviders(<><Dashboard /><Routes><Route path="/project/:id" element={<p>編輯器</p>} /></Routes></>);
+
+    fireEvent.click(await screen.findByRole('button', { name: '第9本' }));
+    expect(await screen.findByText('編輯器')).toBeInTheDocument();
   });
 
   it('命令覆寫不會外洩到下一個測試', async () => {

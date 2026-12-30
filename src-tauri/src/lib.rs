@@ -6,74 +6,72 @@ mod utils;
 mod end_to_end_tests;
 
 use commands::system::{
-    get_app_version, quit_app, reload_app, show_save_dialog, show_open_dialog, open_external,
-    check_for_updates, download_update, install_update, set_auto_update, read_image_as_base64,
-    save_export_file, get_image_path, get_environment_info,
-    get_secure_key, set_secure_key, delete_secure_key,
-    // 日誌管理 commands (v1.3.3)
-    get_log_directory, open_log_directory, get_recent_logs, delete_old_logs
+    get_app_version, reload_app, show_save_dialog, show_open_dialog, open_external, check_for_updates,
+    read_image_as_base64, get_image_path, show_in_folder,
+    get_log_directory, open_log_directory, get_recent_logs, delete_old_logs,
 };
 use commands::project::{get_all_projects, get_project_by_id, create_project, update_project, delete_project};
 use commands::chapter::{get_chapters_by_project_id, get_chapter_by_id, create_chapter, update_chapter, delete_chapter};
 use commands::character::{
-    get_characters_by_project_id, get_character_by_id, create_character, update_character, delete_character,
-    create_character_relationship, delete_character_relationship, get_character_relationships, clear_character_relationships,
+    get_characters_by_project_id, create_character, update_character, delete_character, create_character_relationship,
 };
 use commands::ai::{
-    check_ollama_service, get_service_status, list_models, get_models_info, check_model_availability,
-    generate_text, generate_with_context, generate_with_separated_context, update_ollama_config,
+    check_ollama_service,
 };
 use commands::ai_providers::{
     get_ai_providers, create_ai_provider, update_ai_provider, delete_ai_provider,
-    test_ai_provider, generate_ai_text, get_supported_ai_provider_types, get_available_models
+    test_ai_provider, ask_ai, generate_ai_text, get_supported_ai_provider_types, get_available_models, search_ai_models
 };
-use commands::context::{build_context, compress_context, get_context_stats};
-use commands::settings::{get_setting, set_setting, get_all_settings, reset_settings};
 use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, get_database_stats, health_check, reindex_database, incremental_vacuum, get_wal_mode_status, set_wal_mode};
 use commands::ai_history::{create_ai_history, query_ai_history, mark_ai_history_selected, delete_ai_history, cleanup_ai_history};
-use commands::epub::{generate_epub, get_epub_exports, delete_epub_export};
-// 所有舊PDF命令已刪除 - 現在只使用Chrome Headless實現
-use commands::pdf_chrome::{generate_pdf_chrome}; // Chrome Headless PDF 命令 - 最新解決方案
+use commands::epub::generate_epub;
+use commands::pdf_chrome::generate_pdf_chrome;
 use commands::illustration::{
-    setup_character_consistency, generate_consistency_report, set_character_seed,
-    add_reference_image, get_character_visual_traits, calculate_character_similarity_matrix,
-    batch_check_project_consistency, generate_batch_seeds, generate_illustration,
-    generate_enhanced_illustration, get_illustration_generation_status,
-    cancel_illustration_generation, validate_imagen_api_connection,
-    generate_free_illustration, test_pollinations_connection, get_free_illustration_models,
-    get_illustration_history, repair_database_sync,
-    // 臨時圖像管理 API
-    generate_free_illustration_to_temp, confirm_temp_image_save, delete_temp_image, cleanup_expired_temp_images,
-    // 優化的圖像管理 API
-    generate_illustration_optimized, confirm_illustrations, add_to_collection, add_to_collection_with_data,
-    // 圖片刪除管理 API
-    delete_illustrations, restore_illustrations, get_deleted_illustrations,
-    // 圖片重命名管理 API
-    rename_illustration, batch_rename_illustrations,
-    // Gemini 插畫生成 API
-    generate_gemini_illustration, test_gemini_connection
-};
-use commands::batch_illustration::{
-    initialize_batch_manager, submit_batch_illustration_request, get_batch_status,
-    cancel_batch, get_batch_queue_statistics, update_batch_manager_config,
-    cleanup_completed_tasks, get_all_batches_summary, retry_failed_tasks,
-    pause_batch, resume_batch
+    adopt_illustrations, batch_rename_illustrations, delete_illustrations, export_illustrations,
+    generate_illustration, get_deleted_illustrations, get_illustration_history, list_image_models,
+    restore_illustrations,
 };
 use commands::pollinations_auth::{
-    save_pollinations_token, get_pollinations_token, get_pollinations_token_info,
+    save_pollinations_token, get_pollinations_token_info,
     remove_pollinations_token, test_pollinations_token
 };
-use services::context::optimize_ultra_long_context_command;
 use tauri_plugin_log::{Target, TargetKind, RotationStrategy, TimezoneStrategy};
+
+/// macOS 內建的「結束」會直接終止程式，畫面來不及把稿子存完。
+/// 改成關視窗，走 useSaveBeforeClose.ts 那條先存檔的路；最後一個視窗關掉，程式就會結束。
+#[cfg(target_os = "macos")]
+fn quit_by_closing_the_window(app: &tauri::App) -> tauri::Result<()> {
+  use tauri::menu::{Menu, MenuItem};
+  use tauri::Manager;
+
+  let menu = Menu::default(app.handle())?;
+  if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+    let built_in_quit = app_menu.items()?.len() - 1;
+    app_menu.remove_at(built_in_quit)?;
+    app_menu.append(&MenuItem::with_id(app, "quit", "結束創世紀元", true, Some("Cmd+Q"))?)?;
+  }
+  app.set_menu(menu)?;
+  app.on_menu_event(|app, event| {
+    if event.id() == "quit" {
+      for window in app.webview_windows().values() {
+        if let Err(e) = window.close() {
+          log::error!("關閉視窗失敗: {}", e);
+        }
+      }
+    }
+  });
+  Ok(())
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_dialog::init())
-    .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_store::Builder::default().build())
     .setup(|app| {
+      use tauri::Manager;
+
       // 🔧 日誌系統配置 - 所有環境都啟用（v1.3.3 修復）
       // 根據編譯模式設置不同的日誌級別
       let log_level = if cfg!(debug_assertions) {
@@ -110,27 +108,27 @@ pub fn run() {
         return Err(e.into());
       }
 
+      // 畫面只能讀到插畫與垃圾桶，讀不到電腦上的其他檔案
+      for dir in [utils::app_paths::images_dir()?, utils::app_paths::trash_dir()?] {
+        app.asset_protocol_scope().allow_directory(dir, true)?;
+      }
+
+      #[cfg(target_os = "macos")]
+      quit_by_closing_the_window(app)?;
+
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![
       // System commands
       get_app_version,
-      quit_app,
       reload_app,
       show_save_dialog,
       show_open_dialog,
       open_external,
       check_for_updates,
-      download_update,
-      install_update,
-      set_auto_update,
       read_image_as_base64,
-      save_export_file,
       get_image_path,
-      get_environment_info,
-      get_secure_key,
-      set_secure_key,
-      delete_secure_key,
+      show_in_folder,
       // Log Management commands (v1.3.3)
       get_log_directory,
       open_log_directory,
@@ -150,42 +148,22 @@ pub fn run() {
       delete_chapter,
       // Character commands
       get_characters_by_project_id,
-      get_character_by_id,
       create_character,
       update_character,
       delete_character,
       create_character_relationship,
-      delete_character_relationship,
-      get_character_relationships,
-      clear_character_relationships,
       // AI commands (legacy Ollama)
       check_ollama_service,
-      get_service_status,
-      list_models,
-      get_models_info,
-      check_model_availability,
-      generate_text,
-      generate_with_context,
-      generate_with_separated_context,
-      update_ollama_config,
       // AI Providers commands (new multi-provider system)
       get_ai_providers,
       create_ai_provider,
       update_ai_provider,
       delete_ai_provider,
       test_ai_provider,
-      generate_ai_text,
+      ask_ai, generate_ai_text,
       get_supported_ai_provider_types,
       get_available_models,
-      // Context commands
-      build_context,
-      compress_context,
-      get_context_stats,
-      // Settings commands
-      get_setting,
-      set_setting,
-      get_all_settings,
-      reset_settings,
+      search_ai_models,
       // Database commands
       backup_database,
       restore_database,
@@ -206,70 +184,23 @@ pub fn run() {
       cleanup_ai_history,
       // EPUB commands
       generate_epub,
-      get_epub_exports,
-      delete_epub_export,
-      // 所有舊PDF命令已刪除 - 僅保留Chrome Headless實現
       generate_pdf_chrome,
       // Illustration commands
-      setup_character_consistency,
-      generate_consistency_report,
-      set_character_seed,
-      add_reference_image,
-      get_character_visual_traits,
-      calculate_character_similarity_matrix,
-      batch_check_project_consistency,
-      generate_batch_seeds,
+      list_image_models,
       generate_illustration,
-      generate_enhanced_illustration,
-      get_illustration_generation_status,
-      cancel_illustration_generation,
-      validate_imagen_api_connection,
-      // Free Illustration commands (Pollinations.AI)
-      generate_free_illustration,
-      test_pollinations_connection,
-      get_free_illustration_models,
+      adopt_illustrations,
       get_illustration_history,
-      repair_database_sync,
-      // 臨時圖像預覽管理
-      generate_free_illustration_to_temp,
-      confirm_temp_image_save,
-      delete_temp_image,
-      cleanup_expired_temp_images,
-      // 優化的圖像管理
-      generate_illustration_optimized,
-      confirm_illustrations,
-      add_to_collection,
-      add_to_collection_with_data,
-      // 圖片刪除管理 commands
+      export_illustrations,
       delete_illustrations,
       restore_illustrations,
       get_deleted_illustrations,
-      // 圖片重命名管理 commands
-      rename_illustration,
       batch_rename_illustrations,
-      // Gemini 插畫生成 commands
-      generate_gemini_illustration,
-      test_gemini_connection,
-      // Batch Illustration commands
-      initialize_batch_manager,
-      submit_batch_illustration_request,
-      get_batch_status,
-      cancel_batch,
-      get_batch_queue_statistics,
-      update_batch_manager_config,
-      cleanup_completed_tasks,
-      get_all_batches_summary,
-      retry_failed_tasks,
-      pause_batch,
-      resume_batch,
       // Pollinations Authentication commands
       save_pollinations_token,
-      get_pollinations_token,
       get_pollinations_token_info,
       remove_pollinations_token,
       test_pollinations_token,
       // Context Optimization commands
-      optimize_ultra_long_context_command,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

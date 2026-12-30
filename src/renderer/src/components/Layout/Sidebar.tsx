@@ -2,7 +2,9 @@ import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { toggleSidebar, openModal } from '../../store/slices/uiSlice';
-import { Icon } from '../UI/Icon';
+import { addNotification } from '../../store/slices/notificationSlice';
+import { useAIConnection } from '../../hooks/useAIConnection';
+import { Icon, type IconName } from '../UI/Icon';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -19,7 +21,7 @@ const Sidebar: React.FC = () => {
   interface MenuItem {
     id: string;
     label: string;
-    iconName: string;
+    iconName: IconName;
     iconVariant: 'outline' | 'solid';
     path?: string | null;
     disabled?: boolean;
@@ -178,10 +180,6 @@ const Sidebar: React.FC = () => {
           <div className="bg-bg-light/50 backdrop-blur-sm/50 rounded-lg p-3 card-hover animate-fade-in">
             <p className="text-xs text-gray-400 mb-1">當前專案</p>
             <p className="text-warm-gold font-medium truncate">{currentProject.name}</p>
-            <p className="text-xs text-gray-500 capitalize">{currentProject.type}</p>
-            <div className="w-full bg-bg-dark/80 rounded-full h-1 mt-2">
-              <div className="bg-gradient-to-r from-gold-500 to-gold-600 h-1 rounded-full animate-pulse" style={{ width: '60%' }} />
-            </div>
           </div>
         </div>
       )}
@@ -216,7 +214,7 @@ const Sidebar: React.FC = () => {
                         // 額外驗證路徑格式
                         if (item.path.includes('undefined') || item.path.includes('null')) {
                           log.error('Sidebar: 路徑包含無效值:', item.path);
-                          alert('路徑錯誤：專案 ID 無效，請先選擇一個有效的專案');
+                          dispatch(addNotification({ type: 'error', title: '無法打開', message: '請先選擇一個專案' }));
                           return;
                         }
                         handleNavigation(item.path);
@@ -257,29 +255,23 @@ const Sidebar: React.FC = () => {
 
 // AI 狀態指示組件
 const AIStatusIndicator: React.FC<{ collapsed: boolean }> = ({ collapsed }) => {
-  const { isOllamaConnected, availableModels, currentProviderId, providers, currentModel } = useAppSelector(state => state.ai);
+  const { currentProviderId, providers, currentModel } = useAppSelector(state => state.ai);
 
-  // 🔧 修復：使用統一的當前提供者狀態邏輯（與Dashboard一致）
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
-  const isCurrentProviderConnected = currentProviderId 
-    ? (currentProviderId === 'ollama' ? isOllamaConnected : availableModels.length > 0)
-    : false;
+  const connection = useAIConnection();
 
   return (
-    <div className={`flex items-center ${collapsed ? 'justify-center' : 'space-x-3'}`}>
-      <div className={`w-3 h-3 rounded-full ${
-        isCurrentProviderConnected ? 'bg-green-500' : 'bg-red-500'
-      }`} />
+    <div
+      className={`flex items-center ${collapsed ? 'justify-center' : 'space-x-3'}`}
+      title={connection.reason ?? undefined}
+    >
+      <div className={`w-3 h-3 rounded-full ${connection.dot}`} />
       {!collapsed && (
         <div className="flex-1 min-w-0">
           <p className="text-xs text-gray-400">AI 引擎</p>
-          <p className={`text-sm font-medium truncate ${
-            isCurrentProviderConnected ? 'text-green-400' : 'text-red-400'
-          }`}>
-            {isCurrentProviderConnected 
-              ? (currentModel || `${currentProviderName} 已連接`) 
-              : `${currentProviderName} 未連接`}
+          <p className={`text-sm font-medium truncate ${connection.tone}`}>
+            {(connection.status === 'ready' && currentModel) || `${currentProviderName} ${connection.text}`}
           </p>
         </div>
       )}

@@ -1,60 +1,210 @@
 import React from 'react';
-import * as HeroIcons from '@heroicons/react/24/outline';
-import * as HeroIconsSolid from '@heroicons/react/24/solid';
+import {
+  AcademicCapIcon as AcademicCapOutline,
+  ArchiveBoxIcon as ArchiveBoxOutline,
+  ArrowLeftIcon as ArrowLeftOutline,
+  ArrowPathIcon as ArrowPathOutline,
+  ArrowRightIcon as ArrowRightOutline,
+  ArrowTrendingDownIcon as ArrowTrendingDownOutline,
+  ArrowTrendingUpIcon as ArrowTrendingUpOutline,
+  BeakerIcon as BeakerOutline,
+  BoltIcon as BoltOutline,
+  BoltSlashIcon as BoltSlashOutline,
+  BookOpenIcon as BookOpenOutline,
+  ChartBarIcon as ChartBarOutline,
+  ChatBubbleLeftRightIcon as ChatBubbleLeftRightOutline,
+  ChatBubbleOvalLeftIcon as ChatBubbleOvalLeftOutline,
+  CheckIcon as CheckOutline,
+  CheckBadgeIcon as CheckBadgeOutline,
+  CheckCircleIcon as CheckCircleOutline,
+  ChevronDownIcon as ChevronDownOutline,
+  ChevronRightIcon as ChevronRightOutline,
+  CircleStackIcon as CircleStackOutline,
+  ClipboardDocumentIcon as ClipboardDocumentOutline,
+  ClipboardDocumentListIcon as ClipboardDocumentListOutline,
+  ClockIcon as ClockOutline,
+  CloudArrowUpIcon as CloudArrowUpOutline,
+  Cog6ToothIcon as Cog6ToothOutline,
+  CommandLineIcon as CommandLineOutline,
+  CpuChipIcon as CpuChipOutline,
+  DocumentIcon as DocumentOutline,
+  DocumentArrowDownIcon as DocumentArrowDownOutline,
+  DocumentTextIcon as DocumentTextOutline,
+  ExclamationCircleIcon as ExclamationCircleOutline,
+  ExclamationTriangleIcon as ExclamationTriangleOutline,
+  FaceSmileIcon as FaceSmileOutline,
+  FolderIcon as FolderOutline,
+  FolderArrowDownIcon as FolderArrowDownOutline,
+  FolderOpenIcon as FolderOpenOutline,
+  HandRaisedIcon as HandRaisedOutline,
+  HeartIcon as HeartOutline,
+  HomeIcon as HomeOutline,
+  InformationCircleIcon as InformationCircleOutline,
+  LanguageIcon as LanguageOutline,
+  LightBulbIcon as LightBulbOutline,
+  LockClosedIcon as LockClosedOutline,
+  MagnifyingGlassIcon as MagnifyingGlassOutline,
+  MinusIcon as MinusOutline,
+  MusicalNoteIcon as MusicalNoteOutline,
+  PaintBrushIcon as PaintBrushOutline,
+  PencilSquareIcon as PencilSquareOutline,
+  PhoneIcon as PhoneOutline,
+  PhotoIcon as PhotoOutline,
+  QuestionMarkCircleIcon as QuestionMarkCircleOutline,
+  RocketLaunchIcon as RocketLaunchOutline,
+  ScaleIcon as ScaleOutline,
+  SparklesIcon as SparklesOutline,
+  Squares2X2Icon as Squares2X2Outline,
+  StarIcon as StarOutline,
+  TrashIcon as TrashOutline,
+  TrophyIcon as TrophyOutline,
+  UserIcon as UserOutline,
+  UserGroupIcon as UserGroupOutline,
+  ViewfinderCircleIcon as ViewfinderCircleOutline,
+  XCircleIcon as XCircleOutline,
+} from '@heroicons/react/24/outline';
+import {
+  AcademicCapIcon as AcademicCapSolid,
+  ArchiveBoxIcon as ArchiveBoxSolid,
+  ArrowLeftIcon as ArrowLeftSolid,
+  ArrowPathIcon as ArrowPathSolid,
+  ArrowRightIcon as ArrowRightSolid,
+  ArrowTrendingDownIcon as ArrowTrendingDownSolid,
+  ArrowTrendingUpIcon as ArrowTrendingUpSolid,
+  BeakerIcon as BeakerSolid,
+  BoltIcon as BoltSolid,
+  BoltSlashIcon as BoltSlashSolid,
+  BookOpenIcon as BookOpenSolid,
+  ChartBarIcon as ChartBarSolid,
+  ChatBubbleLeftRightIcon as ChatBubbleLeftRightSolid,
+  ChatBubbleOvalLeftIcon as ChatBubbleOvalLeftSolid,
+  CheckIcon as CheckSolid,
+  CheckBadgeIcon as CheckBadgeSolid,
+  CheckCircleIcon as CheckCircleSolid,
+  ChevronDownIcon as ChevronDownSolid,
+  ChevronRightIcon as ChevronRightSolid,
+  CircleStackIcon as CircleStackSolid,
+  ClipboardDocumentIcon as ClipboardDocumentSolid,
+  ClipboardDocumentListIcon as ClipboardDocumentListSolid,
+  ClockIcon as ClockSolid,
+  CloudArrowUpIcon as CloudArrowUpSolid,
+  Cog6ToothIcon as Cog6ToothSolid,
+  CommandLineIcon as CommandLineSolid,
+  CpuChipIcon as CpuChipSolid,
+  DocumentIcon as DocumentSolid,
+  DocumentArrowDownIcon as DocumentArrowDownSolid,
+  DocumentTextIcon as DocumentTextSolid,
+  ExclamationCircleIcon as ExclamationCircleSolid,
+  ExclamationTriangleIcon as ExclamationTriangleSolid,
+  FaceSmileIcon as FaceSmileSolid,
+  FolderIcon as FolderSolid,
+  FolderArrowDownIcon as FolderArrowDownSolid,
+  FolderOpenIcon as FolderOpenSolid,
+  HandRaisedIcon as HandRaisedSolid,
+  HeartIcon as HeartSolid,
+  HomeIcon as HomeSolid,
+  InformationCircleIcon as InformationCircleSolid,
+  LanguageIcon as LanguageSolid,
+  LightBulbIcon as LightBulbSolid,
+  LockClosedIcon as LockClosedSolid,
+  MagnifyingGlassIcon as MagnifyingGlassSolid,
+  MinusIcon as MinusSolid,
+  MusicalNoteIcon as MusicalNoteSolid,
+  PaintBrushIcon as PaintBrushSolid,
+  PencilSquareIcon as PencilSquareSolid,
+  PhoneIcon as PhoneSolid,
+  PhotoIcon as PhotoSolid,
+  QuestionMarkCircleIcon as QuestionMarkCircleSolid,
+  RocketLaunchIcon as RocketLaunchSolid,
+  ScaleIcon as ScaleSolid,
+  SparklesIcon as SparklesSolid,
+  Squares2X2Icon as Squares2X2Solid,
+  StarIcon as StarSolid,
+  TrashIcon as TrashSolid,
+  TrophyIcon as TrophySolid,
+  UserIcon as UserSolid,
+  UserGroupIcon as UserGroupSolid,
+  ViewfinderCircleIcon as ViewfinderCircleSolid,
+  XCircleIcon as XCircleSolid,
+} from '@heroicons/react/24/solid';
+
+/** 只收用到的圖示。整套匯入會把一千多個圖示都打包進主程式 */
+const ICONS = {
+  AcademicCap: { outline: AcademicCapOutline, solid: AcademicCapSolid },
+  ArchiveBox: { outline: ArchiveBoxOutline, solid: ArchiveBoxSolid },
+  ArrowLeft: { outline: ArrowLeftOutline, solid: ArrowLeftSolid },
+  ArrowPath: { outline: ArrowPathOutline, solid: ArrowPathSolid },
+  ArrowRight: { outline: ArrowRightOutline, solid: ArrowRightSolid },
+  ArrowTrendingDown: { outline: ArrowTrendingDownOutline, solid: ArrowTrendingDownSolid },
+  ArrowTrendingUp: { outline: ArrowTrendingUpOutline, solid: ArrowTrendingUpSolid },
+  Beaker: { outline: BeakerOutline, solid: BeakerSolid },
+  Bolt: { outline: BoltOutline, solid: BoltSolid },
+  BoltSlash: { outline: BoltSlashOutline, solid: BoltSlashSolid },
+  BookOpen: { outline: BookOpenOutline, solid: BookOpenSolid },
+  ChartBar: { outline: ChartBarOutline, solid: ChartBarSolid },
+  ChatBubbleLeftRight: { outline: ChatBubbleLeftRightOutline, solid: ChatBubbleLeftRightSolid },
+  ChatBubbleOvalLeft: { outline: ChatBubbleOvalLeftOutline, solid: ChatBubbleOvalLeftSolid },
+  Check: { outline: CheckOutline, solid: CheckSolid },
+  CheckBadge: { outline: CheckBadgeOutline, solid: CheckBadgeSolid },
+  CheckCircle: { outline: CheckCircleOutline, solid: CheckCircleSolid },
+  ChevronDown: { outline: ChevronDownOutline, solid: ChevronDownSolid },
+  ChevronRight: { outline: ChevronRightOutline, solid: ChevronRightSolid },
+  CircleStack: { outline: CircleStackOutline, solid: CircleStackSolid },
+  ClipboardDocument: { outline: ClipboardDocumentOutline, solid: ClipboardDocumentSolid },
+  ClipboardDocumentList: { outline: ClipboardDocumentListOutline, solid: ClipboardDocumentListSolid },
+  Clock: { outline: ClockOutline, solid: ClockSolid },
+  CloudArrowUp: { outline: CloudArrowUpOutline, solid: CloudArrowUpSolid },
+  Cog6Tooth: { outline: Cog6ToothOutline, solid: Cog6ToothSolid },
+  CommandLine: { outline: CommandLineOutline, solid: CommandLineSolid },
+  CpuChip: { outline: CpuChipOutline, solid: CpuChipSolid },
+  Document: { outline: DocumentOutline, solid: DocumentSolid },
+  DocumentArrowDown: { outline: DocumentArrowDownOutline, solid: DocumentArrowDownSolid },
+  DocumentText: { outline: DocumentTextOutline, solid: DocumentTextSolid },
+  ExclamationCircle: { outline: ExclamationCircleOutline, solid: ExclamationCircleSolid },
+  ExclamationTriangle: { outline: ExclamationTriangleOutline, solid: ExclamationTriangleSolid },
+  FaceSmile: { outline: FaceSmileOutline, solid: FaceSmileSolid },
+  Folder: { outline: FolderOutline, solid: FolderSolid },
+  FolderArrowDown: { outline: FolderArrowDownOutline, solid: FolderArrowDownSolid },
+  FolderOpen: { outline: FolderOpenOutline, solid: FolderOpenSolid },
+  HandRaised: { outline: HandRaisedOutline, solid: HandRaisedSolid },
+  Heart: { outline: HeartOutline, solid: HeartSolid },
+  Home: { outline: HomeOutline, solid: HomeSolid },
+  InformationCircle: { outline: InformationCircleOutline, solid: InformationCircleSolid },
+  Language: { outline: LanguageOutline, solid: LanguageSolid },
+  LightBulb: { outline: LightBulbOutline, solid: LightBulbSolid },
+  LockClosed: { outline: LockClosedOutline, solid: LockClosedSolid },
+  MagnifyingGlass: { outline: MagnifyingGlassOutline, solid: MagnifyingGlassSolid },
+  Minus: { outline: MinusOutline, solid: MinusSolid },
+  MusicalNote: { outline: MusicalNoteOutline, solid: MusicalNoteSolid },
+  PaintBrush: { outline: PaintBrushOutline, solid: PaintBrushSolid },
+  PencilSquare: { outline: PencilSquareOutline, solid: PencilSquareSolid },
+  Phone: { outline: PhoneOutline, solid: PhoneSolid },
+  Photo: { outline: PhotoOutline, solid: PhotoSolid },
+  QuestionMarkCircle: { outline: QuestionMarkCircleOutline, solid: QuestionMarkCircleSolid },
+  RocketLaunch: { outline: RocketLaunchOutline, solid: RocketLaunchSolid },
+  Scale: { outline: ScaleOutline, solid: ScaleSolid },
+  Sparkles: { outline: SparklesOutline, solid: SparklesSolid },
+  Squares2X2: { outline: Squares2X2Outline, solid: Squares2X2Solid },
+  Star: { outline: StarOutline, solid: StarSolid },
+  Trash: { outline: TrashOutline, solid: TrashSolid },
+  Trophy: { outline: TrophyOutline, solid: TrophySolid },
+  User: { outline: UserOutline, solid: UserSolid },
+  UserGroup: { outline: UserGroupOutline, solid: UserGroupSolid },
+  ViewfinderCircle: { outline: ViewfinderCircleOutline, solid: ViewfinderCircleSolid },
+  XCircle: { outline: XCircleOutline, solid: XCircleSolid },
+};
+
+export type IconName = keyof typeof ICONS;
 
 interface IconProps {
-  name: string;
+  name: IconName;
   variant?: 'outline' | 'solid';
   className?: string;
   onClick?: () => void;
   title?: string;
 }
 
-/**
- * Icon 組件 - 統一的圖標介面
- *
- * 使用 Heroicons 作為圖標來源,提供統一的 API
- *
- * @example
- * // Outline 風格(預設)
- * <Icon name="Check" className="w-5 h-5 text-green-500" />
- *
- * // Solid 風格
- * <Icon name="CheckCircle" variant="solid" className="w-6 h-6 text-warm-gold" />
- *
- * // 可點擊圖標
- * <Icon name="X" onClick={handleClose} className="w-4 h-4 cursor-pointer hover:text-red-500" />
- */
-export const Icon: React.FC<IconProps> = ({
-  name,
-  variant = 'outline',
-  className = 'w-5 h-5',
-  onClick,
-  title,
-}) => {
-  // 根據 variant 選擇圖標集
-  const icons = variant === 'solid' ? HeroIconsSolid : HeroIcons;
-
-  // 構建圖標組件名稱 (例如: "Check" -> "CheckIcon")
-  const iconName = `${name}Icon`;
-  const IconComponent = icons[iconName as keyof typeof icons] as React.ComponentType<{
-    className?: string;
-    onClick?: () => void;
-    title?: string;
-  }>;
-
-  // 如果找不到圖標,顯示警告並返回 null
-  if (!IconComponent) {
-    console.warn(`[Icon] Icon "${name}" not found in Heroicons ${variant} set`);
-    return null;
-  }
-
-  return <IconComponent className={className} onClick={onClick} title={title} />;
+export const Icon: React.FC<IconProps> = ({ name, variant = 'outline', className = 'w-5 h-5', onClick, title }) => {
+  const Shape = ICONS[name][variant];
+  return <Shape className={className} onClick={onClick} title={title} />;
 };
-
-// 常用圖標的便捷導出
-export const CheckIcon = (props: Omit<IconProps, 'name'>) => <Icon name="Check" {...props} />;
-export const XIcon = (props: Omit<IconProps, 'name'>) => <Icon name="XMark" {...props} />;
-export const AlertIcon = (props: Omit<IconProps, 'name'>) => <Icon name="ExclamationTriangle" {...props} />;
-export const InfoIcon = (props: Omit<IconProps, 'name'>) => <Icon name="InformationCircle" {...props} />;
-export const SettingsIcon = (props: Omit<IconProps, 'name'>) => <Icon name="Cog6Tooth" {...props} />;

@@ -35,42 +35,26 @@ const FONT_MEDIA_TYPE: &str = "application/vnd.ms-opentype";
 
 /// EPUB 產生選項。
 ///
-/// 整個 struct 標 `#[serde(default)]`：前端送來的形狀不只一種，缺欄位就整個
-/// 反序列化失敗、連帶匯出功能全壞。`api/tauri.ts` 的 fallback 只送
-/// `include_cover` / `font_family` / `chapter_break_style` 三個欄位，
-/// `epubService.ts` 送七個，兩邊都少於這裡的欄位數。缺的部分一律取
-/// `Default` 的值，與下方 `impl Default` 是同一份定義。
+/// 缺少的欄位取 `Default` 的值，不會因為少一個欄位就整個匯出失敗。
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EPubGenerationOptions {
     pub include_cover: bool,
-    pub custom_css: Option<String>,
     pub font_family: String,
-    pub chapter_break_style: String,
     pub author: Option<String>,
     /// 是否把內文字型嵌進 EPUB
     pub embed_font: bool,
-    // === AI 插畫整合選項 ===
     pub include_illustrations: bool,
-    pub illustration_layout: String, // "gallery", "inline", "chapter_start"
-    pub illustration_quality: String, // "original", "compressed"
-    pub character_filter: Option<Vec<String>>, // 特定角色篩選
 }
 
 impl Default for EPubGenerationOptions {
     fn default() -> Self {
         Self {
             include_cover: true,
-            custom_css: None,
             font_family: "Noto Sans TC".to_string(),
-            chapter_break_style: "page-break".to_string(),
             author: None,
             embed_font: true,
-            // AI 插畫預設選項
             include_illustrations: true,
-            illustration_layout: "gallery".to_string(),
-            illustration_quality: "original".to_string(),
-            character_filter: None,
         }
     }
 }
@@ -85,30 +69,12 @@ pub struct EPubResult {
     pub error_message: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct EPubExportRecord {
-    pub id: String,
-    pub project_id: String,
-    pub title: String,
-    pub file_path: String,
-    pub file_size: i64,
-    pub chapter_count: i32,
-    pub format_settings: String, // JSON string
-    pub export_status: String,
-    pub created_at: String,
-    pub downloaded_at: Option<String>,
-}
-
 // === AI 插畫相關結構 ===
 
 #[derive(Debug, Clone)]
 pub struct IllustrationFile {
     pub file_path: PathBuf,
     pub filename: String,
-    #[allow(dead_code)]
-    pub character_names: Vec<String>,
-    #[allow(dead_code)]
-    pub generation_time: Option<String>,
 }
 
 /// 將字串跳脫為可安全插入 XML/XHTML 的文字
@@ -219,8 +185,6 @@ pub(crate) fn scan_project_illustrations(project_id: &str) -> Result<Vec<Illustr
         illustrations.push(IllustrationFile {
             file_path: path.clone(),
             filename: filename_str,
-            character_names: Vec::new(), // 暫時為空，後續可以從檔名或元資料解析
-            generation_time: None,
         });
     }
 
@@ -240,7 +204,7 @@ fn add_illustrations_to_epub<W: Write + std::io::Seek>(
     zip: &mut ZipWriter<W>,
     illustrations: &[IllustrationFile],
 ) -> Result<Vec<String>, String> {
-    let zip_options = zip::write::FileOptions::default()
+    let zip_options = zip::write::SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated);
     
     let mut added_files = Vec::new();
@@ -259,7 +223,6 @@ fn add_illustrations_to_epub<W: Write + std::io::Seek>(
         zip.start_file(&epub_path, zip_options)
             .map_err(|e| format!("建立插畫檔案失敗 {}: {}", epub_filename, e))?;
 
-        // 圖片壓縮尚未實作，illustration_quality 目前不影響輸出內容
         zip.write_all(&image_data)
             .map_err(|e| format!("寫入插畫檔案失敗 {}: {}", epub_filename, e))?;
 
@@ -412,8 +375,7 @@ pub async fn generate_epub(
     
     // 4. 準備 EPUB 生成參數
     let epub_title = project.name.clone();
-    let epub_author = options.author.clone()
-        .unwrap_or_else(|| "創世紀元用戶".to_string());
+    let epub_author = author_name(options.author.as_deref());
     
     // 5. 生成 EPUB 檔案
     // 匯出識別碼需在產生檔案前決定：檔名會帶上它，避免重複匯出互相覆寫
@@ -428,53 +390,9 @@ pub async fn generate_epub(
         &options,
     ).await?;
 
-    // 6. 記錄匯出歷史
-    let export_record = EPubExportRecord {
-        id: export_id,
-        project_id: projectId.clone(),
-        title: epub_title.clone(),
-        file_path: epub_result.file_path.clone(),
-        file_size: epub_result.file_size as i64,
-        chapter_count: chapters.len() as i32,
-        format_settings: serde_json::to_string(&options)
-            .map_err(|e| format!("序列化設定失敗: {}", e))?,
-        export_status: "completed".to_string(),
-        created_at: chrono::Utc::now().to_rfc3339(),
-        downloaded_at: None,
-    };
-    
-    // 儲存記錄 (重新連接資料庫)
-    {
-        let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-        let conn = db.lock().map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
-        save_epub_export_record(&*conn, &export_record)?;
-    }
-    
     log::info!("EPUB 生成完成: {}", epub_result.file_path);
     
     Ok(epub_result)
-}
-
-/// 取得專案的 EPUB 匯出歷史
-#[tauri::command]
-pub async fn get_epub_exports(
-    #[allow(non_snake_case)]
-    projectId: String,
-) -> Result<Vec<EPubExportRecord>, String> {
-    let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-    let conn = db.lock().map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
-    get_epub_export_history(&*conn, &projectId)
-}
-
-/// 刪除 EPUB 匯出記錄
-#[tauri::command]
-pub async fn delete_epub_export(
-    #[allow(non_snake_case)]
-    exportId: String,
-) -> Result<(), String> {
-    let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-    let conn = db.lock().map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
-    delete_epub_export_record(&*conn, &exportId)
 }
 
 // ============ 輔助函數 ============
@@ -493,12 +411,18 @@ fn convert_chapters_to_html(chapters: &[Chapter]) -> Result<Vec<(String, String)
     Ok(html_chapters)
 }
 
+fn author_name(typed: Option<&str>) -> String {
+    match typed.unwrap_or_default().trim() {
+        "" => "創世紀元用戶".to_string(),
+        name => name.to_string(),
+    }
+}
+
 /// 轉換 Slate.js JSON 內容為 HTML
-fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
-    // 偵錯日誌
-    log::debug!("轉換 Slate.js 內容，長度 {} 位元組", slate_json.len());
-    
-    // 解析 Slate.js JSON
+pub(crate) fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
+    if slate_json.trim().is_empty() {
+        return Ok(String::new());
+    }
     let slate_value: serde_json::Value = serde_json::from_str(slate_json)
         .map_err(|e| format!("解析 Slate.js 內容失敗: {}", e))?;
     
@@ -506,7 +430,6 @@ fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
     let html = if slate_value.is_array() {
         let array = slate_value.as_array().unwrap();
         if array.is_empty() {
-            log::debug!("Slate.js 內容為空陣列");
             return Ok(String::new());
         }
         
@@ -522,7 +445,6 @@ fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
         slate_to_html_recursive(&slate_value)?
     };
     
-    log::debug!("生成的 HTML 長度: {} 字元", html.len());
     Ok(html)
 }
 
@@ -595,11 +517,11 @@ fn write_epub_archive<W: Write + std::io::Seek>(
 
     
     // 設置壓縮方法
-    let options_zip = zip::write::FileOptions::default()
+    let options_zip = zip::write::SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated);
     
     // 1. 添加 mimetype 檔案（必須是第一個，且不壓縮）
-    zip.start_file("mimetype", zip::write::FileOptions::default().compression_method(CompressionMethod::Stored))
+    zip.start_file("mimetype", zip::write::SimpleFileOptions::default().compression_method(CompressionMethod::Stored))
         .map_err(|e| format!("建立 mimetype 失敗: {}", e))?;
     zip.write_all(b"application/epub+zip")
         .map_err(|e| format!("寫入 mimetype 失敗: {}", e))?;
@@ -693,13 +615,6 @@ fn write_epub_archive<W: Write + std::io::Seek>(
         let _added_files = add_illustrations_to_epub(zip, scanned_illustrations)?;
 
         // 內嵌與章節開頭模式尚未實作，一律回退為集錦模式
-        if !matches!(options.illustration_layout.as_str(), "gallery") {
-            log::info!(
-                "插畫佈局模式 {} 尚未實作，改用集錦模式",
-                options.illustration_layout
-            );
-        }
-
         zip.start_file("OEBPS/illustrations.xhtml", options_zip)
             .map_err(|e| format!("建立插畫集錦頁面失敗: {}", e))?;
         let gallery_html = generate_illustrations_gallery_xhtml(illustration_files);
@@ -815,101 +730,6 @@ async fn generate_epub_file(
         success: true,
         error_message: None,
     })
-}
-
-/// 儲存 EPUB 匯出記錄到資料庫
-fn save_epub_export_record(conn: &rusqlite::Connection, record: &EPubExportRecord) -> Result<(), String> {
-    conn.execute(
-        "INSERT INTO epub_exports (
-            id, project_id, title, file_path, file_size, chapter_count,
-            format_settings, export_status, created_at, downloaded_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        rusqlite::params![
-            record.id,
-            record.project_id,
-            record.title,
-            record.file_path,
-            record.file_size,
-            record.chapter_count,
-            record.format_settings,
-            record.export_status,
-            record.created_at,
-            record.downloaded_at
-        ]
-    )
-    .map_err(|e| format!("儲存 EPUB 匯出記錄失敗: {}", e))?;
-    
-    Ok(())
-}
-
-/// 取得 EPUB 匯出歷史
-fn get_epub_export_history(conn: &rusqlite::Connection, project_id: &str) -> Result<Vec<EPubExportRecord>, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, project_id, title, file_path, file_size, chapter_count,
-                   format_settings, export_status, created_at, downloaded_at
-            FROM epub_exports 
-            WHERE project_id = ?1 
-            ORDER BY created_at DESC"
-        )
-        .map_err(|e| format!("準備查詢語句失敗: {}", e))?;
-    
-    let export_iter = stmt
-        .query_map([project_id], |row| {
-            Ok(EPubExportRecord {
-                id: row.get(0)?,
-                project_id: row.get(1)?,
-                title: row.get(2)?,
-                file_path: row.get(3)?,
-                file_size: row.get(4)?,
-                chapter_count: row.get(5)?,
-                format_settings: row.get(6)?,
-                export_status: row.get(7)?,
-                created_at: row.get(8)?,
-                downloaded_at: row.get(9)?,
-            })
-        })
-        .map_err(|e| format!("查詢 EPUB 匯出記錄失敗: {}", e))?;
-    
-    let mut exports = Vec::new();
-    for export in export_iter {
-        exports.push(export.map_err(|e| format!("處理匯出記錄失敗: {}", e))?);
-    }
-    
-    Ok(exports)
-}
-
-/// 刪除 EPUB 匯出記錄
-fn delete_epub_export_record(conn: &rusqlite::Connection, export_id: &str) -> Result<(), String> {
-    // 先取得檔案路徑以便刪除實際檔案
-    let file_path: Result<String, _> = conn.query_row(
-        "SELECT file_path FROM epub_exports WHERE id = ?1",
-        [export_id],
-        |row| row.get(0)
-    );
-    
-    // 刪除資料庫記錄
-    let rows_affected = conn
-        .execute("DELETE FROM epub_exports WHERE id = ?1", [export_id])
-        .map_err(|e| format!("刪除 EPUB 匯出記錄失敗: {}", e))?;
-    
-    if rows_affected == 0 {
-        return Err("EPUB 匯出記錄不存在".to_string());
-    }
-    
-    // 嘗試刪除實際檔案（如果取得到路徑）
-    if let Ok(path) = file_path {
-        if std::path::Path::new(&path).exists() {
-            if let Err(e) = std::fs::remove_file(&path) {
-                log::warn!("刪除 EPUB 檔案失敗: {} ({})", path, e);
-                // 不拋出錯誤，因為資料庫記錄已經刪除
-            } else {
-                log::info!("已刪除 EPUB 檔案: {}", path);
-            }
-        }
-    }
-    
-    Ok(())
 }
 
 // ============ EPUB 生成輔助函數 ============
@@ -1221,7 +1041,7 @@ li {{
     font-weight: bold;
     color: #D4AF37;
     margin: 2em 0 1.5em 0;
-    {}
+    page-break-before: always;
 }}
 
 .cover-page {{
@@ -1266,12 +1086,7 @@ li {{
 }}
 "#,
     font_face,
-    font_stack,
-    if options.chapter_break_style == "page-break" {
-        "page-break-before: always;" 
-    } else { 
-        "" 
-    }
+    font_stack
     )
 }
 
@@ -1456,6 +1271,31 @@ mod tests {
     }
 
     #[test]
+    fn illustrations_are_written_into_the_book_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let files: Vec<IllustrationFile> = ["城.png", "海.webp"]
+            .iter()
+            .map(|name| {
+                let file_path = dir.path().join(name);
+                std::fs::write(&file_path, name).unwrap();
+                IllustrationFile { file_path, filename: name.to_string() }
+            })
+            .collect();
+
+        let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let names = add_illustrations_to_epub(&mut zip, &files).unwrap();
+        assert_eq!(names, ["illustration_001.png", "illustration_002.webp"]);
+
+        let mut book = zip::ZipArchive::new(zip.finish().unwrap()).unwrap();
+        for (name, original) in names.iter().zip(&files) {
+            let mut written = String::new();
+            let mut entry = book.by_name(&format!("OEBPS/images/{}", name)).unwrap();
+            std::io::Read::read_to_string(&mut entry, &mut written).unwrap();
+            assert_eq!(written, original.filename);
+        }
+    }
+
+    #[test]
     fn manifest_href_matches_the_filename_written_into_the_zip() {
         // manifest 的 href 與實際寫入 ZIP 的名稱由同一個函式產生，
         // 這裡把兩邊都跑一次確認沒有分岔——分岔的 EPUB 會開起來缺圖
@@ -1463,14 +1303,10 @@ mod tests {
             IllustrationFile {
                 file_path: PathBuf::from("/tmp/圖 & 片.PNG"),
                 filename: "圖 & 片.PNG".to_string(),
-                character_names: Vec::new(),
-                generation_time: None,
             },
             IllustrationFile {
                 file_path: PathBuf::from("/tmp/b.webp"),
                 filename: "b.webp".to_string(),
-                character_names: Vec::new(),
-                generation_time: None,
             },
         ];
 
@@ -1546,51 +1382,23 @@ mod tests {
     // === 內嵌字型 ===
 
     #[test]
-    fn every_options_shape_the_frontend_sends_deserializes() {
-        // 前端有兩個呼叫點，送出的形狀不同，兩邊的欄位數都少於 struct。
-        // 任何一種反序列化失敗，該路徑的 EPUB 匯出就整個壞掉而且無從察覺——
-        // 只驗其中一種形狀會漏掉另一條路徑。
+    fn a_blank_author_falls_back_to_the_promised_name() {
+        assert_eq!(author_name(Some("  ")), "創世紀元用戶");
+        assert_eq!(author_name(None), "創世紀元用戶");
+        assert_eq!(author_name(Some(" 林 ")), "林");
+    }
 
-        // 形狀一：epubService.ts 組出的七個欄位，沒有 embed_font
-        let from_service = r#"{
-            "include_cover": true,
-            "font_family": "Noto Sans TC",
-            "chapter_break_style": "page-break",
-            "custom_css": "body { margin: 0; }",
-            "include_illustrations": true,
-            "illustration_layout": "gallery",
-            "illustration_quality": "original"
-        }"#;
+    #[test]
+    fn options_from_the_dialog_are_respected_and_missing_ones_have_defaults() {
+        let sent: EPubGenerationOptions = serde_json::from_str(
+            r#"{"include_cover":false,"author":"","include_illustrations":false,"embed_font":false,"font_family":"PingFang TC"}"#,
+        )
+        .unwrap();
+        assert!(!sent.include_cover && !sent.include_illustrations && !sent.embed_font);
+        assert_eq!(sent.font_family, "PingFang TC");
 
-        let options: EPubGenerationOptions =
-            serde_json::from_str(from_service).expect("epubService.ts 的形狀必須能反序列化");
-        assert!(
-            options.embed_font,
-            "欄位缺席時應預設開啟內嵌，否則新功能對現有前端形同不存在"
-        );
-        // 確認不是整個 struct 都走了預設值——那樣上面那條斷言就沒有意義
-        assert_eq!(options.font_family, "Noto Sans TC");
-        assert!(options.include_illustrations);
-
-        // 形狀二：api/tauri.ts 在呼叫端沒給 options 時使用的 fallback，只有三個欄位。
-        // 三個插畫欄位都不在裡面，少了 struct 層級的 serde default 這條路徑會直接失敗。
-        let fallback = r#"{
-            "include_cover": true,
-            "font_family": "Noto Sans TC",
-            "chapter_break_style": "page-break"
-        }"#;
-
-        let options: EPubGenerationOptions =
-            serde_json::from_str(fallback).expect("tauri.ts 的 fallback 形狀必須能反序列化");
-        assert!(options.embed_font);
-        assert_eq!(
-            options.illustration_layout, "gallery",
-            "缺席欄位要取 Default 的值"
-        );
-        assert_eq!(
-            options.chapter_break_style, "page-break",
-            "有給的欄位不能被預設值蓋掉"
-        );
+        let missing: EPubGenerationOptions = serde_json::from_str("{}").unwrap();
+        assert!(missing.include_cover && missing.include_illustrations && missing.embed_font);
     }
 
     /// 解析 manifest 宣告的所有 href
@@ -1662,7 +1470,7 @@ mod tests {
         let cursor = zip.finish().expect("ZIP 收尾失敗");
 
         let mut archive = ZipArchive::new(cursor).expect("產出的不是合法 ZIP");
-        let file_names: Vec<String> = archive.file_names().map(str::to_string).collect();
+        let file_names: Vec<String> = archive.file_names().map(|name| name.unwrap().into_owned()).collect();
         let content_opf = read_zip_entry(&mut archive, "OEBPS/content.opf");
         let styles_css = read_zip_entry(&mut archive, "OEBPS/styles.css");
 

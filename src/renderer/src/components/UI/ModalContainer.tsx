@@ -1,28 +1,25 @@
-import React, { useCallback } from 'react';
+import React, { lazy, Suspense, useCallback } from 'react';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { updateChapter, Chapter } from '../../store/slices/chaptersSlice';
-import CreateProjectModal from '../Modals/CreateProjectModal';
-import ProjectManageModal from '../Modals/ProjectManageModal';
-import ImportProjectModal from '../Modals/ImportProjectModal';
-import DeleteProjectModal from '../Modals/DeleteProjectModal';
-import ChapterManageModal from '../Modals/ChapterManageModal';
-import CreateChapterModal from '../Modals/CreateChapterModal';
-import AISettingsModal from '../Modals/AISettingsModal';
-import TemplateManagerModal from '../Modals/TemplateManagerModal';
-import TemplateApplicationModal from '../Modals/TemplateApplicationModal';
-import SelectProjectForCharactersModal from '../Modals/SelectProjectForCharactersModal';
-import SelectProjectForPlotAnalysisModal from '../Modals/SelectProjectForPlotAnalysisModal';
-import BackupManagerModal from '../Modals/BackupManagerModal';
-import HelpCenterModal from '../Modals/HelpCenterModal';
-import UpdateManagerModal from '../Modals/UpdateManagerModal';
-import EPubGenerationModal from '../Modals/EPubGenerationModal';
-import PDFGenerationModal from '../Modals/PDFGenerationModal';
-import AiIllustrationModal from '../Modals/AiIllustrationModal';
-import CharacterAnalysisModal from '../Modals/CharacterAnalysisModal';
-import PlotAnalysisModal from '../Modals/PlotAnalysisModal';
 import { createLogger } from '../../utils/logger';
 
-// 創建模組專用 logger
+const CreateProjectModal = lazy(() => import('../Modals/CreateProjectModal'));
+const ProjectManageModal = lazy(() => import('../Modals/ProjectManageModal'));
+const DeleteProjectModal = lazy(() => import('../Modals/DeleteProjectModal'));
+const ChapterManageModal = lazy(() => import('../Modals/ChapterManageModal'));
+const CreateChapterModal = lazy(() => import('../Modals/CreateChapterModal'));
+const AISettingsModal = lazy(() => import('../Modals/AISettingsModal'));
+const TemplateManagerModal = lazy(() => import('../Modals/TemplateManagerModal'));
+const TemplateApplicationModal = lazy(() => import('../Modals/TemplateApplicationModal'));
+const SelectProjectModal = lazy(() => import('../Modals/SelectProjectModal'));
+const BackupManagerModal = lazy(() => import('../Modals/BackupManagerModal'));
+const HelpCenterModal = lazy(() => import('../Modals/HelpCenterModal'));
+const EPubGenerationModal = lazy(() => import('../Modals/EPubGenerationModal'));
+const PDFGenerationModal = lazy(() => import('../Modals/PDFGenerationModal'));
+const AiIllustrationModal = lazy(() => import('../Modals/AiIllustrationModal'));
+const CharacterAnalysisModal = lazy(() => import('../Modals/CharacterAnalysisModal'));
+const PlotAnalysisModal = lazy(() => import('../Modals/PlotAnalysisModal'));
+
 const log = createLogger('ModalContainer');
 
 const ModalContainer: React.FC = () => {
@@ -30,18 +27,6 @@ const ModalContainer: React.FC = () => {
   const { modals, selectedTemplate } = useAppSelector(state => state.ui);
   const { currentProject } = useAppSelector(state => state.projects);
   const { currentChapter, chapters } = useAppSelector(state => state.chapters);
-
-  // 調試日誌：追蹤 modal 狀態變化
-  React.useEffect(() => {
-    log.debug('🔄 [ModalContainer] Modal 狀態更新:', {
-      aiIllustration: modals.aiIllustration,
-      allModals: modals
-    });
-    
-    // 強制顯示當前所有 modal 狀態
-    log.debug('🎯 [ModalContainer] 當前所有 modal 狀態:', JSON.stringify(modals, null, 2));
-  }, [modals]);
-
 
   // 章節重新排序處理函數（使用 useCallback 避免無限重新渲染）
   const handleReorderChapters = useCallback(async (reorderedChapters: Chapter[]) => {
@@ -60,10 +45,9 @@ const ModalContainer: React.FC = () => {
   }, [dispatch]);
 
   return (
-    <>
+    <Suspense fallback={null}>
       {modals.createProject && <CreateProjectModal />}
       {modals.projectManage && currentProject && <ProjectManageModal project={currentProject} />}
-      {modals.importProject && <ImportProjectModal />}
       {modals.deleteProject && <DeleteProjectModal />}
       {modals.chapterManage && currentChapter && (
         <ChapterManageModal 
@@ -81,11 +65,10 @@ const ModalContainer: React.FC = () => {
       {modals.aiSettings && <AISettingsModal />}
       {modals.templateManager && <TemplateManagerModal />}
       {modals.templateApplication && selectedTemplate && <TemplateApplicationModal template={selectedTemplate} />}
-      {modals.selectProjectForCharacters && <SelectProjectForCharactersModal />}
-      {modals.selectProjectForPlotAnalysis && <SelectProjectForPlotAnalysisModal />}
+      {modals.selectProjectForCharacters && <SelectProjectModal purpose="selectProjectForCharacters" />}
+      {modals.selectProjectForPlotAnalysis && <SelectProjectModal purpose="selectProjectForPlotAnalysis" />}
       {modals.backupManager && <BackupManagerModal />}
       {modals.helpCenter && <HelpCenterModal />}
-      {modals.updateManager && <UpdateManagerModal />}
       {modals.epubGeneration && <EPubGenerationModal />}
       {modals.pdfGeneration && <PDFGenerationModal />}
       {modals.aiIllustration && <AiIllustrationModal />}
@@ -98,12 +81,11 @@ const ModalContainer: React.FC = () => {
       )}
       {modals.plotAnalysis && currentProject && currentChapter && (
         <PlotAnalysisModal
-          projectId={currentProject.id}
           chapters={chapters}
           currentChapter={currentChapter}
         />
       )}
-    </>
+    </Suspense>
   );
 };
 

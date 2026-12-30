@@ -6,7 +6,7 @@ authors = ["Genesis Chronicle Team"]
 license = "MIT"
 repository = ""
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.88"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -26,7 +26,6 @@ log = "0.4"
 tauri = { version = "=2.7.0", features = ["protocol-asset"] }
 tauri-plugin-log = "=2.6.0"
 tauri-plugin-dialog = "=2.3.2"
-tauri-plugin-shell = "=2.3.0"
 tauri-plugin-opener = "=2.2.3"
 tauri-plugin-store = "=2.3.0"
 keyring = { version = "3.6", features = ["apple-native", "windows-native"] }
@@ -44,22 +43,22 @@ urlencoding = "2.1"
 regex = "1.10"
 async-trait = "0.1"
 base64 = "0.21"
-lazy_static = "1.4"
-aes-gcm = "0.10"
 html-escape = "0.2"
 url = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # EPUB generation dependencies
-zip = "0.6"
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3.8"
-mime_guess = "2.0"
-# PDF generation dependencies - 全部移除，現在使用Chrome Headless
-# printpdf, lopdf, image 等依賴已刪除 - Chrome Headless不需要這些庫
+
+# keyring 在 macOS 用的就是這一個，版本要一致，才讀得到它回報的錯誤代碼
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
 
 [dev-dependencies]
 # EPUB 產出的 OPF 是嚴格 XML，驗證合法性必須真的解析而不是比對字串——
 # 自己寫的字串檢查看不出未跳脫的 & 會讓整份 manifest 無法解析。
 # 已存在於 Cargo.lock（間接依賴），不引入新的下載。
-quick-xml = "0.38"
+quick-xml = "0.41"
 
 # 最佳化 release profile 配置
 [profile.release]

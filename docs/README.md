@@ -18,8 +18,8 @@
 | [開發工具鏈](TOOLING.md) | 版本管理、程式碼統計、發布前檢查、Tauri 版本鎖定陷阱 |
 | [視覺創作中心架構](architecture/VISUAL_CREATION_CENTER_ARCHITECTURE.md) | 插畫系統的元件與狀態設計 |
 | [設計系統](design.md) | 色彩、字型、間距、元件、動畫、響應式規範 |
-| [Keyring 實作說明](KEYRING_IMPLEMENTATION_SUMMARY.md) | API 金鑰加密儲存的實作細節 |
-| [Keyring 測試](KEYRING_TEST.md) | 金鑰儲存的驗證流程 |
+| [金鑰怎麼保管](KEYRING_IMPLEMENTATION_SUMMARY.md) | 金鑰放在哪、什麼時候搬、還原時怎麼處理 |
+| [金鑰保管的驗證方法](KEYRING_TEST.md) | 自動測試與手動驗證步驟 |
 
 ## 開發規範
 

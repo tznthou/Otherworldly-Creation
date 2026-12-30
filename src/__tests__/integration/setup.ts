@@ -64,7 +64,7 @@ export const createMockTauriCharacter = (overrides: Record<string, unknown> = {}
   archetype: '勇者',
   traits: JSON.stringify([]),
   abilities: JSON.stringify([]),
-  relationships: JSON.stringify([]),
+  relationships: [],
   avatar_url: null,
   created_at: '2025-08-15T15:20:00Z',
   updated_at: '2025-08-15T15:20:00Z',

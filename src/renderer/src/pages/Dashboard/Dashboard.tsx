@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { fetchProjects, setCurrentProject } from '../../store/slices/projectsSlice';
-import { setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { setActiveProvider, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { useAIConnection, useTakingLong } from '../../hooks/useAIConnection';
 import { openModal } from '../../store/slices/uiSlice';
 import { Icon } from '../../components/UI/Icon';
 import type { Chapter } from '../../api/models';
@@ -18,7 +19,7 @@ const Dashboard: React.FC = () => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { projects, loading } = useAppSelector(state => state.projects);
-  const { isOllamaConnected, availableModels, modelsInfo, currentProviderId, providers } = useAppSelector(state => state.ai);
+  const { availableModels, currentProviderId, providers } = useAppSelector(state => state.ai);
   
   // 章節統計狀態
   const [chapterStats, setChapterStats] = useState({
@@ -31,25 +32,12 @@ const Dashboard: React.FC = () => {
   // 將 useRef 移到組件頂層
   const hasLoadedRef = useRef(false);
   
-  // 🔧 修復：計算當前提供者的連接狀態和名稱
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
   
-  // 🐛 調試：記錄關鍵數據
-  log.debug('Dashboard: AI狀態調試 -', {
-    currentProviderId,
-    currentProviderName,
-    availableModelsLength: availableModels.length,
-    availableModels,
-    isOllamaConnected,
-    providersCount: providers.length
-  });
-  
-  // 修復連接狀態判斷邏輯
-  const isCurrentProviderConnected = currentProviderId 
-    ? (currentProviderId === 'ollama' ? isOllamaConnected : availableModels.length > 0)
-    : false;
-  
+  const connection = useAIConnection();
+  const connectingForLong = useTakingLong(connection.status === 'connecting', 2000);
+
   // 計算章節統計
   const calculateChapterStats = useCallback(async () => {
     try {
@@ -192,13 +180,6 @@ const Dashboard: React.FC = () => {
     
     // AI 服務狀態完全由 App.tsx 處理，這裡不再重複調用
     log.debug('Dashboard: AI 服務由 App.tsx 統一管理');
-    log.debug('Dashboard: AI 狀態 -', {
-      isOllamaConnected,
-      availableModels: availableModels.length,
-      modelsInfo: modelsInfo?.success,
-      currentProviderId,
-      currentProviderName
-    });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]); // 移除會頻繁變化的依賴項，避免無窮重繪
 
@@ -283,7 +264,7 @@ const Dashboard: React.FC = () => {
         {/* 完成率卡片 */}
         <div className="bg-bg-light/50 backdrop-blur-sm rounded-3xl p-8 border border-warm-gold/10 hover:-translate-y-1 hover:shadow-lg transition-all duration-300">
           <div className="mb-3">
-            <Icon name="Target" variant="outline" className="w-8 h-8 text-warm-gold" />
+            <Icon name="ViewfinderCircle" variant="outline" className="w-8 h-8 text-warm-gold" />
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">完成率</p>
           <p className="font-serif-tc text-4xl font-bold text-warm-gold">
@@ -297,9 +278,9 @@ const Dashboard: React.FC = () => {
         <div className="bg-bg-light/50 backdrop-blur-sm rounded-3xl p-6 border border-warm-gold/10">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3">
-              <div className={`w-3 h-3 rounded-full ${isCurrentProviderConnected ? 'bg-green-500' : 'bg-red-500'}`}></div>
+              <div className={`w-3 h-3 rounded-full ${connection.dot}`}></div>
               <span className="font-sans-tc text-text-primary">
-                AI 服務狀態: {isCurrentProviderConnected ? '已連接' : '未連接'}
+                AI 服務狀態: {connection.text}
               </span>
               <span className="font-sans-tc text-xs text-text-secondary">
                 ({currentProviderName})
@@ -309,6 +290,23 @@ const Dashboard: React.FC = () => {
               可用模型: {availableModels.length}
             </div>
           </div>
+          {connectingForLong && currentProvider?.has_api_key && (
+            <p className="font-sans-tc text-sm text-text-secondary mt-3">
+              如果跳出鑰匙圈的授權視窗，請按「永遠允許」。
+            </p>
+          )}
+          {connection.reason && currentProviderId && (
+            <div className="flex items-center justify-between gap-4 mt-3">
+              <p className="font-sans-tc text-sm text-orange-400 break-words min-w-0">{connection.reason}</p>
+              <button
+                type="button"
+                className="btn-secondary shrink-0"
+                onClick={() => dispatch(setActiveProvider(currentProviderId))}
+              >
+                再試一次
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -318,9 +316,9 @@ const Dashboard: React.FC = () => {
       {/* 專案列表 */}
       {projects.length > 0 && (
         <div className="mt-8">
-          <h2 className="font-serif-tc text-3xl font-bold text-text-primary mb-6">最近專案</h2>
+          <h2 className="font-serif-tc text-3xl font-bold text-text-primary mb-6">我的專案</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {projects.slice(0, 6).map((project) => (
+            {projects.map((project) => (
               <div
                 key={project.id}
                 className="bg-bg-light/50 backdrop-blur-sm rounded-3xl p-6 border border-warm-gold/10 hover:-translate-y-1 hover:shadow-xl transition-all duration-300 cursor-pointer group relative"
@@ -362,7 +360,9 @@ const Dashboard: React.FC = () => {
                       className="cursor-pointer"
                     >
                       {/* 添加右邊距避免標題被按鈕遮擋 */}
-                      <h3 className="font-serif-tc text-xl font-bold text-text-primary mb-3 line-clamp-1 group-hover:text-warm-gold transition-colors duration-300 pr-20">{project.name}</h3>
+                      <h3 className="font-serif-tc text-xl font-bold text-text-primary mb-3 line-clamp-1 group-hover:text-warm-gold transition-colors duration-300 pr-20">
+                        <button type="button" className="text-left">{project.name}</button>
+                      </h3>
                       <p className="font-sans-tc text-sm text-text-secondary mb-4 line-clamp-2 leading-relaxed">
                         {project.description || '暫無描述'}
                       </p>

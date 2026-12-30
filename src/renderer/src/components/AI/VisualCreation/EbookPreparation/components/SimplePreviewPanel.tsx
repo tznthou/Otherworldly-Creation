@@ -90,8 +90,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
     return (
       <div key={`${image.id}-${index}`} className={`${styleClass} relative group`}>
         <SafeImage
-          imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
-          localFilePath={image.local_file_path || image.image_path}
+          localFilePath={image.image_path || undefined}
           alt={image.display_name || image.original_prompt || 'Image'}
           className="w-full h-auto rounded shadow-md"
           loading="lazy"
@@ -178,7 +177,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
                   onClick={() => setDeviceType(type)}
                   className={`px-3 py-2 text-sm rounded-lg transition-colors ${
                     deviceType === type
-                      ? 'bg-warm-gold text-white'
+                      ? 'bg-warm-gold text-bg-dark'
                       : 'bg-bg-light/40 text-text-secondary hover:bg-bg-dark/80'
                   }`}
                 >

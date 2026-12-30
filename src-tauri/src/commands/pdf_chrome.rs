@@ -1,124 +1,110 @@
-use tauri::command;
-use std::process::Command;
-use std::path::{Path, PathBuf};
 use std::fs;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use crate::database::{get_db, models::Chapter};
-use html_escape;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-// PDF生成選項 (保持與現有V2選項兼容)
-#[derive(Debug, Deserialize)]
-#[allow(dead_code)]
-pub struct PdfOptionsChrome {
-    pub page_size: Option<String>,
-    pub font_size: Option<f64>,
-    pub margins: Option<String>,
-    pub include_cover: Option<bool>,
+use serde::{Deserialize, Serialize};
+use tauri::command;
+
+use crate::commands::chapter::get_chapters_by_project_id;
+use crate::commands::epub::{convert_slate_to_html, scan_project_illustrations, IllustrationFile};
+use crate::database::{get_db, models::Chapter};
+use crate::utils::export_file::save_to_downloads;
+
+/// 章節與插圖很多時要排版一陣子，超過這個時間當作瀏覽器卡住
+const PRINT_TIMEOUT: Duration = Duration::from_secs(300);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+pub enum PageSize {
+    #[default]
+    A4,
+    Letter,
+    Legal,
 }
 
-impl Default for PdfOptionsChrome {
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChapterBreak {
+    #[default]
+    NewPage,
+    Spaced,
+    Continuous,
+}
+
+/// 每章最多配一張圖，配不完的一律收在書末，不會漏掉
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IllustrationPlacement {
+    None,
+    Gallery,
+    #[default]
+    ChapterStart,
+    ChapterEnd,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub struct PdfOptions {
+    pub page_size: PageSize,
+    pub font_size: f64,
+    pub include_cover: bool,
+    pub author: String,
+    pub chapter_break: ChapterBreak,
+    pub illustrations: IllustrationPlacement,
+}
+
+impl Default for PdfOptions {
     fn default() -> Self {
         Self {
-            page_size: Some("A4".to_string()),
-            font_size: Some(12.0),
-            margins: Some("20mm".to_string()),
-            include_cover: Some(true),
+            page_size: PageSize::default(),
+            font_size: 12.0,
+            include_cover: true,
+            author: String::new(),
+            chapter_break: ChapterBreak::default(),
+            illustrations: IllustrationPlacement::default(),
         }
     }
 }
 
 #[derive(Serialize)]
-pub struct PdfGenerationResult {
-    pub success: bool,
-    pub file_path: Option<String>,
-    pub file_name: Option<String>,
-    pub file_size: Option<u64>,
-    pub generation_time: Option<u64>,
-    pub page_count: Option<u32>,
-    pub error_message: Option<String>,
+pub struct PdfResult {
+    pub file_path: String,
+    pub file_size: u64,
+    pub title: String,
+    pub chapter_count: usize,
+    /// 數不出來就不顯示，不編一個數字
+    pub page_count: Option<usize>,
 }
 
-/// 檢測系統Chrome瀏覽器路徑
-fn detect_chrome_path() -> Result<PathBuf, String> {
-    let possible_paths = if cfg!(target_os = "macos") {
-        vec![
+fn browser_candidates() -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        [
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
             "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
         ]
+        .map(PathBuf::from)
+        .to_vec()
     } else if cfg!(target_os = "windows") {
-        vec![
-            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-            "C:\\Users\\{}\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe",
-        ]
+        // Chrome 可能只裝給目前的使用者；Edge 是 Windows 內建的
+        let roots = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
+        ["Google\\Chrome\\Application\\chrome.exe", "Microsoft\\Edge\\Application\\msedge.exe"]
+            .iter()
+            .flat_map(|program| {
+                roots.iter().filter_map(move |root| Some(PathBuf::from(std::env::var_os(root)?).join(program)))
+            })
+            .collect()
     } else {
-        vec![
-            "/usr/bin/google-chrome",
-            "/usr/bin/chromium",
-            "/usr/bin/chromium-browser",
-            "/snap/bin/chromium",
-        ]
-    };
-
-    for path_str in possible_paths {
-        let path = PathBuf::from(path_str);
-        if path.exists() {
-            println!("🌐 找到Chrome路徑: {}", path.display());
-            return Ok(path);
-        }
+        ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"]
+            .map(PathBuf::from)
+            .to_vec()
     }
-
-    Err("未找到Chrome或Chromium瀏覽器，請安裝Google Chrome以使用PDF功能".to_string())
 }
 
-/// 將Slate.js JSON內容提取為純文字
-#[allow(dead_code)]
-fn extract_text_from_slate(slate_content: &Value) -> Result<String, String> {
-    fn extract_text_recursive(node: &Value) -> String {
-        match node {
-            Value::Object(obj) => {
-                // 提取文字內容
-                if let Some(text) = obj.get("text") {
-                    if let Some(text_str) = text.as_str() {
-                        return text_str.to_string();
-                    }
-                }
-                
-                // 遞歸處理子節點
-                if let Some(children) = obj.get("children") {
-                    if let Some(children_array) = children.as_array() {
-                        return children_array
-                            .iter()
-                            .map(extract_text_recursive)
-                            .collect::<Vec<_>>()
-                            .join("");
-                    }
-                }
-            }
-            Value::Array(arr) => {
-                return arr
-                    .iter()
-                    .map(extract_text_recursive)
-                    .collect::<Vec<_>>()
-                    .join("\n");
-            }
-            _ => {}
-        }
-        String::new()
-    }
-
-    if let Some(content_array) = slate_content.as_array() {
-        let text = content_array
-            .iter()
-            .map(extract_text_recursive)
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        
-        Ok(text)
-    } else {
-        Ok(extract_text_recursive(slate_content))
-    }
+fn find_browser() -> Result<PathBuf, String> {
+    browser_candidates()
+        .into_iter()
+        .find(|path| path.exists())
+        .ok_or_else(|| "匯出 PDF 需要 Google Chrome 或 Microsoft Edge，請先安裝".to_string())
 }
 
 fn file_url(path: &Path) -> String {
@@ -127,445 +113,216 @@ fn file_url(path: &Path) -> String {
         .unwrap_or_else(|_| format!("file://{}", path.display()))
 }
 
-const CHROME_HEADLESS_FLAGS: &[&str] = &[
+/// 用全新的設定檔執行，不會碰到使用者正在用的瀏覽器，也不會連到網路
+const BROWSER_FLAGS: &[&str] = &[
     "--headless",
     "--disable-gpu",
-    "--disable-software-rasterizer",
-    "--disable-background-timer-throttling",
-    "--disable-renderer-backgrounding",
-    "--disable-backgrounding-occluded-windows",
-    "--hide-scrollbars",
     "--disable-extensions",
+    "--disable-sync",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--no-first-run",
     "--no-pdf-header-footer",
-    "--virtual-time-budget=10000",
-    "--run-all-compositor-stages-before-draw",
+    // 不需要存密碼。不加的話 Chrome 會去開系統鑰匙圈，鎖住或找不到時跳出授權視窗
+    "--use-mock-keychain",
 ];
 
-fn chrome_headless_args(pdf_path: &Path, html_path: &Path) -> Vec<String> {
-    let mut args: Vec<String> = CHROME_HEADLESS_FLAGS.iter().map(|f| f.to_string()).collect();
+fn browser_args(profile: &Path, pdf_path: &Path, html_path: &Path) -> Vec<String> {
+    let mut args: Vec<String> = BROWSER_FLAGS.iter().map(|f| f.to_string()).collect();
+    args.push(format!("--user-data-dir={}", profile.display()));
     args.push(format!("--print-to-pdf={}", pdf_path.display()));
     args.push(file_url(html_path));
     args
 }
 
 fn build_illustration_html(file_path: &Path) -> String {
-    let src = file_url(file_path);
-    format!(r#"
-            <div class="chapter-illustration">
-                <img src="{}" alt="章節插畫" style="max-width: 80%; height: auto; margin: 20px auto; display: block; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
-            </div>
-            "#, html_escape::encode_double_quoted_attribute(&src))
+    format!(
+        "<div class=\"illustration\"><img src=\"{}\" alt=\"插畫\"></div>\n",
+        html_escape::encode_double_quoted_attribute(&file_url(file_path))
+    )
 }
 
-/// 創建HTML模板
-pub(crate) fn create_html_content(title: &str, chapters: &[Chapter], options: &PdfOptionsChrome, project_id: &str) -> Result<String, String> {
-    let font_size = options.font_size.unwrap_or(12.0);
-    let margins = options.margins.as_deref().unwrap_or("20mm");
-    
-    // 掃描AI插畫
-    let illustrations = crate::commands::epub::scan_project_illustrations(project_id)?;
-    
-    let mut chapters_html = String::new();
-    for (index, chapter) in chapters.iter().enumerate() {
-        // 轉換Slate.js內容為HTML
-        let content_str = chapter.content.as_deref().unwrap_or("[]");
-        let chapter_html = convert_slate_to_html(content_str)?;
-        
-        // 為每章添加一張AI插畫 (如果有的話)
-        let chapter_illustration = illustrations
-            .get(index)
-            .map(|illustration| build_illustration_html(&illustration.file_path))
-            .unwrap_or_default();
-        
-        chapters_html.push_str(&format!(
-            r#"
-            <div class="chapter" style="page-break-before: {};">
-                <h1 class="chapter-title">{}</h1>
-                {}
-                <div class="chapter-content">
-                    {}
-                </div>
-            </div>
-            "#,
-            if index == 0 { "auto" } else { "always" },
-            html_escape::encode_text(&chapter.title),
-            chapter_illustration,
-            chapter_html
-        ));
-    }
-
-    let cover_display = if options.include_cover.unwrap_or(true) { 
-        format!(r#"
-        <div class="cover">
-            <h1>{}</h1>
-            <p>Genesis Chronicle 創世紀年史</p>
-        </div>
-        "#, html_escape::encode_text(title))
-    } else { 
-        String::new() 
+fn stylesheet(options: &PdfOptions) -> String {
+    let page = match options.page_size {
+        PageSize::A4 => "A4",
+        PageSize::Letter => "letter",
+        PageSize::Legal => "legal",
     };
-
-    let html_content = format!(
-        r#"<!DOCTYPE html>
-<html lang="zh-TW">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{}</title>
-    <style>
-        @page {{
-            size: A4;
-            margin: {};
-        }}
-        
+    let chapter = match options.chapter_break {
+        ChapterBreak::NewPage => "break-before: page;",
+        ChapterBreak::Spaced => "margin-top: 5em;",
+        ChapterBreak::Continuous => "margin-top: 1.5em;",
+    };
+    format!(
+        r#"
+        @page {{ size: {page}; margin: 20mm; }}
         body {{
-            font-family: "Noto Sans TC", "Microsoft YaHei", "PingFang TC", "Heiti TC", sans-serif;
-            font-size: {}px;
+            font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC", sans-serif;
+            font-size: {font_size}px;
             line-height: 1.6;
             color: #333;
             margin: 0;
-            padding: 0;
         }}
-        
-        .cover {{
-            page-break-after: always;
-            text-align: center;
-            margin-top: 200px;
-        }}
-        
-        .cover h1 {{
-            font-size: 36px;
-            margin-bottom: 50px;
-            color: #2c3e50;
-        }}
-        
-        .chapter {{
-            margin-bottom: 40px;
-        }}
-        
+        .cover {{ break-after: page; text-align: center; margin-top: 200px; }}
+        .cover h1 {{ font-size: 36px; margin-bottom: 50px; color: #2c3e50; }}
+        .cover .author {{ font-size: 18px; margin-bottom: 40px; }}
+        .chapter + .chapter {{ {chapter} }}
         .chapter-title {{
             font-size: 24px;
-            font-weight: bold;
-            margin-bottom: 20px;
+            margin: 0 0 20px;
             color: #2c3e50;
             border-bottom: 2px solid #3498db;
             padding-bottom: 10px;
+            break-after: avoid;
         }}
-        
-        .chapter-content {{
-            text-align: justify;
-            text-indent: 2em;
-        }}
-        
-        .chapter-content p {{
-            margin-bottom: 1em;
-            text-indent: 2em;
-        }}
-        
-        .chapter-content h1, 
-        .chapter-content h2, 
-        .chapter-content h3 {{
-            text-indent: 0;
-            margin-top: 20px;
-            margin-bottom: 10px;
-        }}
-        
-        .chapter-illustration {{
-            text-align: center;
-            margin: 30px 0;
-            page-break-inside: avoid;
-        }}
-        
-        .chapter-illustration img {{
-            max-width: 70% !important;
-            height: auto !important;
-            margin: 20px auto !important;
-            display: block !important;
-            border-radius: 8px !important;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15) !important;
-        }}
-        
-        @media print {{
-            .chapter-illustration {{
-                -webkit-print-color-adjust: exact;
-                color-adjust: exact;
-            }}
-        }}
-    </style>
-</head>
-<body>
-    {}
-    {}
-</body>
-</html>"#,
-        html_escape::encode_text(title),
-        margins,
-        font_size,
-        cover_display,
-        chapters_html
-    );
-
-    Ok(html_content)
+        .chapter-content {{ text-align: justify; }}
+        .chapter-content p {{ margin: 0 0 1em; text-indent: 2em; }}
+        .chapter-content h1, .chapter-content h2, .chapter-content h3 {{ margin: 20px 0 10px; break-after: avoid; }}
+        .gallery {{ break-before: page; }}
+        .illustration {{ text-align: center; margin: 30px 0; break-inside: avoid; }}
+        .illustration img {{ max-width: 70%; max-height: 220mm; border-radius: 8px; }}
+        "#,
+        font_size = options.font_size.clamp(8.0, 24.0),
+    )
 }
 
-// 專案結構
-#[derive(Debug)]
-#[allow(dead_code)]
-struct Project {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-    pub r#type: Option<String>,
-    pub settings: Option<String>,
-    pub novel_length: Option<String>,
-    pub created_at: String,
-    pub updated_at: String,
-}
+/// 內容都是使用者與 AI 寫的文字，全部跳脫過；再用 CSP 確保頁面不能執行程式或連網
+pub(crate) fn create_html_content(
+    title: &str,
+    chapters: &[Chapter],
+    illustrations: &[IllustrationFile],
+    options: &PdfOptions,
+) -> Result<String, String> {
+    let title = html_escape::encode_text(title);
+    let mut body = String::new();
 
-/// 轉換Slate.js JSON內容為HTML
-fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
-    println!("🔍 轉換Slate.js內容: {}", slate_json);
-    
-    // 解析Slate.js JSON
-    let slate_value: serde_json::Value = serde_json::from_str(slate_json)
-        .map_err(|e| format!("解析Slate.js內容失敗: {}", e))?;
-    
-    // Slate.js通常是一個數組格式
-    let html = if slate_value.is_array() {
-        let array = slate_value.as_array().unwrap();
-        if array.is_empty() {
-            println!("⚠️ Slate.js內容為空數組");
-            return Ok(String::new());
-        }
-        
-        // 處理每個根節點
-        let html_parts: Result<Vec<_>, _> = array
-            .iter()
-            .map(slate_to_html_recursive)
-            .collect();
-        
-        html_parts?.join("")
-    } else {
-        // 單個節點處理（兼容性）
-        slate_to_html_recursive(&slate_value)?
-    };
-    
-    println!("✅ 生成的HTML長度: {} 字符", html.len());
-    Ok(html)
-}
-
-/// 遞歸轉換Slate.js節點為HTML
-fn slate_to_html_recursive(node: &serde_json::Value) -> Result<String, String> {
-    if let Some(text) = node.get("text") {
-        // 文本節點
-        let mut html = html_escape::encode_text(&text.as_str().unwrap_or("")).to_string();
-        
-        // 處理格式化
-        if node.get("bold").and_then(|v| v.as_bool()).unwrap_or(false) {
-            html = format!("<strong>{}</strong>", html);
-        }
-        if node.get("italic").and_then(|v| v.as_bool()).unwrap_or(false) {
-            html = format!("<em>{}</em>", html);
-        }
-        if node.get("underline").and_then(|v| v.as_bool()).unwrap_or(false) {
-            html = format!("<u>{}</u>", html);
-        }
-        
-        return Ok(html);
+    if options.include_cover {
+        let author = match options.author.trim() {
+            "" => String::new(),
+            name => format!("<p class=\"author\">{}</p>", html_escape::encode_text(name)),
+        };
+        body.push_str(&format!(
+            "<div class=\"cover\"><h1>{title}</h1>{author}<p>Genesis Chronicle 創世紀年史</p></div>\n"
+        ));
     }
-    
-    // 元素節點
-    let node_type = node.get("type").and_then(|v| v.as_str()).unwrap_or("paragraph");
-    let empty_children = vec![];
-    let children = node.get("children").and_then(|v| v.as_array()).unwrap_or(&empty_children);
-    
-    // 遞歸處理子節點
-    let children_html = children
-        .iter()
-        .map(slate_to_html_recursive)
-        .collect::<Result<Vec<_>, _>>()?
-        .join("");
-    
-    // 根據節點類型生成HTML
-    let html = match node_type {
-        "paragraph" => format!("<p>{}</p>", children_html),
-        "heading-one" => format!("<h1>{}</h1>", children_html),
-        "heading-two" => format!("<h2>{}</h2>", children_html),
-        "heading-three" => format!("<h3>{}</h3>", children_html),
-        "block-quote" => format!("<blockquote>{}</blockquote>", children_html),
-        "bulleted-list" => format!("<ul>{}</ul>", children_html),
-        "numbered-list" => format!("<ol>{}</ol>", children_html),
-        "list-item" => format!("<li>{}</li>", children_html),
-        _ => format!("<div>{}</div>", children_html),
-    };
-    
-    Ok(html)
+
+    let placement = options.illustrations;
+    let mut pictures = illustrations.iter().map(|picture| build_illustration_html(&picture.file_path));
+    for chapter in chapters {
+        let picture = match placement {
+            IllustrationPlacement::ChapterStart | IllustrationPlacement::ChapterEnd => {
+                pictures.next().unwrap_or_default()
+            }
+            _ => String::new(),
+        };
+        let (before, after) = match placement {
+            IllustrationPlacement::ChapterEnd => ("", picture.as_str()),
+            _ => (picture.as_str(), ""),
+        };
+        body.push_str(&format!(
+            "<div class=\"chapter\"><h1 class=\"chapter-title\">{}</h1>{before}\
+             <div class=\"chapter-content\">{}</div>{after}</div>\n",
+            html_escape::encode_text(&chapter.title),
+            convert_slate_to_html(chapter.content.as_deref().unwrap_or_default())?,
+        ));
+    }
+
+    if placement != IllustrationPlacement::None {
+        let rest: String = pictures.collect();
+        if !rest.is_empty() {
+            body.push_str(&format!(
+                "<div class=\"gallery\"><h1 class=\"chapter-title\">插畫集錦</h1>{rest}</div>\n"
+            ));
+        }
+    }
+
+    Ok(format!(
+        "<!DOCTYPE html>\n<html lang=\"zh-TW\"><head><meta charset=\"UTF-8\">\
+         <meta http-equiv=\"Content-Security-Policy\" \
+         content=\"default-src 'none'; img-src file:; style-src 'unsafe-inline'\">\
+         <title>{title}</title><style>{}</style></head>\n<body>\n{body}</body></html>",
+        stylesheet(options)
+    ))
+}
+
+/// 每一頁在 PDF 裡是一個 `/Type /Page` 物件，`/Type /Pages` 是目錄不算
+fn count_pages(pdf: &[u8]) -> Option<usize> {
+    const PAGE: &[u8] = b"/Type /Page";
+    let pages = pdf
+        .windows(PAGE.len() + 1)
+        .filter(|window| window.starts_with(PAGE) && !window[PAGE.len()].is_ascii_alphanumeric())
+        .count();
+    (pages > 0).then_some(pages)
+}
+
+async fn print_to_pdf(browser: &Path, html: &str) -> Result<Vec<u8>, String> {
+    // 稿子會暫時寫在這裡。資料夾名稱猜不到，只有自己能讀，離開時整個刪掉
+    let work = tempfile::Builder::new()
+        .prefix("genesis-pdf-")
+        .tempdir()
+        .map_err(|e| format!("無法建立暫存資料夾: {}", e))?;
+    let (html_path, pdf_path) = (work.path().join("book.html"), work.path().join("book.pdf"));
+    fs::write(&html_path, html).map_err(|e| format!("無法寫入暫存檔: {}", e))?;
+
+    let run = tokio::process::Command::new(browser)
+        .args(browser_args(&work.path().join("profile"), &pdf_path, &html_path))
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let outcome = tokio::time::timeout(PRINT_TIMEOUT, run).await;
+    // 瀏覽器還沒放開設定檔時整個資料夾會刪不掉，所以稿子先單獨刪
+    let _ = fs::remove_file(&html_path);
+
+    let output = outcome
+        .map_err(|_| "瀏覽器排版超過 5 分鐘沒有完成，已停止".to_string())?
+        .map_err(|e| format!("無法啟動瀏覽器: {}", e))?;
+    let pdf = fs::read(&pdf_path).unwrap_or_default();
+    let _ = fs::remove_file(&pdf_path);
+    if !pdf.starts_with(b"%PDF-") {
+        log::error!("瀏覽器沒有產生 PDF（{}）: {}", output.status, String::from_utf8_lossy(&output.stderr));
+        return Err(format!("瀏覽器沒有產生 PDF（{}）", output.status));
+    }
+    Ok(pdf)
 }
 
 #[command]
 pub async fn generate_pdf_chrome(
     project_id: String,
-    options: Option<PdfOptionsChrome>,
-) -> Result<PdfGenerationResult, String> {
-    let start_time = std::time::Instant::now();
+    options: Option<PdfOptions>,
+) -> Result<PdfResult, String> {
+    let started = Instant::now();
     let options = options.unwrap_or_default();
-    
-    println!("🚀 開始Chrome Headless PDF生成，專案ID: {}", project_id);
-    
-    // 檢測Chrome路徑
-    let chrome_path = detect_chrome_path()
-        .map_err(|e| format!("Chrome檢測失敗: {}", e))?;
-    
-    // 從資料庫獲取專案和章節數據
-    let (project, chapters) = {
+    let browser = find_browser()?;
+
+    let title = {
         let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-        let conn = db.lock().unwrap();
-        
-        // 1. 獲取專案資料
-        let project = {
-            let mut stmt = conn
-                .prepare("SELECT id, name, description, type, settings, novel_length, created_at, updated_at FROM projects WHERE id = ?1")
-                .map_err(|e| format!("準備專案查詢失敗: {}", e))?;
-            
-            let project_result = stmt.query_row([&project_id], |row| {
-                Ok(Project {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    description: row.get::<_, Option<String>>(2)?,
-                    r#type: row.get::<_, Option<String>>(3)?,
-                    settings: row.get::<_, Option<String>>(4)?,
-                    novel_length: row.get::<_, Option<String>>(5)?,
-                    created_at: row.get(6)?,
-                    updated_at: row.get(7)?,
-                })
-            });
-            
-            match project_result {
-                Ok(project) => project,
-                Err(rusqlite::Error::QueryReturnedNoRows) => {
-                    return Err("專案不存在".to_string());
-                }
-                Err(e) => {
-                    return Err(format!("獲取專案失敗: {}", e));
-                }
-            }
-        };
-        
-        // 2. 獲取專案的所有章節
-        let chapters = {
-            let mut stmt = conn
-                .prepare("SELECT id, project_id, title, content, order_index, chapter_number, metadata, created_at, updated_at FROM chapters WHERE project_id = ?1 ORDER BY order_index")
-                .map_err(|e| format!("準備章節查詢失敗: {}", e))?;
-            
-            let chapter_iter = stmt.query_map([&project_id], |row| {
-                Ok(Chapter {
-                    id: row.get(0)?,
-                    project_id: row.get(1)?,
-                    title: row.get(2)?,
-                    content: row.get::<_, Option<String>>(3)?,
-                    order_index: row.get(4)?,
-                    chapter_number: row.get::<_, Option<i32>>(5)?,
-                    metadata: row.get::<_, Option<String>>(6)?,
-                    created_at: row.get(7)?,
-                    updated_at: row.get(8)?,
-                })
-            }).map_err(|e| format!("查詢章節失敗: {}", e))?;
-            
-            let mut chapters = Vec::new();
-            for chapter in chapter_iter {
-                chapters.push(chapter.map_err(|e| format!("處理章節資料失敗: {}", e))?);
-            }
-            chapters
-        };
-        
-        (project, chapters)
-    }; // conn在這裡被釋放
-    
+        let conn = db.lock().map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
+        conn.query_row("SELECT name FROM projects WHERE id = ?1", [&project_id], |row| row.get::<_, String>(0))
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => "專案不存在".to_string(),
+                e => format!("獲取專案失敗: {}", e),
+            })?
+    };
+    let chapters = get_chapters_by_project_id(project_id.clone()).await?;
     if chapters.is_empty() {
         return Err("專案沒有章節內容".to_string());
     }
-    
-    println!("找到 {} 個章節", chapters.len());
-    
-    // 創建HTML內容
-    let html_content = create_html_content(&project.name, &chapters, &options, &project_id)?;
-    
-    // 創建臨時HTML文件
-    let temp_dir = std::env::temp_dir();
-    let html_path = temp_dir.join(format!("genesis_pdf_{}.html", project_id));
-    let pdf_path = temp_dir.join(format!("genesis_pdf_{}.pdf", project_id));
-    
-    // 寫入HTML文件
-    fs::write(&html_path, html_content)
-        .map_err(|e| format!("HTML文件創建失敗: {}", e))?;
-    
-    println!("📄 HTML模板已創建: {}", html_path.display());
-    
-    // 調用Chrome Headless生成PDF
-    let output = Command::new(&chrome_path)
-        .args(chrome_headless_args(&pdf_path, &html_path))
-        .output()
-        .map_err(|e| format!("Chrome命令執行失敗: {}", e))?;
-    
-    println!("🌐 Chrome命令輸出: {}", String::from_utf8_lossy(&output.stdout));
-    if !output.stderr.is_empty() {
-        println!("⚠️  Chrome錯誤: {}", String::from_utf8_lossy(&output.stderr));
-    }
-    
-    // 檢查PDF是否生成成功
-    if !pdf_path.exists() {
-        return Ok(PdfGenerationResult {
-            success: false,
-            file_path: None,
-            file_name: None,
-            file_size: None,
-            generation_time: Some(start_time.elapsed().as_millis() as u64),
-            page_count: None,
-            error_message: Some("PDF檔案生成失敗，請檢查Chrome是否正確安裝".to_string()),
-        });
-    }
-    
-    // 獲取文件資訊
-    let file_size = fs::metadata(&pdf_path)
-        .map(|m| m.len())
-        .unwrap_or(0);
-    
-    // === 舊邏輯（註解保留）===
-    // let downloads_dir = dirs::download_dir()
-    //     .unwrap_or_else(|| std::env::current_dir().unwrap());
-    
-    // === 新邏輯：使用 PathManager 統一路徑管理 ===
-    let downloads_dir = crate::utils::app_paths::downloads_dir()
-        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
-    
-    let safe_title = project.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-    let final_filename = format!("{}_PDF導出_{}.pdf", 
-        safe_title, 
-        chrono::Utc::now().format("%Y%m%d_%H%M%S")
-    );
-    let final_path = downloads_dir.join(&final_filename);
-    
-    fs::copy(&pdf_path, &final_path)
-        .map_err(|e| format!("PDF文件移動失敗: {}", e))?;
-    
-    // 清理臨時文件
-    let _ = fs::remove_file(&html_path);
-    let _ = fs::remove_file(&pdf_path);
-    
-    let generation_time = start_time.elapsed().as_millis() as u64;
-    
-    println!("✅ Chrome Headless PDF生成成功！");
-    println!("📁 文件路徑: {}", final_path.display());
-    println!("⏱️  生成時間: {}ms", generation_time);
-    
-    Ok(PdfGenerationResult {
-        success: true,
-        file_path: Some(final_path.to_string_lossy().to_string()),
-        file_name: Some(final_filename),
-        file_size: Some(file_size),
-        generation_time: Some(generation_time),
-        page_count: Some(1), // TODO: 實現頁數計算
-        error_message: None,
+    let illustrations = match options.illustrations {
+        IllustrationPlacement::None => Vec::new(),
+        _ => scan_project_illustrations(&project_id)?,
+    };
+
+    let html = create_html_content(&title, &chapters, &illustrations, &options)?;
+    let pdf = print_to_pdf(&browser, &html).await?;
+    let saved = save_to_downloads(&title, "pdf", &mut pdf.as_slice())?;
+
+    log::info!("PDF 匯出完成: {} 章，{} 位元組，{:?}", chapters.len(), pdf.len(), started.elapsed());
+    Ok(PdfResult {
+        file_path: saved.to_string_lossy().into_owned(),
+        file_size: pdf.len() as u64,
+        page_count: count_pages(&pdf),
+        chapter_count: chapters.len(),
+        title,
     })
 }
 
@@ -608,13 +365,12 @@ mod tests {
         let src = src_attr(&html);
         assert!(src.starts_with("file:///"), "{}", src);
         assert!(src.ends_with("/genesis/img_01.png"), "{}", src);
-        assert!(html.contains("chapter-illustration"));
     }
 
     #[test]
     fn illustration_html_falls_back_on_relative_path() {
         let html = build_illustration_html(Path::new("relative/img.png"));
-        assert!(html.contains("chapter-illustration"), "{}", html);
+        assert!(html.contains("relative/img.png"), "{}", html);
         assert!(!html.contains(r#"" onerror"#), "{}", html);
     }
 
@@ -626,23 +382,112 @@ mod tests {
     }
 
     #[test]
-    fn chrome_args_do_not_disable_web_security() {
-        let args = chrome_headless_args(Path::new(&abs("o.pdf")), Path::new(&abs("i.html")));
-        assert!(
-            !args.iter().any(|a| a == "--disable-web-security"),
-            "--disable-web-security 移除 file:// 頁面的同源限制: {:?}",
-            args
-        );
+    fn the_browser_runs_on_a_throwaway_profile_with_web_security_on() {
+        let args = browser_args(Path::new("/w/profile"), Path::new("/w/out.pdf"), Path::new(&abs("in.html")));
+        assert!(!args.iter().any(|a| a.contains("disable-web-security") || a.contains("no-sandbox")));
+        for expected in ["--headless", "--use-mock-keychain", "--user-data-dir=/w/profile", "--print-to-pdf=/w/out.pdf"] {
+            assert!(args.iter().any(|a| a == expected), "少了 {}", expected);
+        }
+        assert!(args.last().unwrap().starts_with("file://"));
+    }
+
+    fn chapter(title: &str, text: &str) -> Chapter {
+        serde_json::from_value(serde_json::json!({
+            "id": title, "project_id": "p", "title": title, "order_index": 0, "chapter_number": 0,
+            "content": if text.is_empty() { String::new() } else {
+                serde_json::json!([{ "type": "paragraph", "children": [{ "text": text }] }]).to_string()
+            },
+            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap()
+    }
+
+    fn pictures(names: &[&str]) -> Vec<IllustrationFile> {
+        names
+            .iter()
+            .map(|name| IllustrationFile { file_path: PathBuf::from(abs(name)), filename: name.to_string() })
+            .collect()
+    }
+
+    /// 只留下順序，方便比對圖片落在哪一段文字前後
+    fn order(placement: IllustrationPlacement, images: &[&str]) -> Vec<String> {
+        let options = PdfOptions { illustrations: placement, include_cover: false, ..Default::default() };
+        let chapters = [chapter("甲章", "甲文"), chapter("乙章", "乙文")];
+        let html = create_html_content("書", &chapters, &pictures(images), &options).unwrap();
+        let mut found: Vec<(usize, String)> = ["甲章", "甲文", "乙章", "乙文", "插畫集錦"]
+            .iter()
+            .chain(images)
+            .filter_map(|mark| Some((html.find(mark)?, mark.to_string())))
+            .collect();
+        found.sort();
+        found.into_iter().map(|(_, mark)| mark).collect()
     }
 
     #[test]
-    fn chrome_args_keep_pdf_generation_flags() {
-        let pdf = abs("o.pdf");
-        let args = chrome_headless_args(Path::new(&pdf), Path::new(&abs("i.html")));
-        assert!(args.iter().any(|a| a == "--headless"));
-        assert!(args.iter().any(|a| a == &format!("--print-to-pdf={}", pdf)));
-        let page = args.last().unwrap();
-        assert!(page.starts_with("file:///"), "{:?}", args);
-        assert!(page.ends_with("/i.html"), "{:?}", args);
+    fn every_illustration_ends_up_in_the_book_exactly_where_asked() {
+        use IllustrationPlacement::*;
+        let three = ["1.png", "2.png", "3.png"];
+        assert_eq!(order(ChapterStart, &three), ["甲章", "1.png", "甲文", "乙章", "2.png", "乙文", "插畫集錦", "3.png"]);
+        assert_eq!(order(ChapterEnd, &three), ["甲章", "甲文", "1.png", "乙章", "乙文", "2.png", "插畫集錦", "3.png"]);
+        assert_eq!(order(Gallery, &three), ["甲章", "甲文", "乙章", "乙文", "插畫集錦", "1.png", "2.png", "3.png"]);
+        assert_eq!(order(None, &three), ["甲章", "甲文", "乙章", "乙文"]);
+        assert_eq!(order(ChapterStart, &three[..1]), ["甲章", "1.png", "甲文", "乙章", "乙文"]);
+    }
+
+    #[test]
+    fn every_option_changes_the_page() {
+        let html = |json: serde_json::Value| {
+            let options: PdfOptions = serde_json::from_value(json).unwrap();
+            create_html_content("書名", &[chapter("章", "文")], &[], &options).unwrap()
+        };
+        let plain = html(serde_json::json!({}));
+        assert!(plain.contains("size: A4") && plain.contains("font-size: 12px") && plain.contains("class=\"cover\""));
+        assert!(plain.contains(".chapter + .chapter { break-before: page; }") && !plain.contains("class=\"author\""));
+        assert!(html(serde_json::json!({ "page_size": "Letter" })).contains("size: letter"));
+        assert!(html(serde_json::json!({ "page_size": "Legal" })).contains("size: legal"));
+        assert!(html(serde_json::json!({ "font_size": 18 })).contains("font-size: 18px"));
+        assert!(html(serde_json::json!({ "font_size": 900 })).contains("font-size: 24px"));
+        assert!(!html(serde_json::json!({ "include_cover": false })).contains("class=\"cover\""));
+        assert!(html(serde_json::json!({ "author": " 林 <b> " })).contains("林 &lt;b&gt;</p>"));
+        assert!(html(serde_json::json!({ "chapter_break": "spaced" })).contains("margin-top: 5em"));
+        assert!(html(serde_json::json!({ "chapter_break": "continuous" })).contains("margin-top: 1.5em"));
+    }
+
+    #[test]
+    fn an_empty_chapter_does_not_stop_the_export() {
+        let html = create_html_content("書", &[chapter("空章", "")], &[], &PdfOptions::default()).unwrap();
+        assert!(html.contains("空章"));
+    }
+
+    #[test]
+    fn story_text_cannot_become_part_of_the_page() {
+        let evil = "<script>x</script>";
+        let html = create_html_content(evil, &[chapter(evil, evil)], &[], &PdfOptions::default()).unwrap();
+        assert!(!html.contains("<script"));
+        assert!(html.contains("default-src 'none'"));
+    }
+
+    #[test]
+    fn pages_are_counted_without_counting_the_index() {
+        assert_eq!(count_pages(b"<</Type /Pages /Count 2>> <</Type /Page\n>> <</Type /Page/Parent 1>>"), Some(2));
+        assert_eq!(count_pages(b"not a pdf"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_that_fails_is_an_error_not_a_finished_book() {
+        for program in ["/usr/bin/false", "/usr/bin/true", "/nonexistent"] {
+            assert!(tauri::async_runtime::block_on(print_to_pdf(Path::new(program), "x")).is_err());
+        }
+    }
+
+    /// 需要這台電腦有瀏覽器，沒有就略過
+    #[test]
+    fn a_real_browser_prints_every_page() {
+        let Ok(browser) = find_browser() else { return };
+        let chapters = [chapter("第一章", "很久以前"), chapter("第二章", "後來")];
+        let html = create_html_content("書", &chapters, &[], &PdfOptions::default()).unwrap();
+        let pdf = tauri::async_runtime::block_on(print_to_pdf(&browser, &html)).unwrap();
+        assert_eq!(count_pages(&pdf), Some(3), "封面加兩章");
     }
 }

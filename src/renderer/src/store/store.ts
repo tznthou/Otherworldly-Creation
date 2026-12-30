@@ -6,14 +6,14 @@ import templatesReducer from './slices/templatesSlice';
 import aiReducer from './slices/aiSlice'; // 重新啟用 AI slice
 import aiHistoryReducer from './slices/aiHistorySlice';
 import uiReducer from './slices/uiSlice';
-import editorReducer from './slices/editorSlice';
+import editorReducer, { keepEditorSettings } from './slices/editorSlice';
 import editorStatsReducer from './slices/editorStatsSlice';
 import { errorReducer, progressReducer } from './slices/errorSlice';
 import notificationReducer from './slices/notificationSlice';
 import settingsReducer from './slices/settingsSlice';
 import visualCreationReducer from './slices/visualCreationSlice';
-import versionManagementReducer from './slices/versionManagementSlice';
 import ebookPreparationReducer from './slices/ebookPreparationSlice';
+import { chapterSaving } from './chapterSaving';
 
 const rootReducer = {
   projects: projectsReducer,
@@ -30,14 +30,13 @@ const rootReducer = {
   notification: notificationReducer,
   settings: settingsReducer,
   visualCreation: visualCreationReducer, // 新增視覺創作狀態管理
-  versionManagement: versionManagementReducer, // 新增版本管理狀態管理
   ebookPreparation: ebookPreparationReducer, // 新增電子書排版預備狀態管理
 };
 
 // 測試用的 store 走同一條組裝路徑，reducer 與 middleware 才不會與真實環境漂移。
 // 舊的測試 helper 自己列了一份 reducer，少掉四個 slice 而沒人發現。
 export function createAppStore(preloadedState?: Record<string, unknown>) {
-  return configureStore({
+  const store = configureStore({
     reducer: rootReducer,
     preloadedState,
     middleware: (getDefaultMiddleware) =>
@@ -57,8 +56,10 @@ export function createAppStore(preloadedState?: Record<string, unknown>) {
           },
         },
         thunk: true, // 確保 thunk 中間件被啟用
-      }),
+      }).concat(chapterSaving),
   });
+  keepEditorSettings(store);
+  return store;
 }
 
 export const store = createAppStore();

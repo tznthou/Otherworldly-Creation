@@ -18,7 +18,7 @@ const QuickActions: React.FC = () => {
       id: 'create-project',
       title: '創世神模式',
       description: '創建新的異世界創作專案',
-      iconName: 'Sparkles',
+      iconName: 'Sparkles' as const,
       iconVariant: 'solid' as const,
       color: 'from-gold-500 to-gold-600',
       action: () => {
@@ -28,8 +28,8 @@ const QuickActions: React.FC = () => {
     {
       id: 'character-manager',
       title: '英靈召喚',
-      description: 'AI 輔助角色創造與管理',
-      iconName: 'UserGroup',
+      description: '建立角色，整理角色之間的關係',
+      iconName: 'UserGroup' as const,
       iconVariant: 'outline' as const,
       color: 'from-purple-500 to-purple-600',
       action: () => {
@@ -40,7 +40,7 @@ const QuickActions: React.FC = () => {
       id: 'template-manager',
       title: '輕小說模板',
       description: '異世界、校園、科幻、奇幻模板',
-      iconName: 'BookOpen',
+      iconName: 'BookOpen' as const,
       iconVariant: 'solid' as const,
       color: 'from-mystic-500 to-mystic-600',
       action: () => {
@@ -50,8 +50,8 @@ const QuickActions: React.FC = () => {
     {
       id: 'ai-writing',
       title: '預言書寫',
-      description: '智能續寫與劇情建議',
-      iconName: 'CpuChip',
+      description: '接上 AI 服務，選續寫要用的模型',
+      iconName: 'CpuChip' as const,
       iconVariant: 'solid' as const,
       color: 'from-cyan-500 to-cyan-600',
       action: () => {
@@ -61,8 +61,8 @@ const QuickActions: React.FC = () => {
     {
       id: 'data-management',
       title: '資料管理',
-      description: '備份、還原、匯入專案與資料庫維護',
-      iconName: 'CircleStack',
+      description: '把全部作品另存一份，或從備份還原',
+      iconName: 'CircleStack' as const,
       iconVariant: 'outline' as const,
       color: 'from-green-500 to-green-600',
       action: () => {
@@ -72,8 +72,8 @@ const QuickActions: React.FC = () => {
     {
       id: 'settings',
       title: '系統設定',
-      description: '配置 AI 引擎和應用程式設定',
-      iconName: 'Cog6Tooth',
+      description: 'AI 服務、備份、畫面和日誌',
+      iconName: 'Cog6Tooth' as const,
       iconVariant: 'outline' as const,
       color: 'from-gray-500 to-gray-600',
       action: () => {
@@ -83,8 +83,8 @@ const QuickActions: React.FC = () => {
     {
       id: 'help',
       title: '使用說明',
-      description: '查看使用教學和常見問題',
-      iconName: 'QuestionMarkCircle',
+      description: '各項功能怎麼用，遇到問題怎麼辦',
+      iconName: 'QuestionMarkCircle' as const,
       iconVariant: 'outline' as const,
       color: 'from-indigo-500 to-indigo-600',
       action: () => {
@@ -96,7 +96,7 @@ const QuickActions: React.FC = () => {
       id: 'writing-stats',
       title: '創作統計',
       description: '查看寫作進度和統計數據',
-      iconName: 'ChartBar',
+      iconName: 'ChartBar' as const,
       iconVariant: 'solid' as const,
       color: 'from-violet-500 to-violet-600',
       action: () => {
@@ -107,8 +107,8 @@ const QuickActions: React.FC = () => {
     {
       id: 'ai-illustration',
       title: '幻想具現',
-      description: 'AI 插畫生成 - 角色插畫、場景插畫、封面設計',
-      iconName: 'Photo',
+      description: '用 AI 畫角色和場景的插畫',
+      iconName: 'Photo' as const,
       iconVariant: 'solid' as const,
       color: 'from-pink-500 to-rose-600',
       action: () => {
@@ -120,8 +120,8 @@ const QuickActions: React.FC = () => {
     {
       id: 'ebook-generation',
       title: '次元物語・零式記錄',
-      description: '虛數空間展開・輕量化傳送陣（建議優先）',
-      iconName: 'BookOpen',
+      description: '做成 EPUB，適合手機和電子書閱讀器',
+      iconName: 'BookOpen' as const,
       iconVariant: 'outline' as const,
       color: 'from-emerald-500 to-teal-600',
       isPlanned: false, // 功能已實現，移除規劃中標記
@@ -132,8 +132,8 @@ const QuickActions: React.FC = () => {
     {
       id: 'pdf-generation',
       title: '絕對文書・完全具現化',
-      description: '真理銘刻・最終形態解放（模組化架構重構完成！）',
-      iconName: 'DocumentArrowDown',
+      description: '做成 PDF，每一頁固定不變，適合列印和交稿',
+      iconName: 'DocumentArrowDown' as const,
       iconVariant: 'solid' as const,
       color: 'from-orange-500 to-red-600',
       isPlanned: false, // 功能已重構完成！
@@ -143,14 +143,14 @@ const QuickActions: React.FC = () => {
     },
     {
       id: 'advanced-ai',
-      title: '進階 AI 功能',
-      description: '高級創作輔助 - 劇情分析、角色一致性檢查、創意建議',
-      iconName: 'Beaker',
+      title: '劇情線索',
+      description: '用常見字眼找出可能的衝突和伏筆，方便回頭檢查',
+      iconName: 'Beaker' as const,
       iconVariant: 'outline' as const,
       color: 'from-blue-500 to-indigo-600',
       isPlanned: false, // 功能已實現！
       action: () => {
-        // 導航到專案編輯器來使用劇情分析功能
+        // 導航到專案編輯器來看劇情線索
         dispatch(openModal('selectProjectForPlotAnalysis'));
       },
     },
@@ -166,7 +166,6 @@ const QuickActions: React.FC = () => {
             key={action.id}
             onClick={action.action}
             className={`bg-bg-light/50 backdrop-blur-sm rounded-3xl p-6 border border-warm-gold/10 hover:-translate-y-1 hover:shadow-lg transition-all duration-300 text-left group relative ${action.isPlanned ? 'opacity-75 hover:opacity-90' : ''}`}
-            data-tutorial={action.id === 'create-project' ? 'create-project-btn' : undefined}
           >
             
             {/* 規劃中功能標記 */}

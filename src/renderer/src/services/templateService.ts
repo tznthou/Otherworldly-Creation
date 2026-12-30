@@ -31,13 +31,6 @@ export class TemplateService {
   }
 
   /**
-   * 根據類型獲取模板
-   */
-  getTemplatesByType(type: TemplateType): NovelTemplate[] {
-    return this.getAllTemplates().filter(template => template.type === type);
-  }
-
-  /**
    * 根據 ID 獲取模板
    */
   getTemplateById(id: string): NovelTemplate | null {
@@ -407,25 +400,6 @@ export class TemplateService {
   }
 
   /**
-   * 搜索模板
-   */
-  searchTemplates(query: string): NovelTemplate[] {
-    if (!query.trim()) {
-      return this.getAllTemplates();
-    }
-
-    const searchTerm = query.toLowerCase();
-    return this.getAllTemplates().filter(template =>
-      template.name.toLowerCase().includes(searchTerm) ||
-      template.description.toLowerCase().includes(searchTerm) ||
-      template.worldSetting.era.toLowerCase().includes(searchTerm) ||
-      template.worldSetting.specialElements.some(element => 
-        element.toLowerCase().includes(searchTerm)
-      )
-    );
-  }
-
-  /**
    * 獲取模板統計資訊
    */
   getTemplateStats() {
@@ -455,22 +429,6 @@ export class TemplateService {
     }
 
     return JSON.stringify(template, null, 2);
-  }
-
-  /**
-   * 導入模板
-   */
-  importTemplate(templateJson: string): string {
-    try {
-      const templateData = JSON.parse(templateJson) as NovelTemplate;
-      
-      // 移除 ID 和時間戳，讓系統重新生成
-      const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...importData } = templateData;
-      
-      return this.createCustomTemplate(importData);
-    } catch (error) {
-      throw new Error(`導入模板失敗: ${error instanceof Error ? error.message : '無效的 JSON 格式'}`);
-    }
   }
 }
 

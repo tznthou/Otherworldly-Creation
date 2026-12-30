@@ -49,7 +49,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 4. **TypeScript**: Use `APIResponse<T>` wrapper for type safety
 5. **Modals**: Use `dispatch(openModal('name'))` system via Redux uiSlice
 6. **Path Management**: `utils::app_paths` is the only place that decides where user data lives; `utils::path_utils` turns stored filenames into safe paths. Never re-detect dev/prod or build paths from the working directory
-7. **Security**: Use `SettingsService.getSecureApiKey()` / `setSecureApiKey()` for API keys (v1.2.8+)
+7. **Security**: API keys live only in the OS keychain via `services/key_store.rs`. The backend never returns a key to the UI, only `has_api_key`. Outbound requests go through `services/http.rs`
 8. **UI Feature Removal**: NEVER remove UI functionality without verifying target location has COMPLETE feature parity - check control settings, not just documentation
 9. **State Management**: All component state should flow through Redux - avoid local state for shared data
 10. **Error Handling**: Wrap all Tauri API calls with APIResponse<T> and error boundaries
@@ -107,10 +107,10 @@ npm run setup              # Quick project setup
 ### Architecture Overview
 - **Command Flow**: Frontend (`src/renderer/src/api/tauri.ts`) → Tauri IPC → Rust handlers (`src-tauri/src/commands/`)
 - **AI Providers**: 5 providers with custom trait system (`src-tauri/src/services/ai_providers/trait.rs`)
-- **State Management**: Redux Toolkit with 16 slices (projects, chapters, characters, ai, ui, etc.)
+- **State Management**: Redux Toolkit with 15 slices (projects, chapters, characters, ai, ui, etc.)
 - **Database**: SQLite v22. Migrations live in the `MIGRATIONS` table in `database/migrations.rs` and run in one transaction; a copy is kept before every upgrade
 - **Path Management**: `utils/app_paths.rs` (where) + `utils/path_utils.rs` (safe filenames)
-- **Security**: System Keyring encryption with automatic fallback (v1.2.8)
+- **Security**: Keys in the OS keychain only; if it is unavailable the app says so and never stores plaintext
 - **Editor**: Slate.js with 2-second auto-save, force remount with unique keys
 - **Export**: EPUB 3.0 + PDF (Chrome Headless) with Chinese font support
 - **Modal System**: Centralized modal management via Redux (`uiSlice.ts`)
@@ -123,9 +123,9 @@ npm run setup              # Quick project setup
 - **Commands**: `src-tauri/src/commands/` (system, project, chapter, character, ai_providers, epub, pdf_chrome)
 - **API Layer**: `src/renderer/src/api/tauri.ts` (ALWAYS use `import { api }`, never direct invoke)
 - **AI Providers**: `src-tauri/src/services/ai_providers/trait.rs` + implementations
-- **Security Service**: `src-tauri/src/services/keyring_service.rs` + `src/renderer/src/services/settingsService.ts`
+- **Security Service**: `src-tauri/src/services/key_store.rs` (keys) + `services/http.rs` (timeouts, size limits, redirects, endpoint checks)
 - **Security Docs**: `docs/KEYRING_IMPLEMENTATION_SUMMARY.md`, `docs/KEYRING_TEST.md`
-- **Redux Store**: `src/renderer/src/store/store.ts` (16 slices with middleware configuration)
+- **Redux Store**: `src/renderer/src/store/store.ts` (15 slices with middleware configuration)
 - **Modal Components**: `src/renderer/src/components/Modals/` (CharacterAnalysisModal, PlotAnalysisModal, etc.)
 - **Settings**: `src/renderer/src/pages/Settings/` (GeneralSettings with AI feature controls)
 
@@ -152,8 +152,8 @@ npm run setup              # Quick project setup
 ### AI Provider Integration
 - **Ollama**: Local, privacy-first (dynamic model list)
 - **OpenAI**: Industry standard (dynamic model list)
-- **Gemini**: Multimodal, long context (hardcoded list, Gemini 2.5 series)
-- **Claude**: Deep understanding (hardcoded list: claude-opus-5 / claude-sonnet-5 / claude-haiku-4-5)
+- **Gemini**: Multimodal, long context (dynamic model list)
+- **Claude**: Deep understanding (dynamic model list)
 - **OpenRouter**: 100+ models unified API (dynamic model list)
 
 ### Modern Features (v1.2.0+)
@@ -161,16 +161,15 @@ npm run setup              # Quick project setup
 - **Plot Analysis Modal**: Full-screen modal for story plot analysis
 - **Visual Creation Center**: AI illustration with batch processing
 - **Smart API Detection**: Intelligent provider recommendation based on available API keys
-- **Dynamic Model Discovery**: Auto-discovery of available models (Ollama / OpenAI / OpenRouter only; Claude & Gemini use hardcoded lists)
+- **Dynamic Model Discovery**: Auto-discovery of available models from all five services. Claude and Gemini fall back to a short built-in list only when a compatible server has no model list
 
-### Security & API Key Management (v1.2.8+)
-- **Keyring Integration**: Use `SettingsService.getSecureApiKey()` / `setSecureApiKey()` for API keys
-- **Automatic Migration**: localStorage → Keyring happens automatically on first use
-- **Dual-Write Strategy**: All API keys written to both Keyring (primary) and localStorage (backup)
-- **Graceful Fallback**: If Keyring fails, application automatically uses localStorage
-- **Cross-Platform**: macOS Keychain, Windows Credential Manager, Linux Secret Service
-- **Zero Breaking Changes**: Pure additive security layer, all existing functionality preserved
-- **Documentation**: See [docs/KEYRING_IMPLEMENTATION_SUMMARY.md](docs/KEYRING_IMPLEMENTATION_SUMMARY.md) and [docs/KEYRING_TEST.md](docs/KEYRING_TEST.md)
+### Security & API Key Management
+- **Keychain only**: the database holds a marker (`keychain:v1`), never the key. Plaintext left by old versions is moved at startup
+- **Backups carry no keys**: `leave_keys_out_of_copy` runs on every copy. After a restore, a service whose custom address changed does not get its key back
+- **A saved key never follows a new address**: changing the host requires typing the key again
+- **Dialogs**: `window.confirm` returns a Promise under Tauri and is always truthy. Use `confirmAction()` from `utils/confirmAction.ts`; ESLint `no-alert` blocks the rest
+- **Dependencies**: `.github/workflows/audit.yml` runs weekly. See [docs/TOOLING.md](docs/TOOLING.md)
+- **Documentation**: [docs/KEYRING_IMPLEMENTATION_SUMMARY.md](docs/KEYRING_IMPLEMENTATION_SUMMARY.md), [docs/KEYRING_TEST.md](docs/KEYRING_TEST.md)
 
 ### Template System (Quick Start)
 - **🏰 Fantasy Adventure**: Classic magical worlds
@@ -183,7 +182,7 @@ npm run setup              # Quick project setup
 
 **Scope**: TDD applies **forward only**. New code gets tests first; existing code gets tests only when you touch it. Never retrofit tests across the codebase.
 
-**Baseline (must stay green)**: frontend 79 passed / Rust 126 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
+**Baseline (must stay green)**: frontend 123 passed / Rust 186 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
 
 ```bash
 npm test                                          # jest (unit + integration projects)
@@ -200,6 +199,8 @@ Three ways fake green happens here — all three have already bitten this repo:
 2. Render something the test itself wrote inline (`<div onKeyDown={...}>`) and assert your own handler fired — that tests React, not the product
 3. Placeholder tests in helper files, re-registered once per importing suite
 
+**Never interrupt the person using this computer.** Unattended tests must not raise a dialog they have to answer. Run the app with `GENESIS_DATA_DIR` (it turns keychain prompts off) and Chrome with `--use-mock-keychain`. If a dialog still appears: stop that item, do not retry, do not click it for them, mark it unverified and move on. See [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md) → 不打斷正在用電腦的人
+
 ### How to write one that counts
 
 - **Feed data through the Tauri command channel** — `mockTauriCommand('get_all_projects', () => [...])` from `src/__tests__/integration/setup.ts`. Components read via api layer → `safeInvoke` → `invoke`. Setting `window.electronAPI` does **nothing** (Electron leftover; only 3 optional-chaining sites remain)
@@ -207,7 +208,7 @@ Three ways fake green happens here — all three have already bitten this repo:
 - **Verify the UI actually looks like that before asserting on it.** The deleted suites passed `isOpen`/`onClose` to a modal that takes no props (it dispatches `closeModal()`), queried a `modal-backdrop` testId that never existed, and drove `ProjectGrid` — a component nothing imports
 - **When a test fails, get evidence before theorizing.** Insert a log and confirm which function actually runs. `validates age range` sat skipped for months because everyone assumed a JS validation path that HTML5 `min`/`max` preempts — submit never dispatches, so `handleSubmit` never runs
 - Reference example: `src/__tests__/integration/workflows/dashboard.test.tsx`
-- `scripts/__tests__/tauri-contract.test.js` compares every frontend `invoke` with the Rust signature. Tauri expects **camelCase** argument names; a wrong name compiles on both sides and only fails when the user clicks
+- `scripts/__tests__/tauri-contract.test.js` compares every frontend `invoke` with the Rust signature. Tauri expects **camelCase** argument names; a wrong name compiles on both sides and only fails when the user clicks. It also fails when a registered command has no caller: wire it up or don't register it
 
 📚 **Deletion rationale, backlog of uncovered flows, and known gaps**: [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md)
 

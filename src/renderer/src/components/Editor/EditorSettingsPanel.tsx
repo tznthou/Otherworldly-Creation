@@ -2,8 +2,6 @@ import React, { useState } from 'react';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import {
   selectEditorSettings,
-  selectCurrentTheme,
-  selectCustomThemes,
   setFontFamily,
   setFontSize,
   setFontWeight,
@@ -13,17 +11,15 @@ import {
   setTextAlign,
   setTheme,
   setReadingModeWidth,
-  toggleAutoSave,
-  setAutoSaveInterval,
   toggleSpellCheck,
   toggleWordWrap,
-  toggleLineNumbers,
   resetSettings,
   toggleSettings
 } from '../../store/slices/editorSlice';
-import { FONT_OPTIONS, THEME_OPTIONS } from '../../types/editor';
+import { FONT_OPTIONS, FONT_WEIGHTS, THEME_OPTIONS } from '../../types/editor';
 import CosmicButton from '../UI/CosmicButton';
 import { Icon } from '../UI/Icon';
+import { confirmAction } from '../../utils/confirmAction';
 
 interface EditorSettingsPanelProps {
   className?: string;
@@ -32,17 +28,15 @@ interface EditorSettingsPanelProps {
 const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '' }) => {
   const dispatch = useAppDispatch();
   const settings = useAppSelector(selectEditorSettings);
-  const currentTheme = useAppSelector(selectCurrentTheme);
-  const customThemes = useAppSelector(selectCustomThemes);
-  
+
   const [activeTab, setActiveTab] = useState<'font' | 'layout' | 'theme' | 'behavior'>('font');
 
   const handleClose = () => {
     dispatch(toggleSettings());
   };
 
-  const handleReset = () => {
-    if (confirm('確定要重置所有編輯器設定嗎？')) {
+  const handleReset = async () => {
+    if (await confirmAction('確定要重置所有編輯器設定嗎？', '重置')) {
       dispatch(resetSettings());
     }
   };
@@ -104,7 +98,7 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
                   ? 'border-warm-gold bg-warm-gold/50/10 text-warm-gold'
                   : 'border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm text-gray-300 hover:border-warm-gold/20'
               }`}
-              style={{ fontWeight: weight }}
+              style={{ fontWeight: FONT_WEIGHTS[weight] }}
             >
               {weight === 'normal' ? '正常' : 
                weight === 'medium' ? '中等' :
@@ -230,7 +224,7 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
               key={theme.value}
               onClick={() => dispatch(setTheme(theme.value))}
               className={`p-3 rounded-lg border text-left transition-all ${
-                currentTheme.value === theme.value
+                settings.theme === theme.value
                   ? 'border-warm-gold bg-warm-gold/50/10'
                   : 'border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm hover:border-warm-gold/20'
               }`}
@@ -259,91 +253,11 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
           ))}
         </div>
       </div>
-
-      {/* 自定義主題 */}
-      {customThemes.length > 0 && (
-        <div>
-          <label className="block text-sm font-medium text-gray-300 mb-3">自定義主題</label>
-          <div className="space-y-2">
-            {customThemes.map((theme) => (
-              <div
-                key={theme.name}
-                className="p-3 rounded-lg border border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <div className="flex space-x-1">
-                      <div 
-                        className="w-4 h-4 rounded-full border border-gray-600"
-                        style={{ backgroundColor: theme.colors.background }}
-                      />
-                      <div 
-                        className="w-4 h-4 rounded-full border border-gray-600"
-                        style={{ backgroundColor: theme.colors.text }}
-                      />
-                      <div 
-                        className="w-4 h-4 rounded-full border border-gray-600"
-                        style={{ backgroundColor: theme.colors.accent }}
-                      />
-                    </div>
-                    <span className="text-white">{theme.name}</span>
-                  </div>
-                  <button className="text-red-400 hover:text-red-300 text-sm">
-                    刪除
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 
   const renderBehaviorSettings = () => (
     <div className="space-y-6">
-      {/* 自動儲存 */}
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="font-medium text-gray-300">自動儲存</div>
-          <div className="text-sm text-gray-400">自動儲存編輯內容</div>
-        </div>
-        <button
-          onClick={() => dispatch(toggleAutoSave())}
-          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-            settings.autoSave ? 'bg-warm-gold/50' : 'bg-bg-light'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-              settings.autoSave ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
-      </div>
-
-      {/* 自動儲存間隔 */}
-      {settings.autoSave && (
-        <div>
-          <label className="block text-sm font-medium text-gray-300 mb-2">
-            自動儲存間隔：{settings.autoSaveInterval / 1000}秒
-          </label>
-          <input
-            type="range"
-            min="1000"
-            max="30000"
-            step="1000"
-            value={settings.autoSaveInterval}
-            onChange={(e) => dispatch(setAutoSaveInterval(parseInt(e.target.value)))}
-            className="w-full"
-          />
-          <div className="flex justify-between text-xs text-gray-400 mt-1">
-            <span>1秒</span>
-            <span>30秒</span>
-          </div>
-        </div>
-      )}
-
       {/* 拼字檢查 */}
       <div className="flex items-center justify-between">
         <div>
@@ -383,31 +297,11 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
           />
         </button>
       </div>
-
-      {/* 顯示行號 */}
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="font-medium text-gray-300">顯示行號</div>
-          <div className="text-sm text-gray-400">在編輯器左側顯示行號</div>
-        </div>
-        <button
-          onClick={() => dispatch(toggleLineNumbers())}
-          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-            settings.showLineNumbers ? 'bg-warm-gold/50' : 'bg-bg-light'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-              settings.showLineNumbers ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
-      </div>
     </div>
   );
 
   const tabs = [
-    { id: 'font', label: '字體', iconName: 'LanguageIcon', iconVariant: 'outline' as const },
+    { id: 'font', label: '字體', iconName: 'Language', iconVariant: 'outline' as const },
     { id: 'layout', label: '排版', iconName: 'Squares2X2', iconVariant: 'outline' as const },
     { id: 'theme', label: '主題', iconName: 'PaintBrush', iconVariant: 'solid' as const },
     { id: 'behavior', label: '行為', iconName: 'Cog6Tooth', iconVariant: 'outline' as const }

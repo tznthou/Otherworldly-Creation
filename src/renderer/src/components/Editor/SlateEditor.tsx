@@ -1,10 +1,10 @@
-import React, { useCallback, useMemo, useEffect, useRef } from 'react';
+import React, { useCallback, useMemo, useEffect, useState } from 'react';
 import { createEditor, Descendant, Editor, Transforms, Range, Element } from 'slate';
-import { Slate, Editable, withReact, ReactEditor, RenderLeafProps as SlateRenderLeafProps, useSlate } from 'slate-react';
+import { Slate, Editable, withReact, ReactEditor, RenderElementProps, RenderLeafProps, useSlate } from 'slate-react';
 import { withHistory } from 'slate-history';
-// import { useVirtualization } from '../../utils/componentOptimization';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { selectEditorSettings, toggleSettings, toggleReadingMode, selectIsReadingMode, toggleFocusWritingMode, selectIsFocusWritingMode } from '../../store/slices/editorSlice';
+import { FONT_WEIGHTS } from '../../types/editor';
 import SaveStatusIndicator from '../UI/SaveStatusIndicator';
 import { createLogger } from '../../utils/logger';
 
@@ -34,88 +34,84 @@ declare module 'slate' {
   }
 }
 
-// 性能優化插件：限制渲染節點數量
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const withPerformance = (editor: Editor) => {
-  const { insertData, insertText } = editor;
-
-  // 批量處理文本插入
-  editor.insertText = (text: string) => {
-    const { selection } = editor;
-    if (selection) {
-      const textLength = text.length;
-      if (textLength > 1000) {
-        // 對於大量文本，使用批量插入
-        Editor.withoutNormalizing(editor, () => {
-          insertText(text);
-        });
-        return;
-      }
+// 放在元件外面：每次重畫都換一個新函式的話，Slate 會把整章的段落拆掉重建
+const renderElement = ({ element, attributes, children }: RenderElementProps) => {
+  switch (element.type) {
+    case 'heading': {
+      const level = element.level || 1;
+      const HeadingTag = `h${Math.min(level, 6)}` as keyof JSX.IntrinsicElements;
+      return React.createElement(
+        HeadingTag,
+        {
+          ...attributes,
+          className: `text-${4 - Math.min(level, 3)}xl font-bold text-warm-gold mb-4`,
+        },
+        children
+      );
     }
-    insertText(text);
-  };
-
-  // 優化數據插入
-  editor.insertData = (data: DataTransfer) => {
-    const text = data.getData('text/plain');
-    if (text && text.length > 5000) {
-      // 對於大量數據，分批處理
-      Editor.withoutNormalizing(editor, () => {
-        insertData(data);
-      });
-      return;
-    }
-    insertData(data);
-  };
-
-  return editor;
+    case 'quote':
+      return (
+        <blockquote
+          {...attributes}
+          className="border-l-4 border-warm-gold pl-4 italic text-gray-300 my-4"
+        >
+          {children}
+        </blockquote>
+      );
+    case 'bulleted-list':
+    case 'list-item':
+      return (
+        <div {...attributes} className="mb-2 ml-4 flex">
+          <span className="text-warm-gold mr-2">•</span>
+          <span className="flex-1">{children}</span>
+        </div>
+      );
+    default:
+      return (
+        <p {...attributes} style={{ marginBottom: 'var(--paragraph-spacing)' }}>
+          {children}
+        </p>
+      );
+  }
 };
 
-// 自定義Hook：Selection狀態持久化管理
-const useSelectionPersist = (editor: Editor) => {
-  const selectionRef = useRef<Range | null>(null);
-  const isRestoring = useRef(false);
-  const lastSaveTime = useRef<number>(0);
+const renderLeaf = ({ leaf, attributes, children }: RenderLeafProps) => {
+  const typedLeaf = leaf as CustomText;
+  let content = children;
 
-  // 監聽selection變化並保存（但避免在恢復過程中重複保存）
-  useEffect(() => {
-    if (!isRestoring.current && editor.selection) {
-      selectionRef.current = editor.selection;
+  if (typedLeaf.bold) {
+    content = <strong className="font-bold">{content}</strong>;
+  }
+  if (typedLeaf.italic) {
+    content = <em className="italic">{content}</em>;
+  }
+  if (typedLeaf.underline) {
+    content = <u className="underline">{content}</u>;
+  }
+  if (typedLeaf.code) {
+    content = (
+      <code className="bg-bg-light/50 backdrop-blur-sm px-2 py-1 rounded text-sm font-mono text-warm-gold">
+        {content}
+      </code>
+    );
+  }
+
+  return <span {...attributes}>{content}</span>;
+};
+
+const emptyParagraph = (): CustomElement => ({ type: 'paragraph', children: [{ text: '' }] });
+
+/** 稿子格式壞掉時，盡量留下能用的段落，不讓整個編輯器打不開 */
+const usableContent = (value: Descendant[]): Descendant[] => {
+  if (!Array.isArray(value) || value.length === 0) return [emptyParagraph()];
+  return value.map(node => {
+    if (node && typeof node === 'object') {
+      if ('text' in node) return node;
+      if (Array.isArray(node.children)) return node.children.length > 0 ? node : { ...node, children: [{ text: '' }] };
     }
-  }, [editor.selection]);
-
-  // 恢復selection的方法
-  const restoreSelection = useCallback(() => {
-    if (selectionRef.current && !isRestoring.current) {
-      isRestoring.current = true;
-      try {
-        // 使用setTimeout確保在DOM更新後執行
-        setTimeout(() => {
-          if (selectionRef.current) {
-            Transforms.select(editor, selectionRef.current);
-          }
-          isRestoring.current = false;
-        }, 0);
-      } catch (error) {
-        log.warn('[SelectionPersist] Failed to restore selection:', error);
-        isRestoring.current = false;
-      }
-    }
-  }, [editor]);
-
-  // 保存當前selection（在自動保存前調用）
-  const saveCurrentSelection = useCallback(() => {
-    if (editor.selection && !isRestoring.current) {
-      selectionRef.current = editor.selection;
-      lastSaveTime.current = Date.now();
-    }
-  }, [editor]);
-
-  return {
-    restoreSelection,
-    saveCurrentSelection,
-    hasStoredSelection: () => selectionRef.current !== null
-  };
+    log.warn('段落格式不對，換成空白段落', node);
+    return emptyParagraph();
+  });
 };
 
 interface SlateEditorProps {
@@ -125,14 +121,11 @@ interface SlateEditorProps {
   autoFocus?: boolean;
   onSave?: () => void;
   onAIWrite?: () => void;
-  onEditorReady?: (editor: Editor, selectionMethods?: {
-    saveCurrentSelection: () => void;
-    restoreSelection: () => void;
-    hasStoredSelection: () => boolean;
-  }) => void; // 更新：編輯器就緒回調支援selection管理
+  onEditorReady?: (editor: Editor) => void;
   isSaving?: boolean;
   isGenerating?: boolean;
   showToolbar?: boolean;
+  readOnly?: boolean;
 }
 
 // 更安全的編輯器組件包裝
@@ -179,106 +172,27 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
   onEditorReady, // 新增參數
   isSaving = false,
   isGenerating = false,
-  showToolbar = true
+  showToolbar = true,
+  readOnly = false
 }) => {
   log.debug('[SlateEditorCore] Initializing with value:', {
     type: typeof value,
     isArray: Array.isArray(value),
     length: Array.isArray(value) ? value.length : 'N/A'
   });
-  // 防禦性檢查：確保 value 是有效的 Slate 編輯器內容
-  const safeValue = useMemo(() => {
-    try {
-      // 先檢查 value 是否存在且為陣列
-      if (!value || !Array.isArray(value) || value.length === 0) {
-        log.debug('[SlateEditor] Value is invalid, using default:', value);
-        return [{ type: 'paragraph' as const, children: [{ text: '' }] } as CustomElement];
-      }
-      
-      // 檢查每個節點是否有效，使用更安全的方式
-      const validatedValue = [];
-      for (let i = 0; i < value.length; i++) {
-        const node = value[i];
-        
-        if (!node || typeof node !== 'object') {
-          log.warn('[SlateEditor] Invalid node at index', { index: i, node });
-          validatedValue.push({ type: 'paragraph' as const, children: [{ text: '' }] } as CustomElement);
-          continue;
-        }
-        
-        // 檢查節點是否是 CustomElement（有 children 屬性）
-        const isElement = 'children' in node && Array.isArray((node as CustomElement).children);
-        if (!isElement) {
-          // 如果不是 Element，跳過（可能是文本節點）
-          if ('text' in node) {
-            validatedValue.push(node as CustomText);
-          } else {
-            log.warn('[SlateEditor] Unknown node type at index', { index: i, node });
-            validatedValue.push({ type: 'paragraph' as const, children: [{ text: '' }] } as CustomElement);
-          }
-          continue;
-        }
-
-        const elementNode = node as CustomElement;
-        
-        // 確保至少有一個子節點
-        if (elementNode.children.length === 0) {
-          log.warn('[SlateEditor] Node has empty children at index', i);
-          validatedValue.push({ ...elementNode, children: [{ text: '' }] } as CustomElement);
-          continue;
-        }
-        
-        validatedValue.push(node);
-      }
-      
-      return validatedValue;
-    } catch (error) {
-      log.error('[SlateEditor] Error validating value', { error, value });
-      return [{ type: 'paragraph' as const, children: [{ text: '' }] } as CustomElement];
-    }
-  }, [value]);
-  
-  // 優化編輯器實例化，暫時移除性能插件進行測試
-  const editor = useMemo(() => {
-    const baseEditor = createEditor();
-    // 暫時移除 withPerformance 來測試
-    return withHistory(withReact(baseEditor));
-  }, []);
+  const [editor] = useState(() => withHistory(withReact(createEditor())));
+  // Slate 只在掛上時讀一次，換章節靠外層的 key 重新掛
+  const [initialValue] = useState(() => usableContent(value));
 
   const settings = useAppSelector(selectEditorSettings);
   
-  // Selection持久化管理
-  const { restoreSelection, saveCurrentSelection, hasStoredSelection } = useSelectionPersist(editor);
-  const lastChangeRef = useRef<string>('');
-  
-  // 直接處理 onChange 事件（移除防抖避免錯誤）
-  const lastValueRef = useRef<Descendant[]>(safeValue);
-
-  // 通知父組件編輯器已準備好（傳遞selection管理方法）
   useEffect(() => {
-    if (onEditorReady) {
-      onEditorReady(editor, {
-        saveCurrentSelection,
-        restoreSelection,
-        hasStoredSelection
-      });
-    }
-  }, [editor, onEditorReady, saveCurrentSelection, restoreSelection, hasStoredSelection]);
+    onEditorReady?.(editor);
+  }, [editor, onEditorReady]);
 
-  // 優化的 onChange 處理（添加selection保存邏輯）
   const handleChange = useCallback((newValue: Descendant[]) => {
-    // 只在內容實際變化時才觸發回調
-    const newValueStr = JSON.stringify(newValue);
-    const lastValueStr = JSON.stringify(lastValueRef.current);
-    
-    if (newValueStr !== lastValueStr) {
-      // 在內容變化時保存當前selection
-      saveCurrentSelection();
-      lastValueRef.current = newValue;
-      lastChangeRef.current = newValueStr;
-      onChange(newValue);
-    }
-  }, [onChange, saveCurrentSelection]);
+    if (editor.operations.some(operation => operation.type !== 'set_selection')) onChange(newValue);
+  }, [editor, onChange]);
 
   // 處理鍵盤快捷鍵
   const handleKeyDown = useCallback((event: React.KeyboardEvent) => {
@@ -302,17 +216,7 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
           break;
         case 's':
           event.preventDefault();
-          if (onSave) {
-            // 在手動保存前保存selection
-            saveCurrentSelection();
-            onSave();
-            // 保存後稍後恢復selection
-            setTimeout(() => {
-              if (hasStoredSelection()) {
-                restoreSelection();
-              }
-            }, 100);
-          }
+          onSave?.();
           break;
       }
     }
@@ -337,94 +241,15 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
         }
       }
     }
-  }, [editor, onSave, saveCurrentSelection, hasStoredSelection, restoreSelection]);
-
-  // 優化的渲染元素組件
-  interface RenderElementProps {
-    attributes: React.HTMLAttributes<HTMLElement>;
-    children: React.ReactNode;
-    element: CustomElement;
-  }
-  
-  const ElementComponent = React.memo<RenderElementProps>(({ element, attributes, children }) => {
-    switch (element.type) {
-      case 'heading': {
-        const level = element.level || 1;
-        const HeadingTag = `h${Math.min(level, 6)}` as keyof JSX.IntrinsicElements;
-        return React.createElement(
-          HeadingTag,
-          {
-            ...attributes,
-            className: `text-${4 - Math.min(level, 3)}xl font-bold text-warm-gold mb-4`,
-          },
-          children
-        );
-      }
-      case 'quote':
-        return (
-          <blockquote
-            {...attributes}
-            className="border-l-4 border-warm-gold pl-4 italic text-gray-300 my-4"
-          >
-            {children}
-          </blockquote>
-        );
-      case 'bulleted-list':
-      case 'list-item':
-        return (
-          <div {...attributes} className="mb-2 ml-4 flex">
-            <span className="text-warm-gold mr-2">•</span>
-            <span className="flex-1">{children}</span>
-          </div>
-        );
-      default:
-        return (
-          <p {...attributes} className="mb-4 leading-relaxed">
-            {children}
-          </p>
-        );
-    }
-  });
-  
-  const renderElement = useCallback((props: RenderElementProps) => (
-    <ElementComponent {...props} />
-  ), [ElementComponent]);
-
-  // 優化的葉子節點組件
-  const LeafComponent = React.memo<SlateRenderLeafProps>(({ leaf, attributes, children }) => {
-    const typedLeaf = leaf as CustomText;
-    let content = children;
-
-    if (typedLeaf.bold) {
-      content = <strong className="font-bold">{content}</strong>;
-    }
-    if (typedLeaf.italic) {
-      content = <em className="italic">{content}</em>;
-    }
-    if (typedLeaf.underline) {
-      content = <u className="underline">{content}</u>;
-    }
-    if (typedLeaf.code) {
-      content = (
-        <code className="bg-bg-light/50 backdrop-blur-sm px-2 py-1 rounded text-sm font-mono text-warm-gold">
-          {content}
-        </code>
-      );
-    }
-
-    return <span {...attributes}>{content}</span>;
-  });
-
-  const renderLeaf = useCallback((props: SlateRenderLeafProps) => (
-    <LeafComponent {...props} />
-  ), [LeafComponent]);
+  }, [editor, onSave]);
 
   // 優化的編輯器樣式計算
   const editorStyle = useMemo(() => ({
     minHeight: '100vh',
     fontFamily: settings.fontFamily,
     fontSize: `${settings.fontSize}px`,
-    fontWeight: settings.fontWeight,
+    fontWeight: FONT_WEIGHTS[settings.fontWeight],
+    '--paragraph-spacing': `${settings.paragraphSpacing}px`,
     lineHeight: settings.lineHeight,
     letterSpacing: `${settings.letterSpacing}px`,
     textAlign: settings.textAlign as 'left' | 'center' | 'right' | 'justify',
@@ -443,7 +268,7 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
           backgroundColor: settings.backgroundColor
         }}
       >
-        <Slate editor={editor} initialValue={safeValue} onChange={handleChange}>
+        <Slate editor={editor} initialValue={initialValue} onChange={handleChange}>
         <div className="w-full">
           {/* 內聯工具欄 */}
           {showToolbar && (
@@ -455,23 +280,15 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
             />
           )}
           
-          {/* 行號顯示 */}
-          {settings.showLineNumbers && (
-            <div className="absolute left-0 top-0 bottom-0 w-12 bg-bg-light/50 backdrop-blur-sm/50 border-r border-warm-gold/10 text-xs text-gray-500 p-2">
-              {/* 行號實現可以在後續版本中添加 */}
-            </div>
-          )}
-          
           <Editable
             renderElement={renderElement}
             renderLeaf={renderLeaf}
             placeholder={placeholder}
+            readOnly={readOnly}
             spellCheck={settings.spellCheck}
             autoFocus={autoFocus}
             onKeyDown={handleKeyDown}
-            className={`p-6 focus:outline-none transition-all duration-300 ${
-              settings.showLineNumbers ? 'pl-16' : ''
-            }`}
+            className="p-6 focus:outline-none transition-all duration-300"
             style={editorStyle}
           />
         </div>
@@ -482,7 +299,7 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
     log.error('[SlateEditor] Render error:', error);
     log.error('[SlateEditor] Error details:', {
       value,
-      safeValue,
+      initialValue,
       error: error instanceof Error ? error.message : String(error)
     });
     
@@ -609,7 +426,7 @@ const InlineToolbar: React.FC<InlineToolbarProps> = ({
   const isFocusWritingMode = useAppSelector(selectIsFocusWritingMode);
 
   return (
-    <div className="border-b border-warm-gold/10 p-4 flex items-center justify-between bg-bg-dark">
+    <div className="border-b border-warm-gold/10 p-4 flex flex-wrap items-center justify-between gap-2 bg-bg-dark whitespace-nowrap">
       {/* 格式化工具 */}
       <div className="flex items-center space-x-2">
         {/* 文本格式 */}
@@ -688,7 +505,7 @@ const InlineToolbar: React.FC<InlineToolbarProps> = ({
       </div>
 
       {/* 操作按鈕 */}
-      <div className="flex items-center space-x-2">
+      <div className="flex flex-wrap items-center gap-2">
         {/* 閱讀模式按鈕 */}
         <button
           onClick={() => dispatch(toggleReadingMode())}
@@ -736,7 +553,7 @@ const InlineToolbar: React.FC<InlineToolbarProps> = ({
 
         {/* 儲存狀態指示器 */}
         <div className="flex items-center">
-          <SaveStatusIndicator size="small" />
+          <SaveStatusIndicator />
         </div>
 
         <div className="w-px h-6 bg-bg-dark/80 mx-2"></div>
@@ -772,9 +589,3 @@ const InlineToolbar: React.FC<InlineToolbarProps> = ({
 export default SafeSlateEditor;
 export { toggleMark, toggleBlock, isMarkActive, isBlockActive };
 
-// 開發環境性能監控（暫時註解避免模組載入錯誤）
-// if (process.env.NODE_ENV === 'development') {
-//   import('../../utils/reactScan').then(({ monitorComponent }) => {
-//     monitorComponent(SafeSlateEditor, 'SafeSlateEditor');
-//   });
-// }

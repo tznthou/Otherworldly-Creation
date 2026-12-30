@@ -1,7 +1,7 @@
 use crate::database::{get_db, models::*};
 use anyhow::Result;
 use chrono::Utc;
-use rusqlite::params;
+use rusqlite::{params, Connection};
 use uuid::Uuid;
 
 #[tauri::command]
@@ -122,66 +122,43 @@ pub async fn create_chapter(chapter: CreateChapterRequest) -> Result<String, Str
 pub async fn update_chapter(chapter: UpdateChapterRequest) -> Result<(), String> {
     let db = get_db().map_err(|e| e.to_string())?;
     let conn = db.lock().unwrap();
-    
+    write_chapter(&conn, &chapter)
+}
+
+fn write_chapter(conn: &Connection, chapter: &UpdateChapterRequest) -> Result<(), String> {
     let now = Utc::now();
-    
-    // 先獲取章節的 project_id，用於後續更新父專案的時間戳
-    let project_id: String = conn
-        .prepare("SELECT project_id FROM chapters WHERE id = ?1")
-        .map_err(|e| e.to_string())?
-        .query_row([&chapter.id], |row| row.get(0))
-        .map_err(|e| format!("章節不存在: {}", e))?;
-    
-    // 構建更新語句，只更新有提供的欄位
-    let mut sql = "UPDATE chapters SET title = ?1, updated_at = ?2".to_string();
-    let mut params: Vec<Box<dyn rusqlite::ToSql>> = vec![
-        Box::new(chapter.title),
-        Box::new(now),
-    ];
-    
-    if let Some(content) = chapter.content {
-        sql.push_str(", content = ?");
-        sql.push_str(&(params.len() + 1).to_string());
-        params.push(Box::new(content));
-    }
-    
-    if let Some(order_index) = chapter.order_index {
-        sql.push_str(", order_index = ?");
-        sql.push_str(&(params.len() + 1).to_string());
-        params.push(Box::new(order_index));
-    }
-    
-    if let Some(chapter_number) = chapter.chapter_number {
-        sql.push_str(", chapter_number = ?");
-        sql.push_str(&(params.len() + 1).to_string());
-        params.push(Box::new(chapter_number));
-    }
-    
-    if let Some(metadata) = chapter.metadata {
-        sql.push_str(", metadata = ?");
-        sql.push_str(&(params.len() + 1).to_string());
-        params.push(Box::new(metadata));
-    }
-    
-    sql.push_str(" WHERE id = ?");
-    sql.push_str(&(params.len() + 1).to_string());
-    params.push(Box::new(chapter.id.clone()));
-    
-    let rows_affected = conn
-        .execute(&sql, rusqlite::params_from_iter(params))
+    let written = conn
+        .execute(
+            "UPDATE chapters SET
+                title = COALESCE(?2, title),
+                content = COALESCE(?3, content),
+                order_index = COALESCE(?4, order_index),
+                chapter_number = COALESCE(?5, chapter_number),
+                metadata = COALESCE(?6, metadata),
+                updated_at = ?7
+             WHERE id = ?1",
+            params![
+                chapter.id,
+                chapter.title,
+                chapter.content,
+                chapter.order_index,
+                chapter.chapter_number,
+                chapter.metadata,
+                now
+            ],
+        )
         .map_err(|e| format!("更新章節失敗: {}", e))?;
-    
-    if rows_affected == 0 {
+    if written == 0 {
         return Err("章節不存在".to_string());
     }
-    
-    // 同時更新父專案的 updated_at 時間戳，以反映專案內容的實際更新時間
+
     conn.execute(
-        "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
-        params![now, project_id],
-    ).map_err(|e| format!("更新專案時間戳失敗: {}", e))?;
-    
-    log::info!("更新章節成功: ID {} (專案 ID: {})", chapter.id, project_id);
+        "UPDATE projects SET updated_at = ?1 WHERE id = (SELECT project_id FROM chapters WHERE id = ?2)",
+        params![now, chapter.id],
+    )
+    .map_err(|e| format!("更新專案時間戳失敗: {}", e))?;
+
+    log::debug!("更新章節成功: {}", chapter.id);
     Ok(())
 }
 
@@ -200,4 +177,58 @@ pub async fn delete_chapter(id: String) -> Result<(), String> {
     
     log::info!("刪除章節成功: ID {}", id);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn book() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::database::migrations::run_migrations(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', '書', '2020', '2020');
+             INSERT INTO chapters (id, project_id, title, content, order_index, chapter_number, metadata, created_at, updated_at)
+             VALUES ('c', 'p', '舊名', '舊稿', 3, 4, '筆記', '2020', '2020');",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn update(json: &str) -> UpdateChapterRequest {
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn row(conn: &Connection) -> (String, String, i32, i32, String) {
+        conn.query_row(
+            "SELECT title, content, order_index, chapter_number, metadata FROM chapters WHERE id = 'c'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn saving_the_manuscript_touches_nothing_else() {
+        let conn = book();
+        write_chapter(&conn, &update(r#"{"id":"c","content":"新稿"}"#)).unwrap();
+        assert_eq!(row(&conn), ("舊名".into(), "新稿".into(), 3, 4, "筆記".into()));
+        let touched: String = conn
+            .query_row("SELECT updated_at FROM projects WHERE id = 'p'", [], |r| r.get(0))
+            .unwrap();
+        assert_ne!(touched, "2020", "專案的更新時間要跟著動");
+    }
+
+    #[test]
+    fn changing_details_never_touches_the_manuscript() {
+        let conn = book();
+        let details = r#"{"id":"c","title":"新名","order_index":1,"chapter_number":2,"metadata":"新筆記"}"#;
+        write_chapter(&conn, &update(details)).unwrap();
+        assert_eq!(row(&conn), ("新名".into(), "舊稿".into(), 1, 2, "新筆記".into()));
+    }
+
+    #[test]
+    fn a_missing_chapter_is_an_error() {
+        assert!(write_chapter(&book(), &update(r#"{"id":"none","content":"x"}"#)).is_err());
+    }
 }

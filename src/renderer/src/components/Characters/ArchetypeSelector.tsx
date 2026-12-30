@@ -30,7 +30,7 @@ export const ArchetypeSelector: React.FC<ArchetypeSelectorProps> = ({
     <div className={`space-y-4 ${className}`}>
       {/* 標題和切換按鈕 */}
       <div className="flex items-center justify-between">
-        <h4 className="text-sm font-medium text-gray-700">
+        <h4 className="text-sm font-medium text-gray-300">
           {showAll ? '所有角色原型' : '推薦原型'}
         </h4>
         {projectType && recommendedArchetypes.length < allArchetypes.length && (
@@ -56,8 +56,8 @@ export const ArchetypeSelector: React.FC<ArchetypeSelectorProps> = ({
               className={`
                 relative p-3 border rounded-lg cursor-pointer transition-all duration-200
                 ${isSelected 
-                  ? 'border-warm-gold bg-warm-gold/5 ring-2 ring-blue-200' 
-                  : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                  ? 'border-warm-gold bg-warm-gold/5 ring-2 ring-warm-gold/30' 
+                  : 'border-warm-gold/10 hover:border-warm-gold/50 hover:bg-bg-light'
                 }
               `}
             >
@@ -71,12 +71,12 @@ export const ArchetypeSelector: React.FC<ArchetypeSelectorProps> = ({
               )}
               
               {/* 原型名稱 */}
-              <h5 className={`font-medium mb-1 ${isSelected ? 'text-warm-gold' : 'text-gray-900'}`}>
+              <h5 className={`font-medium mb-1 ${isSelected ? 'text-warm-gold' : 'text-white'}`}>
                 {template.name}
               </h5>
               
               {/* 原型描述 */}
-              <p className={`text-xs mb-2 line-clamp-2 ${isSelected ? 'text-warm-gold' : 'text-gray-600'}`}>
+              <p className={`text-xs mb-2 line-clamp-2 ${isSelected ? 'text-warm-gold' : 'text-gray-400'}`}>
                 {template.description}
               </p>
               
@@ -89,7 +89,7 @@ export const ArchetypeSelector: React.FC<ArchetypeSelectorProps> = ({
                       inline-block px-1.5 py-0.5 text-xs font-medium rounded-full
                       ${isSelected 
                         ? 'bg-warm-gold/10 text-warm-gold' 
-                        : 'bg-gray-100 text-gray-700'
+                        : 'bg-bg-light text-gray-300'
                       }
                     `}
                   >
@@ -101,7 +101,7 @@ export const ArchetypeSelector: React.FC<ArchetypeSelectorProps> = ({
                     inline-block px-1.5 py-0.5 text-xs font-medium rounded-full
                     ${isSelected 
                       ? 'bg-warm-gold/10 text-warm-gold' 
-                      : 'bg-gray-100 text-gray-700'
+                      : 'bg-bg-light text-gray-300'
                     }
                   `}>
                     +{template.tags.length - 3}
@@ -119,7 +119,7 @@ export const ArchetypeSelector: React.FC<ArchetypeSelectorProps> = ({
           <button
             type="button"
             onClick={() => onSelect('')}
-            className="text-sm text-gray-500 hover:text-gray-700"
+            className="text-sm text-gray-400 hover:text-white"
           >
             清除選擇
           </button>

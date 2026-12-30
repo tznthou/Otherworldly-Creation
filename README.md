@@ -8,7 +8,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Tauri-2.7-24C8DB.svg" alt="Tauri 2.7">
   <img src="https://img.shields.io/badge/React-18-61DAFB.svg" alt="React 18">
-  <img src="https://img.shields.io/badge/Rust-1.77+-DEA584.svg" alt="Rust 1.77+">
+  <img src="https://img.shields.io/badge/Rust-1.88+-DEA584.svg" alt="Rust 1.88+">
 </p>
 
 <p align="center">
@@ -31,11 +31,11 @@ It's built on Tauri rather than Electron, which is why it ships at 55MB and idle
 
 | Feature | What it does |
 |---------|--------------|
-| **AI continuation** | Continues your draft with awareness of chapter style and prior context. Handles documents past 100k characters by compressing context rather than truncating it |
-| **Character analysis** | Big Five personality profiling from your own text, with radar charts, emotional trend lines, and consistency checks across chapters |
-| **Illustration generation** | Batch-generates images, shows them in a gallery for selection, and tracks versions. Four style modes: realistic, anime, concept art, manga |
+| **AI continuation** | Picks up at your cursor, knowing your characters, their relationships, your notes on the chapter, and how the previous one ended. It can read further back, up to a length you set |
+| **Character lines and plot clues** | Puts everything one character says side by side, or flags likely conflicts and foreshadowing by common wording. You get the actual sentences and where they are. Runs on your machine; nothing goes to an AI |
+| **Illustration generation** | New images start as drafts, and only the ones you approve go into the book. Styles: anime, realistic, fantasy, watercolor, and digital art, in color or as manga line art or a pencil sketch |
 | **EPUB 3.0 export** | Slate.js content converted to XHTML with embedded Chinese fonts and generated covers |
-| **PDF export** | Rendered through Chrome Headless, which sidesteps the Chinese font problems that broke three earlier implementations. Needs Google Chrome installed |
+| **PDF export** | Rendered through Chrome Headless, which sidesteps the Chinese font problems that broke three earlier implementations. Needs Google Chrome or Microsoft Edge installed |
 | **Focus mode** | Full-screen writing with everything else faded out. No AI panels, no sidebars |
 | **Genre templates** | Fantasy, campus romance, isekai, and sci-fi starters — each with world-building notes, character frames, and a plot outline. Or start blank |
 
@@ -86,7 +86,7 @@ Full detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Slate.js | Editor | 2-second autosave, remounted per chapter |
 | SQLite | Storage | Schema v22, separate dev and production databases |
 | Tailwind CSS v4 | Styling | Design tokens rebuilt for v4 in 2.0.0 |
-| Chrome Headless | PDF rendering | Uses the Chrome already on your machine. Without it, PDF export stops with an error; there is no fallback |
+| Chrome Headless | PDF rendering | Uses the Chrome or Edge already on your machine. With neither, PDF export stops with an error; there is no fallback |
 
 ## Quick Start
 
@@ -100,18 +100,18 @@ Download the `.dmg` from the [latest release](https://github.com/tznthou/Otherwo
 
 ### First five minutes
 
-1. **New project** — Creator Mode → New Project. Pick a genre template or start blank
-2. **Add an API key** — Settings → General has a card pointing at the AI configuration. Ollama needs no key; the rest do
-3. **Write** — Chapter Editor. AI continuation, character analysis, and illustration live in the side panels
-4. **Export** — Legacy Compilation → EPUB or PDF
+1. **New project** — on the dashboard, click 創世神模式 (Creator Mode). Pick a genre template or start blank
+2. **Add an API key** — Settings → General → AI 服務與金鑰 (AI services and keys). Ollama needs no key; the rest do
+3. **Write** — AI continuation is in the editor toolbar. The 劇情 (plot) and 角色 (character) buttons above the text help you check what you've written; illustration is in the left menu
+4. **Export** — back on the dashboard, 次元物語・零式記錄 makes an EPUB and 絕對文書・完全具現化 makes a PDF
 
 ## Development
 
 ### Prerequisites
 
 - Node.js 22 (other major versions are outside the supported range)
-- Rust 1.77.2+
-- Google Chrome, if you want to export PDFs
+- Rust 1.88+
+- Google Chrome or Microsoft Edge, if you want to export PDFs
 - API keys for whichever providers you plan to use
 
 ### Setup
@@ -159,7 +159,7 @@ Otherworldly-Creation/
 │   └── store/              # Redux Toolkit
 ├── src-tauri/src/          # Rust backend
 │   ├── commands/           # Tauri commands
-│   ├── services/           # AI providers, illustration, context, translation
+│   ├── services/           # AI providers, image generation, story prompts, keys, outbound HTTP
 │   ├── database/           # models, migrations, connection
 │   └── utils/              # data locations, safe file paths
 ├── docs/                   # architecture, tooling, testing
@@ -188,7 +188,9 @@ The detours turned out to be the interesting part.
 
 **One trait for every AI provider.** Ollama, OpenAI, Gemini, Claude, and OpenRouter all implement the same Rust trait. Adding a provider means implementing that trait and registering it — no caller changes. It also means the local-only option isn't a second-class path; Ollama goes through the same code as everything else.
 
-**API keys are not encrypted yet.** They sit in the app's SQLite database as base64, which is an encoding, not protection — anyone who can read that file can read your keys. v1.2.8 added code for Keychain and Credential Manager, but no screen ever called it, and this README claimed otherwise until now. Until the app really uses the keyring, treat the database and every backup of it like a file full of passwords.
+**API keys live in the system keychain and nowhere else.** That means Keychain on macOS and Credential Manager on Windows. The database holds a marker instead of the key and backups carry no keys, so you'll enter them again on a new computer. If the keychain isn't available, the app says it couldn't save the key; it never falls back to plaintext.
+
+This starts with the release after 2.0.1. Up to and including 2.0.1, keys sat in the SQLite database as base64, which is an encoding, not protection. The first launch after updating moves them into the keychain and wipes the copy in the database. Backups you made earlier stay as they were: treat them like a file full of passwords, or replace those keys.
 
 ### What I learned
 
@@ -197,10 +199,6 @@ The detours turned out to be the interesting part.
 **Version mismatches fail far from their cause.** v1.2.8 failed CI nine times in a row. The error messages pointed at the keyring dependency, the build command, the Tauri CLI install step — none of which were wrong. The Rust `tauri` crate was pinned while the NPM `@tauri-apps/*` packages had carets. Every Tauri package is now pinned exactly, with a comment in `Cargo.toml` explaining why.
 
 **Automated cleanup breaks things quietly.** Removing ~1,000 `console.*` calls with scripts took 54 batches, and several of those batches were fixing what the previous batch broke — mangled `import` statements, duplicated `from` keywords. Mechanical refactors need the same review as hand-written changes.
-
-## Roadmap
-
-Optional, opt-in telemetry backed by NocoDB — anonymous usage patterns and crash reports, with the privacy controls already present in the UI. Not implemented yet; the UI toggles currently control nothing.
 
 ## Contributing
 

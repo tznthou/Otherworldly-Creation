@@ -58,8 +58,6 @@ export const CHARACTER_ARCHETYPES = [
   '配角',
 ] as const;
 
-export type CharacterArchetype = typeof CHARACTER_ARCHETYPES[number];
-
 // 性別選項
 export const GENDER_OPTIONS = [
   '男',
@@ -67,8 +65,6 @@ export const GENDER_OPTIONS = [
   '其他',
   '未設定',
 ] as const;
-
-export type Gender = typeof GENDER_OPTIONS[number];
 
 // 角色關係類型定義
 export const RELATIONSHIP_TYPES = [
@@ -86,8 +82,6 @@ export const RELATIONSHIP_TYPES = [
   '同學',
   '其他',
 ] as const;
-
-export type RelationshipType = typeof RELATIONSHIP_TYPES[number];
 
 // 關係管理相關介面
 export interface RelationshipFormData {

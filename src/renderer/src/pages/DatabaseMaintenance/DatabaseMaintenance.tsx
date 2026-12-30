@@ -12,6 +12,7 @@ import { save, open } from '@tauri-apps/plugin-dialog';
 import { addNotification } from '../../store/slices/notificationSlice';
 import { AppDispatch } from '../../store/store';
 import api from '../../api';
+import type { RestoreResult } from '../../api/models';
 
 // 資料庫修復結果類型
 interface RepairResult {
@@ -98,7 +99,7 @@ const DatabaseMaintenance: React.FC = () => {
   const [showWalWarning, setShowWalWarning] = useState(false);
   const [repairResult, setRepairResult] = useState<RepairResult | null>(null);
   const [errorReport, setErrorReport] = useState<string>('');
-  const [safetyCopyPath, setSafetyCopyPath] = useState<string | null>(null);
+  const [restoreResult, setRestoreResult] = useState<RestoreResult | null>(null);
   const [confirmImport, setConfirmImport] = useState<{show: boolean; filePath: string | null}>({show: false, filePath: null});
 
   useEffect(() => {
@@ -522,7 +523,7 @@ const DatabaseMaintenance: React.FC = () => {
     
     try {
       // 執行資料庫還原操作
-      setSafetyCopyPath(await api.database.restore(confirmImport.filePath));
+      setRestoreResult(await api.database.restore(confirmImport.filePath));
     } catch (error) {
       log.error('資料庫還原失敗:', error);
       dispatch(addNotification({
@@ -939,7 +940,7 @@ const DatabaseMaintenance: React.FC = () => {
       )}
 
       {/* 匯入確認對話框 */}
-      {safetyCopyPath && <RestoreCompleteDialog safetyCopyPath={safetyCopyPath} />}
+      {restoreResult && <RestoreCompleteDialog result={restoreResult} />}
 
       <ConfirmDialog
         isOpen={confirmImport.show}
@@ -954,7 +955,7 @@ const DatabaseMaintenance: React.FC = () => {
 
       {/* 🔥 新增：WAL 模式啟用警告對話框 */}
       {showWalWarning && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-gray-800 border border-gray-600 rounded-lg p-6 max-w-md w-full mx-4">
             <div className="flex items-center space-x-3 mb-4">
               <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center">

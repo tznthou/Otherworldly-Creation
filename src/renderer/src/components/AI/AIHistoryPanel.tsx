@@ -9,8 +9,9 @@ import {
   setPagination,
   clearError,
 } from '../../store/slices/aiHistorySlice';
-import { AIGenerationHistory } from '../../api/models';
 import { useI18n } from '../../hooks/useI18n';
+import { addNotification } from '../../store/slices/notificationSlice';
+import { confirmAction } from '../../utils/confirmAction';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -19,13 +20,11 @@ const log = createLogger('AIHistoryPanel');
 interface AIHistoryPanelProps {
   projectId: string;
   chapterId?: string;
-  onSelectHistory?: (history: AIGenerationHistory) => void;
 }
 
 const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
   projectId,
   chapterId,
-  onSelectHistory,
 }) => {
   const dispatch = useDispatch<AppDispatch>();
   const { t } = useI18n();
@@ -40,6 +39,7 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
 
   const [filterSelectedOnly, setFilterSelectedOnly] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // 過濾歷史記錄
   const filteredHistories = useMemo(() => {
@@ -86,21 +86,22 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
 
   // 處理刪除
   const handleDelete = async (historyId: string) => {
-    if (window.confirm(t('確定要刪除這個 AI 生成記錄嗎？'))) {
+    if (await confirmAction(t('確定要刪除這個 AI 生成記錄嗎？'), '刪除')) {
       try {
-        await dispatch(deleteAIHistory(historyId));
+        await dispatch(deleteAIHistory(historyId)).unwrap();
       } catch (error) {
         log.error('刪除歷史記錄失敗:', error);
+        dispatch(addNotification({ type: 'error', title: '刪除失敗', message: '記錄還在，請稍後再試' }));
       }
     }
   };
 
   // 處理清理舊記錄
   const handleCleanup = async () => {
-    const keepCount = parseInt(prompt(t('保留多少條最新記錄？'), '50') || '50');
-    if (keepCount > 0) {
+    const keepCount = 50;
+    if (await confirmAction(`只保留最新的 ${keepCount} 筆生成記錄，其他的會永久刪除。`, '清理')) {
       try {
-        await dispatch(cleanupAIHistory({ projectId, keepCount }));
+        await dispatch(cleanupAIHistory({ projectId, keepCount })).unwrap();
         // 重新載入歷史記錄
         dispatch(queryAIHistory({
           projectId,
@@ -111,6 +112,7 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
         }));
       } catch (error) {
         log.error('清理歷史記錄失敗:', error);
+        dispatch(addNotification({ type: 'error', title: '清理失敗', message: '記錄沒有變動，請稍後再試' }));
       }
     }
   };
@@ -148,9 +150,14 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
     return `${(ms / 1000).toFixed(1)}s`;
   };
 
-  // 處理選擇歷史記錄
-  const handleSelectHistory = (history: AIGenerationHistory) => {
-    onSelectHistory?.(history);
+  const handleCopy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      dispatch(addNotification({ type: 'success', title: '已複製', message: '可以貼回稿子裡', duration: 2000 }));
+    } catch (error) {
+      log.error('複製失敗', error);
+      dispatch(addNotification({ type: 'error', title: '複製失敗', message: '請直接選取文字複製' }));
+    }
   };
 
   if (isLoading && filteredHistories.length === 0) {
@@ -238,12 +245,11 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
           filteredHistories.map((history) => (
             <div
               key={history.id}
-              className={`p-3 rounded-md border transition-all cursor-pointer ${
+              className={`p-3 rounded-md border transition-all ${
                 history.selected
                   ? 'bg-warm-gold/20 border-gold-600 shadow-lg'
                   : 'bg-bg-light/50 backdrop-blur-sm border-warm-gold/10 hover:bg-bg-light/40 hover:border-warm-gold/20'
               }`}
-              onClick={() => handleSelectHistory(history)}
             >
               {/* 記錄頭部信息 */}
               <div className="flex items-center justify-between mb-2">
@@ -304,7 +310,7 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
               <div className="grid grid-cols-3 gap-2 mb-2 text-xs text-text-secondary/80">
                 <div>{t('時間')}: {formatTime(history.createdAt)}</div>
                 <div>{t('生成時間')}: {formatGenerationTime(history.generationTimeMs)}</div>
-                <div>{t('字數')}: {history.tokenCount || '-'}</div>
+                <div>{t('字數')}: {history.generatedText.length}</div>
               </div>
 
               {/* 生成內容預覽 */}
@@ -312,10 +318,18 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
                 <div className="text-text-secondary mb-1">
                   <span className="font-medium">{t('生成內容')}:</span>
                 </div>
-                <div className="text-text-secondary/40 bg-bg-dark p-2 rounded text-xs max-h-20 overflow-hidden">
-                  {history.generatedText.length > 150
-                    ? `${history.generatedText.substring(0, 150)}...`
-                    : history.generatedText}
+                <div className="text-text-secondary bg-bg-dark p-2 rounded text-xs whitespace-pre-wrap">
+                  {expandedId === history.id || history.generatedText.length <= 150
+                    ? history.generatedText
+                    : `${history.generatedText.substring(0, 150)}…`}
+                </div>
+                <div className="flex justify-end space-x-3 mt-2 text-xs text-warm-gold">
+                  {history.generatedText.length > 150 && (
+                    <button onClick={() => setExpandedId(expandedId === history.id ? null : history.id)}>
+                      {expandedId === history.id ? t('收起') : t('看全文')}
+                    </button>
+                  )}
+                  <button onClick={() => handleCopy(history.generatedText)}>{t('複製')}</button>
                 </div>
               </div>
             </div>

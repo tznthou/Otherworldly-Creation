@@ -1,12 +1,6 @@
 // 小說解析服務
-import nlp from 'compromise';
+import { extractDialogues, splitSentences } from '../utils/nlpUtils';
 import type { NovelTemplate, WorldSetting, CharacterArchetypeTemplate, PlotFramework } from '../types/template';
-
-// Compromise.js 人物實體類型
-interface CompromisePerson {
-  text: string;
-  [key: string]: unknown; // 其他 Compromise.js 屬性
-}
 
 export interface NovelParseResult {
   title?: string;
@@ -34,17 +28,13 @@ export interface NovelStatistics {
 }
 
 export interface BasicAnalysis {
+  /** 常常開口說話的人，依次數排列 */
   characters: CharacterInfo[];
-  places: string[];
-  timeReferences: string[];
-  topics: string[];
 }
 
 export interface CharacterInfo {
   name: string;
   frequency: number;
-  aliases: string[];
-  firstAppearance: number;
 }
 
 export interface ParseOptions {
@@ -187,8 +177,7 @@ export class NovelParserService {
    * 計算統計資訊
    */
   private calculateStatistics(text: string): NovelStatistics {
-    const doc = nlp(text);
-    const sentences = doc.sentences().json();
+    const sentences = splitSentences(text);
     const paragraphs = text.split(/\n\n+/).filter(p => p.trim().length > 0);
     const totalWords = this.countWords(text);
 
@@ -201,54 +190,18 @@ export class NovelParserService {
     };
   }
 
-  /**
-   * 執行基礎 NLP 分析
-   */
+  /** 只認「某某說」這種寫法裡的名字，說過兩次以上才算角色 */
   private performBasicAnalysis(text: string): BasicAnalysis {
-    const doc = nlp(text);
-    
-    // 提取人物（使用 Compromise 的人名識別）
-    const peopleData = doc.people().json();
-    const characterMap = new Map<string, CharacterInfo>();
-    
-    peopleData.forEach((person: CompromisePerson) => {
-      const name = person.text;
-      const normalizedName = name.toLowerCase();
-      
-      if (characterMap.has(normalizedName)) {
-        characterMap.get(normalizedName)!.frequency++;
-      } else {
-        characterMap.set(normalizedName, {
-          name,
-          frequency: 1,
-          aliases: [],
-          firstAppearance: text.indexOf(name)
-        });
-      }
-    });
-
-    // 提取地點
-    const places = Array.from(new Set(
-      doc.places().out('array')
-    )) as string[];
-
-    // 提取時間參考
-    const timeReferences = Array.from(new Set(
-      (doc.match('#Date').out('array') as string[]).concat(
-        doc.match('#Time').out('array') as string[]
-      )
-    ));
-
-    // 提取主題（名詞短語）
-    const topics = (doc.topics().out('array') as string[]).slice(0, 20);
-
+    const lines = new Map<string, number>();
+    for (const { speakerName } of extractDialogues(text)) {
+      if (speakerName && speakerName.length <= 6) lines.set(speakerName, (lines.get(speakerName) ?? 0) + 1);
+    }
     return {
-      characters: Array.from(characterMap.values())
+      characters: [...lines]
+        .map(([name, frequency]) => ({ name, frequency }))
+        .filter(({ frequency }) => frequency > 1)
         .sort((a, b) => b.frequency - a.frequency)
-        .slice(0, 20), // 只保留前20個角色
-      places,
-      timeReferences,
-      topics
+        .slice(0, 20),
     };
   }
 
@@ -354,7 +307,7 @@ export class NovelParserService {
         tone: '待分析',
         style: '待分析',
         pacing: '待分析',
-        themes: basicAnalysis.topics.slice(0, 5),
+        themes: [],
         commonTropes: [],
         avoidances: []
       },

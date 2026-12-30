@@ -1,153 +1,143 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { 
-  EditorSettings, 
-  EditorState, 
-  CustomTheme, 
+import {
+  EditorSettings,
+  EditorState,
   DEFAULT_EDITOR_SETTINGS,
-  THEME_OPTIONS 
+  FONT_OPTIONS,
+  FONT_WEIGHTS,
+  THEME_OPTIONS,
 } from '../../types/editor';
 
-const initialState: EditorState = {
-  settings: DEFAULT_EDITOR_SETTINGS,
+const STORAGE_KEY = 'genesis-editor-settings';
+
+const LIMITS = {
+  fontSize: [12, 32],
+  lineHeight: [1, 3],
+  letterSpacing: [-2, 5],
+  paragraphSpacing: [0, 50],
+  readingModeWidth: [600, 1200],
+} as const;
+
+type NumberSetting = keyof typeof LIMITS;
+
+const within = (key: NumberSetting, value: unknown): number => {
+  const [min, max] = LIMITS[key];
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, value))
+    : DEFAULT_EDITOR_SETTINGS[key];
+};
+
+const oneOf = <T,>(options: readonly T[], value: unknown, fallback: T): T =>
+  options.includes(value as T) ? (value as T) : fallback;
+
+const themeFor = (value: unknown) => THEME_OPTIONS.find(theme => theme.value === value) ?? THEME_OPTIONS[0];
+
+const colorsOf = (theme: ReturnType<typeof themeFor>) => ({
+  theme: theme.value,
+  backgroundColor: theme.colors.background,
+  textColor: theme.colors.text,
+});
+
+function readSettings(): EditorSettings {
+  let stored: Partial<Record<keyof EditorSettings, unknown>> = {};
+  try {
+    stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') ?? {};
+  } catch { /* 存壞了就用預設值 */ }
+  const preset = DEFAULT_EDITOR_SETTINGS;
+  return {
+    fontFamily: oneOf(FONT_OPTIONS.map(font => font.value), stored.fontFamily, preset.fontFamily),
+    fontWeight: oneOf(Object.keys(FONT_WEIGHTS) as EditorSettings['fontWeight'][], stored.fontWeight, preset.fontWeight),
+    textAlign: oneOf(['left', 'center', 'right', 'justify'], stored.textAlign, preset.textAlign),
+    fontSize: within('fontSize', stored.fontSize),
+    lineHeight: within('lineHeight', stored.lineHeight),
+    letterSpacing: within('letterSpacing', stored.letterSpacing),
+    paragraphSpacing: within('paragraphSpacing', stored.paragraphSpacing),
+    readingModeWidth: within('readingModeWidth', stored.readingModeWidth),
+    spellCheck: oneOf([true, false], stored.spellCheck, preset.spellCheck),
+    wordWrap: oneOf([true, false], stored.wordWrap, preset.wordWrap),
+    ...colorsOf(themeFor(stored.theme)),
+  };
+}
+
+/** 設定一有變就存起來。`store.subscribe` 的寫法，reducer 才能保持沒有副作用 */
+export function keepEditorSettings(store: { getState: () => { editor: EditorState }; subscribe: (listener: () => void) => void }) {
+  let kept = store.getState().editor.settings;
+  store.subscribe(() => {
+    const { settings } = store.getState().editor;
+    if (settings === kept) return;
+    kept = settings;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  });
+}
+
+const initialState = (): EditorState => ({
+  settings: readSettings(),
   isSettingsOpen: false,
   isReadingMode: false,
   isFocusWritingMode: false,
-  currentTheme: THEME_OPTIONS[0], // 預設為宇宙深藍主題
-  customThemes: []
-};
+});
 
 const editorSlice = createSlice({
   name: 'editor',
   initialState,
   reducers: {
-    updateSettings: (state, action: PayloadAction<Partial<EditorSettings>>) => {
-      state.settings = { ...state.settings, ...action.payload };
-      
-      // 如果更新了主題，同時更新當前主題
-      if (action.payload.theme) {
-        const theme = THEME_OPTIONS.find(t => t.value === action.payload.theme) || THEME_OPTIONS[0];
-        state.currentTheme = theme;
-        
-        // 更新相關顏色設定
-        state.settings.backgroundColor = theme.colors.background;
-        state.settings.textColor = theme.colors.text;
-        state.settings.selectionColor = theme.colors.accent;
-      }
-    },
-    
     toggleSettings: (state) => {
       state.isSettingsOpen = !state.isSettingsOpen;
     },
-    
     toggleReadingMode: (state) => {
       state.isReadingMode = !state.isReadingMode;
-      state.settings.readingMode = state.isReadingMode;
     },
-    
     toggleFocusWritingMode: (state) => {
       state.isFocusWritingMode = !state.isFocusWritingMode;
-      // 專注模式時關閉其他模式
       if (state.isFocusWritingMode) {
         state.isReadingMode = false;
         state.isSettingsOpen = false;
       }
     },
-    
-    setTheme: (state, action: PayloadAction<string>) => {
-      const theme = THEME_OPTIONS.find(t => t.value === action.payload) || THEME_OPTIONS[0];
-      state.currentTheme = theme;
-      state.settings.theme = action.payload as 'cosmic' | 'light' | 'dark' | 'sepia';
-      
-      // 更新相關顏色設定
-      state.settings.backgroundColor = theme.colors.background;
-      state.settings.textColor = theme.colors.text;
-      state.settings.selectionColor = theme.colors.accent;
-    },
-    
-    addCustomTheme: (state, action: PayloadAction<CustomTheme>) => {
-      state.customThemes.push(action.payload);
-    },
-    
-    removeCustomTheme: (state, action: PayloadAction<string>) => {
-      state.customThemes = state.customThemes.filter(theme => theme.name !== action.payload);
-    },
-    
     resetSettings: (state) => {
       state.settings = DEFAULT_EDITOR_SETTINGS;
-      state.currentTheme = THEME_OPTIONS[0];
-      state.isReadingMode = false;
     },
-    
-    // 字體設定
+    setTheme: (state, action: PayloadAction<EditorSettings['theme']>) => {
+      Object.assign(state.settings, colorsOf(themeFor(action.payload)));
+    },
     setFontFamily: (state, action: PayloadAction<string>) => {
       state.settings.fontFamily = action.payload;
     },
-    
-    setFontSize: (state, action: PayloadAction<number>) => {
-      state.settings.fontSize = Math.max(12, Math.min(32, action.payload));
-    },
-    
     setFontWeight: (state, action: PayloadAction<EditorSettings['fontWeight']>) => {
       state.settings.fontWeight = action.payload;
     },
-    
-    // 排版設定
-    setLineHeight: (state, action: PayloadAction<number>) => {
-      state.settings.lineHeight = Math.max(1.0, Math.min(3.0, action.payload));
-    },
-    
-    setLetterSpacing: (state, action: PayloadAction<number>) => {
-      state.settings.letterSpacing = Math.max(-2, Math.min(5, action.payload));
-    },
-    
-    setParagraphSpacing: (state, action: PayloadAction<number>) => {
-      state.settings.paragraphSpacing = Math.max(0, Math.min(50, action.payload));
-    },
-    
     setTextAlign: (state, action: PayloadAction<EditorSettings['textAlign']>) => {
       state.settings.textAlign = action.payload;
     },
-    
-    // 閱讀模式設定
+    setFontSize: (state, action: PayloadAction<number>) => {
+      state.settings.fontSize = within('fontSize', action.payload);
+    },
+    setLineHeight: (state, action: PayloadAction<number>) => {
+      state.settings.lineHeight = within('lineHeight', action.payload);
+    },
+    setLetterSpacing: (state, action: PayloadAction<number>) => {
+      state.settings.letterSpacing = within('letterSpacing', action.payload);
+    },
+    setParagraphSpacing: (state, action: PayloadAction<number>) => {
+      state.settings.paragraphSpacing = within('paragraphSpacing', action.payload);
+    },
     setReadingModeWidth: (state, action: PayloadAction<number>) => {
-      state.settings.readingModeWidth = Math.max(600, Math.min(1200, action.payload));
+      state.settings.readingModeWidth = within('readingModeWidth', action.payload);
     },
-    
-    setReadingModeOpacity: (state, action: PayloadAction<number>) => {
-      state.settings.readingModeOpacity = Math.max(0.5, Math.min(1.0, action.payload));
-    },
-    
-    // 編輯器行為設定
-    toggleAutoSave: (state) => {
-      state.settings.autoSave = !state.settings.autoSave;
-    },
-    
-    setAutoSaveInterval: (state, action: PayloadAction<number>) => {
-      state.settings.autoSaveInterval = Math.max(1000, Math.min(30000, action.payload));
-    },
-    
     toggleSpellCheck: (state) => {
       state.settings.spellCheck = !state.settings.spellCheck;
     },
-    
     toggleWordWrap: (state) => {
       state.settings.wordWrap = !state.settings.wordWrap;
     },
-    
-    toggleLineNumbers: (state) => {
-      state.settings.showLineNumbers = !state.settings.showLineNumbers;
-    }
-  }
+  },
 });
 
 export const {
-  updateSettings,
   toggleSettings,
   toggleReadingMode,
   toggleFocusWritingMode,
   setTheme,
-  addCustomTheme,
-  removeCustomTheme,
   resetSettings,
   setFontFamily,
   setFontSize,
@@ -157,20 +147,13 @@ export const {
   setParagraphSpacing,
   setTextAlign,
   setReadingModeWidth,
-  setReadingModeOpacity,
-  toggleAutoSave,
-  setAutoSaveInterval,
   toggleSpellCheck,
   toggleWordWrap,
-  toggleLineNumbers
 } = editorSlice.actions;
 
 export default editorSlice.reducer;
 
-// Selectors
 export const selectEditorSettings = (state: { editor: EditorState }) => state.editor.settings;
 export const selectIsSettingsOpen = (state: { editor: EditorState }) => state.editor.isSettingsOpen;
 export const selectIsReadingMode = (state: { editor: EditorState }) => state.editor.isReadingMode;
 export const selectIsFocusWritingMode = (state: { editor: EditorState }) => state.editor.isFocusWritingMode;
-export const selectCurrentTheme = (state: { editor: EditorState }) => state.editor.currentTheme;
-export const selectCustomThemes = (state: { editor: EditorState }) => state.editor.customThemes;

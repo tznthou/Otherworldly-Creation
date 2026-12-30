@@ -150,8 +150,5 @@ class I18nService {
 
 export const i18n = new I18nService();
 
-// 非同步翻譯函數
-export const t = async (key: string, params?: Record<string, string>) => i18n.translate(key, params);
-
 // 同步翻譯函數（使用已載入的翻譯）
 export const tSync = (key: string, params?: Record<string, string>) => i18n.translateSync(key, params);

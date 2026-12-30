@@ -1,38 +1,23 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import type { DragEndEvent } from '@dnd-kit/core';
-import { arrayMove } from '@dnd-kit/sortable';
-import { convertFileSrc } from '@tauri-apps/api/core';
 import { SafeImage } from '../../../UI/SafeImage';
 import SimpleErrorBoundary from '../../../UI/SimpleErrorBoundary';
 import type { RootState, AppDispatch } from '../../../../store/store';
 import type { IllustrationHistoryItem } from '../../../../types/illustration';
-import type { ImageVersion } from '../../../../types/versionManagement';
-import {
-  setSelectedImageIds,
-  setActiveTab,
-} from '../../../../store/slices/visualCreationSlice';
+import { draftsHandled, fetchDrafts, setSelectedImageIds } from '../../../../store/slices/visualCreationSlice';
 import { addNotification } from '../../../../store/slices/notificationSlice';
 import { api } from '../../../../api';
 import { formatDateTime } from '../../../../utils/dateUtils';
-import { logger } from '../../../../services/logService';
-import { useVersionManager } from '../../../../hooks/illustration/useVersionManager';
-import { 
-  setCurrentVersion,
-  setSelectedVersionIds as setVersionSelectedIds 
-} from '../../../../store/slices/versionManagementSlice';
-import BatchExportPanel from '../panels/BatchExportPanel';
-import ImageNamingPanel from '../ImageNaming/ImageNamingPanel';
-import EbookIntegrationPanel from '../EbookIntegration/EbookIntegrationPanel';
 import { EbookPreparationPanel } from '../EbookPreparation/EbookPreparationPanel';
 import { createPortal } from 'react-dom';
 import DeleteConfirmationModal from '../DeleteConfirmation/DeleteConfirmationModal';
-import type { BatchRenameOperation, EbookExportConfig } from '../../../../types/imageMetadata';
 import type { DeleteIllustrationRequest } from '../../../../api/types';
 import { useGalleryData } from '../../../../hooks/gallery/useGalleryData';
-import GalleryHeader from './components/GalleryHeader';
+import GalleryHeader, { type GallerySort } from './components/GalleryHeader';
 import { GalleryContent } from './components/GalleryContent';
 import TrashPanel from './components/TrashPanel';
+import ExportImagesDialog from './components/ExportImagesDialog';
+import { serviceName } from '../../../../utils/illustrationLabels';
 import { illustrationName } from '../../../../utils/illustrationName';
 import { createLogger } from '../../../../utils/logger';
 
@@ -47,87 +32,47 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   const dispatch = useDispatch<AppDispatch>();
   
   // Redux 狀態
-  const { isExporting, exportProgress, selectedImageIds } = useSelector((state: RootState) => state.visualCreation);
+  const { drafts, selectedImageIds } = useSelector((state: RootState) => state.visualCreation);
   const currentProject = useSelector((state: RootState) => state.projects.currentProject);
   const characters = useSelector((state: RootState) => state.characters.characters);
-  
-  // 版本管理 Hook
-  const {
-    versions,
-    createVersion,
-    loading: _versionLoading,
-    error: _versionError
-  } = useVersionManager();
   
   // 使用新的數據管理 Hook
   const {
     illustrationHistory,
-    loading: _loading,
-    error: _error,
+    error: loadError,
     fetchIllustrationHistory,
     refetchData,
     updateIllustrationHistory,
-  } = useGalleryData(currentProject, versions);
+  } = useGalleryData(currentProject);
   
   // 本地狀態
   const selectedImages = useMemo(() => new Set(selectedImageIds), [selectedImageIds]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [filterProvider, setFilterProvider] = useState<'all' | 'pollinations' | 'imagen'>('all');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'completed' | 'failed'>('all');
-  const [filterVersions, setFilterVersions] = useState<'all' | 'latest' | 'original' | 'multiple'>('all');
+  const [filterProvider, setFilterProvider] = useState('all');
+  const [filterStatus, setFilterStatus] = useState<'all' | IllustrationHistoryItem['status']>('all');
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState<'date' | 'provider' | 'type' | 'version' | 'custom'>('date');
-  const [customOrder, setCustomOrder] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState<GallerySort>('date');
 
   // 圖像預覽狀態
-  const [showPreview, setShowPreview] = useState(false);
   const [previewImage, setPreviewImage] = useState<IllustrationHistoryItem | null>(null);
   
   // 模態框狀態
   const [showBatchExportModal, setShowBatchExportModal] = useState(false);
-  const [showImageNamingPanel, setShowImageNamingPanel] = useState(false);
-  const [showEbookIntegrationPanel, setShowEbookIntegrationPanel] = useState(false);
   const [showEbookPreparationPanel, setShowEbookPreparationPanel] = useState(false);
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deletingImages, setDeletingImages] = useState<Set<string>>(new Set()); // 標記正在刪除的圖片
 
-  // 自動獲取插畫歷史數據
-  useEffect(() => {
-    log.debug('🔍 [GalleryTab] useEffect 觸發 - currentProject:', currentProject?.id);
-    if (currentProject) {
-      log.debug('🔍 [GalleryTab] 開始調用 fetchIllustrationHistory...');
-      fetchIllustrationHistory();
-    }
-  }, [currentProject, fetchIllustrationHistory]);
-
   // 項目角色映射
   const projectCharacters = characters.filter(c => c.projectId === currentProject?.id);
 
-  // 當專案變更時重新獲取數據
+  // 換書，或是草稿有變動（畫好、採用、丟掉）時重新讀
   useEffect(() => {
     if (currentProject) {
       fetchIllustrationHistory();
     }
-  }, [currentProject, fetchIllustrationHistory, versions]);
-
-  // 格式化版本號顯示
-  const formatVersionNumber = (versionNumber?: number) => {
-    if (!versionNumber) return '';
-    return `v${versionNumber.toFixed(1)}`;
-  };
-  
-  // 獲取版本類型圖標
-  const getVersionTypeIcon = (type?: string) => {
-    switch (type) {
-      case 'original': return '🌟';
-      case 'revision': return '✏️';
-      case 'branch': return '🌿';
-      case 'merge': return '🔄';
-      default: return '📄';
-    }
-  };
+  }, [currentProject, fetchIllustrationHistory, drafts]);
 
   // 過濾和排序插畫
   const getFilteredIllustrations = () => {
@@ -141,212 +86,42 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       // 狀態過濾
       if (filterStatus !== 'all' && item.status !== filterStatus) return false;
       
-      // 版本過濾
-      if (filterVersions !== 'all') {
-        switch (filterVersions) {
-          case 'latest':
-            if (!item.isLatestVersion) return false;
-            break;
-          case 'original':
-            if (item.versionType !== 'original') return false;
-            break;
-          case 'multiple':
-            if (!item.totalVersions || item.totalVersions <= 1) return false;
-            break;
-        }
-      }
-      
       // 搜索過濾
       if (searchTerm) {
         const searchLower = searchTerm.toLowerCase();
         const matchesPrompt = item.original_prompt.toLowerCase().includes(searchLower) ||
                              item.display_name?.toLowerCase().includes(searchLower) ||
                              (item.enhanced_prompt && item.enhanced_prompt.toLowerCase().includes(searchLower));
-        const matchesVersion = formatVersionNumber(item.versionNumber).toLowerCase().includes(searchLower) ||
-                              (item.versionTags && item.versionTags.some(tag => tag.toLowerCase().includes(searchLower)));
-        
-        if (!matchesPrompt && !matchesVersion) {
-          return false;
-        }
+        if (!matchesPrompt) return false;
       }
       
       return true;
     });
 
-    // 排序
-    if (sortBy === 'custom' && customOrder.length > 0) {
-      const orderMap = Object.fromEntries(customOrder.map((id, index) => [id, index]));
-      filtered.sort((a, b) => {
-        const orderA = orderMap[a.id] ?? Number.MAX_SAFE_INTEGER;
-        const orderB = orderMap[b.id] ?? Number.MAX_SAFE_INTEGER;
-        return orderA - orderB;
-      });
-    } else {
-      filtered.sort((a, b) => {
-        switch (sortBy) {
-          case 'date':
-            return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-          case 'provider':
-            return a.provider.localeCompare(b.provider);
-          case 'type':
-            return a.model.localeCompare(b.model);
-          case 'version': {
-            const versionCountDiff = (b.totalVersions || 0) - (a.totalVersions || 0);
-            if (versionCountDiff !== 0) return versionCountDiff;
-            return (b.versionNumber || 0) - (a.versionNumber || 0);
-          }
-          default:
-            return 0;
-        }
-      });
-    }
-
-    return filtered;
+    return filtered.sort((a, b) => {
+      switch (sortBy) {
+        case 'provider':
+          return a.provider.localeCompare(b.provider);
+        case 'type':
+          return a.model.localeCompare(b.model);
+        default:
+          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      }
+    });
   };
 
   const filteredIllustrations = getFilteredIllustrations();
+  const selectedDrafts = illustrationHistory.filter(item => item.status === 'draft' && selectedImages.has(item.id));
+  const providers = [...new Set(illustrationHistory.map(item => item.provider))];
   
-  // 🔍 調試：檢查篩選過程
-  log.debug('🔍 GalleryTab: 篩選過程調試', {
-    原始數據長度: illustrationHistory.length,
-    當前項目ID: currentProject?.id,
-    篩選器狀態: { filterProvider, filterStatus, filterVersions, searchTerm },
-    篩選後數據長度: filteredIllustrations.length,
-    原始數據前2筆: illustrationHistory.slice(0, 2).map(item => ({
-      id: item.id,
-      project_id: item.project_id,
-      status: item.status,
-      provider: item.provider,
-      isLatestVersion: item.isLatestVersion,
-      versionType: item.versionType
-    })),
-    篩選後前2筆: filteredIllustrations.slice(0, 2).map(item => ({
-      id: item.id,
-      project_id: item.project_id,
-      status: item.status,
-      provider: item.provider
-    }))
-  });
-
-  // 版本操作函數
-  const _handleCreateVariant = async (imageId: string) => {
-    const illustration = illustrationHistory.find(item => item.id === imageId);
-    if (!illustration) return;
-    
-    try {
-      const variantData: Partial<ImageVersion> = {
-        prompt: illustration.original_prompt,
-        originalPrompt: illustration.original_prompt,
-        imageUrl: illustration.image_url || '',
-        projectId: illustration.project_id,
-        characterId: illustration.character_id,
-        parentVersionId: illustration.versionId,
-        type: 'branch',
-        metadata: {
-          title: `${illustration.original_prompt.slice(0, 30)}... 變體`,
-          description: '基於原圖創建的變體版本',
-          tags: illustration.versionTags?.map(name => ({ 
-            id: `tag-${Date.now()}-${Math.random()}`, 
-            name, 
-            color: '#gold' 
-          })) || [],
-          aiParameters: {
-            model: illustration.model,
-            provider: illustration.provider,
-          },
-          dimensions: {
-            width: illustration.width,
-            height: illustration.height,
-          },
-          generationTime: 0,
-          fileSize: 0,
-          viewCount: 0,
-          likeCount: 0,
-          exportCount: 0,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-      };
-      
-      const result = await createVersion(variantData);
-      if (result.success) {
-        log.debug('✅ 創建變體成功');
-        refetchData();
-      } else {
-        log.error('❌ 創建變體失敗:', result.message);
-      }
-    } catch (error) {
-      log.error('❌ 創建變體時發生錯誤:', error);
-    }
-  };
-  
-  // 查看版本歷史功能
-  const handleViewVersionHistory = (imageId: string) => {
-    const illustration = illustrationHistory.find(item => item.id === imageId);
-    if (!illustration) return;
-
-    try {
-      if (illustration.versionId) {
-        dispatch(setCurrentVersion(illustration.versionId));
-        dispatch(setVersionSelectedIds([illustration.versionId]));
-      }
-      dispatch(setActiveTab('versions'));
-      log.debug('✅ 切換到版本管理標籤頁:', {
-        imageId: imageId,
-        versionId: illustration.versionId,
-        rootVersionId: illustration.rootVersionId,
-        prompt: illustration.original_prompt.slice(0, 50)
-      });
-    } catch (error) {
-      log.error('❌ 查看版本歷史時發生錯誤:', error);
-    }
-  };
-
-  // 預覽圖像功能
-  const _handlePreviewImage = (imageId: string) => {
-    const illustration = illustrationHistory.find(item => item.id === imageId);
-    if (!illustration) return;
-
-    setPreviewImage(illustration);
-    setShowPreview(true);
-  };
+  const handlePreviewImage = useCallback((imageId: string) => {
+    setPreviewImage(illustrationHistory.find(item => item.id === imageId) ?? null);
+  }, [illustrationHistory]);
 
   // 關閉預覽
   const handleClosePreview = useCallback(() => {
-    setShowPreview(false);
     setPreviewImage(null);
   }, []);
-
-  // 下載圖像功能
-  const handleDownloadImage = (imageId: string) => {
-    const illustration = illustrationHistory.find(item => item.id === imageId);
-    if (!illustration) return;
-
-    try {
-      const imageUrl = illustration.image_url || (illustration.image_path ? convertFileSrc(illustration.image_path) : '');
-      if (!imageUrl) {
-        log.error('圖像 URL 不存在');
-        return;
-      }
-
-      const promptPart = illustration.original_prompt.slice(0, 30).replace(/[^\w\s-]/g, '').trim();
-      const versionPart = illustration.versionNumber ? `v${illustration.versionNumber.toFixed(1)}` : 'v1.0';
-      const idPart = illustration.id.slice(0, 8);
-      const filename = `${promptPart}_${versionPart}_${idPart}.png`;
-
-      const link = document.createElement('a');
-      link.href = imageUrl;
-      link.download = filename;
-      link.style.display = 'none';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      log.debug('✅ 圖像下載已觸發:', filename);
-    } catch (error) {
-      log.error('❌ 下載圖像時發生錯誤:', error);
-    }
-  };
 
   // 刪除選中的圖片
   const handleDeleteSelected = () => {
@@ -370,6 +145,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       const deleted = new Set(response.deletedImageIds);
       updateIllustrationHistory(prev => prev.filter(item => !deleted.has(item.id)));
       dispatch(setSelectedImageIds(response.failedImageIds));
+      dispatch(draftsHandled(response.deletedImageIds));
       dispatch(addNotification({
         type: response.failedCount === 0 ? 'success' : 'error',
         title: response.failedCount === 0 ? '刪除完成' : '有圖片沒刪掉',
@@ -397,26 +173,6 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       setShowDeleteConfirmation(false);
     }
   };
-
-  // 拖拽結束處理
-  const _handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (active.id !== over?.id) {
-      const oldIndex = filteredIllustrations.findIndex(item => item.id === active.id);
-      const newIndex = filteredIllustrations.findIndex(item => item.id === over?.id);
-
-      const newOrder = arrayMove(
-        filteredIllustrations.map(item => item.id),
-        oldIndex,
-        newIndex
-      );
-      
-      setCustomOrder(newOrder);
-      setSortBy('custom');
-    }
-  };
-
 
   // 切換圖像選擇 - 使用 useCallback 防止無限重新渲染
   const toggleImageSelection = useCallback((imageId: string) => {
@@ -454,20 +210,6 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   // 模態框處理函數
   const handleOpenBatchExport = () => setShowBatchExportModal(true);
   const handleCloseBatchExport = () => setShowBatchExportModal(false);
-  const handleOpenImageNaming = () => {
-    if (selectedImages.size === 0) {
-      dispatch(addNotification({
-        type: 'warning',
-        title: '無選擇項目',
-        message: '請先選擇要重命名的圖片',
-        duration: 3000
-      }));
-      return;
-    }
-    setShowImageNamingPanel(true);
-  };
-  const handleCloseImageNaming = () => setShowImageNamingPanel(false);
-
   // 電子書排版預備處理函數
   const handleOpenEbookPreparation = () => {
     if (!currentProject) {
@@ -490,184 +232,36 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       return;
     }
 
+    if (selectedDrafts.length > 0) {
+      dispatch(addNotification({
+        type: 'warning',
+        title: '選到的圖裡有草稿',
+        message: `有 ${selectedDrafts.length} 張還是草稿，匯出電子書時不會放進去。先按「採用草稿」再排版`,
+      }));
+      return;
+    }
+
     setShowEbookPreparationPanel(true);
+  };
+
+  const handleAdoptSelected = async () => {
+    const ids = selectedDrafts.map(({ id }) => id);
+    try {
+      const adopted = await api.illustration.adopt(ids);
+      dispatch(draftsHandled(adopted));
+      dispatch(addNotification(adopted.length === ids.length
+        ? { type: 'success', title: `已採用 ${adopted.length} 張`, message: '匯出電子書時會放進去' }
+        : { type: 'error', title: '有草稿沒有採用', message: `採用了 ${adopted.length} 張，另外 ${ids.length - adopted.length} 張已經不是草稿`, duration: 0 }));
+      refetchData();
+    } catch (error) {
+      dispatch(addNotification({
+        type: 'error', title: '沒有採用', message: error instanceof Error ? error.message : String(error), duration: 0,
+      }));
+    }
   };
 
   const handleCloseEbookPreparation = () => {
     setShowEbookPreparationPanel(false);
-  };
-
-  const handleOpenEbookIntegration = async () => {
-    if (!currentProject) {
-      dispatch(addNotification({
-        type: 'warning',
-        title: '無專案選擇',
-        message: '請先選擇一個專案',
-        duration: 3000
-      }));
-      return;
-    }
-    
-    if (selectedImages.size === 0) {
-      dispatch(addNotification({
-        type: 'warning',
-        title: '無選擇項目',
-        message: '請先選擇要設為封面的圖片',
-        duration: 3000
-      }));
-      return;
-    }
-    
-    if (selectedImages.size > 1) {
-      dispatch(addNotification({
-        type: 'warning',
-        title: '選擇過多',
-        message: '只能選擇一張圖片作為封面',
-        duration: 3000
-      }));
-      return;
-    }
-    
-    try {
-      const selectedImageId = Array.from(selectedImages)[0];
-      const selectedImage = filteredIllustrations.find(img => img.id === selectedImageId);
-      
-      if (!selectedImage) {
-        dispatch(addNotification({
-          type: 'error',
-          title: '圖片未找到',
-          message: '找不到選中的圖片',
-          duration: 0
-        }));
-        return;
-      }
-      
-      // 簡單實現：更新專案的封面圖片路徑
-      const apiModule = await import('../../../../api');
-      await apiModule.api.projects.update({
-        ...currentProject,
-        cover_image: selectedImage.image_path || selectedImage.image_url
-      });
-      
-      dispatch(addNotification({
-        type: 'success',
-        title: '封面設定完成',
-        message: `已將「${illustrationName(selectedImage)}」設為專案封面`,
-        duration: 4000
-      }));
-      
-    } catch (error) {
-      log.error('設定封面失敗:', error);
-      dispatch(addNotification({
-        type: 'error',
-        title: '設定封面失敗',
-        message: error instanceof Error ? error.message : '未知錯誤',
-        duration: 0
-      }));
-    }
-  };
-  const handleCloseEbookIntegration = () => setShowEbookIntegrationPanel(false);
-
-  // 應用批次重命名
-  const handleApplyRename = async (operation: BatchRenameOperation) => {
-    try {
-      log.debug('應用批次重命名:', operation);
-      
-      // 根據命名規則生成新名稱
-      const renameOperations = operation.imageIds.map((imageId, index) => {
-        const image = filteredIllustrations.find(img => img.id === imageId);
-        let newName = `未命名_${index + 1}`;
-        
-        if (image && operation.namingRule) {
-          // 根據命名規則生成名稱
-          newName = operation.namingRule.template
-            .replace('{prompt}', image.original_prompt?.substring(0, 30) || 'untitled')
-            .replace('{index}', (index + 1).toString())
-            .replace('{timestamp}', new Date().toISOString().slice(0, 10));
-          
-          if (operation.namingRule.customPrefix) {
-            newName = operation.namingRule.customPrefix + '_' + newName;
-          }
-          if (operation.namingRule.customSuffix) {
-            newName = newName + '_' + operation.namingRule.customSuffix;
-          }
-          
-          // 限制長度
-          if (newName.length > operation.namingRule.maxLength) {
-            newName = newName.substring(0, operation.namingRule.maxLength);
-          }
-        }
-        
-        return {
-          id: imageId,
-          new_name: newName
-        };
-      });
-      
-      // 調用後端API
-      const illustrationModule = await import('../../../../api/illustration');
-      const illustrationAPI = illustrationModule.illustrationAPI;
-      const result = await illustrationAPI.batchRename(renameOperations);
-      
-      // 顯示結果
-      if (result.success_count > 0) {
-        dispatch(addNotification({
-          type: 'success',
-          title: '重命名完成',
-          message: `成功重命名 ${result.success_count} 張圖片${result.failure_count > 0 ? `\n失敗 ${result.failure_count} 張` : ''}`,
-          duration: 4000
-        }));
-        
-        // 刷新圖片列表
-        if (refetchData) {
-          refetchData();
-        }
-      } else {
-        dispatch(addNotification({
-          type: 'error',
-          title: '重命名失敗',
-          message: '請檢查圖片是否存在',
-          duration: 0
-        }));
-      }
-      
-      setShowImageNamingPanel(false);
-    } catch (error) {
-      log.error('批次重命名失敗:', error);
-      dispatch(addNotification({
-        type: 'error',
-        title: '重命名失敗',
-        message: error instanceof Error ? error.message : '未知錯誤',
-        duration: 0
-      }));
-    }
-  };
-
-  // 匯出到電子書
-  const handleExportToEbook = async (config: EbookExportConfig) => {
-    try {
-      log.debug('匯出到電子書:', config);
-      const enabledPlacements = Object.entries(config.imagePlacementRules)
-        .filter(([_, rule]) => rule.enabled)
-        .map(([placement]) => placement)
-        .join(', ');
-      
-      dispatch(addNotification({
-        type: 'success',
-        title: '電子書整合配置已保存',
-        message: `品質: ${config.imageQuality}%\n最大尺寸: ${config.maxImageWidth}x${config.maxImageHeight}\n啟用位置: ${enabledPlacements}\n\n⚠️ 實際整合功能需要EPUB/PDF模組支援`,
-        duration: 6000
-      }));
-      setShowEbookIntegrationPanel(false);
-    } catch (error) {
-      log.error('電子書整合失敗:', error);
-      dispatch(addNotification({
-        type: 'error',
-        title: '電子書整合失敗',
-        message: '請稍後再試',
-        duration: 0
-      }));
-    }
   };
 
   // 預覽導航：上一張/下一張
@@ -690,7 +284,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   // 預覽鍵盤事件處理
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!showPreview) return;
+      if (!previewImage) return;
       
       switch (event.key) {
         case 'Escape':
@@ -705,40 +299,16 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       }
     };
 
-    if (showPreview) {
+    if (previewImage) {
       document.addEventListener('keydown', handleKeyDown);
     }
     
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [showPreview, handlePreviewNavigation, handleClosePreview]);
+  }, [previewImage, handlePreviewNavigation, handleClosePreview]);
 
-  // 準備數據
   const selectedImageIdsArray = Array.from(selectedImages);
-  const availableImages = filteredIllustrations.map(item => {
-    // 🔧 智能 URL 偵測：區分 HTTP URL 和本地路徑
-    const isValidHttpUrl = item.image_url && /^https?:\/\//.test(item.image_url);
-    const imageUrl = isValidHttpUrl
-      ? item.image_url
-      : (item.full_path ? convertFileSrc(item.full_path) : '');
-
-    // 🔍 圖片路徑診斷 - 使用結構化日誌 (v1.3.3)
-    logger.imageDebug('GalleryTab', '生成 availableImages', {
-      id: item.id,
-      image_url: item.image_url,
-      image_path: item.image_path,
-      local_file_path: item.local_file_path,
-      full_path: item.full_path,
-      finalUrl: imageUrl
-    });
-
-    return {
-      id: item.id,
-      url: imageUrl || '',
-      name: item.display_name || item.original_prompt.slice(0, 30).replace(/[^\w\s-]/g, '').trim() || `illustration_${item.id}`
-    };
-  });
 
   return (
     <div className={`gallery-tab flex flex-col h-full min-h-screen ${className}`}>
@@ -753,22 +323,26 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
         setFilterProvider={setFilterProvider}
         filterStatus={filterStatus}
         setFilterStatus={setFilterStatus}
-        filterVersions={filterVersions}
-        setFilterVersions={setFilterVersions}
         sortBy={sortBy}
         setSortBy={setSortBy}
         viewMode={viewMode}
         setViewMode={setViewMode}
         toggleSelectAll={toggleSelectAll}
-        isExporting={isExporting}
-        exportProgress={exportProgress}
-        onOpenImageNaming={handleOpenImageNaming}
+        providers={providers}
+        selectedDraftCount={selectedDrafts.length}
+        onAdoptSelected={handleAdoptSelected}
         onOpenEbookPreparation={handleOpenEbookPreparation}
-        onOpenEbookIntegration={handleOpenEbookIntegration}
         onOpenBatchExport={handleOpenBatchExport}
         onDeleteSelected={handleDeleteSelected}
         onOpenTrash={() => setShowTrash(true)}
       />
+
+      {loadError && (
+        <div role="alert" className="flex-shrink-0 mb-4 p-3 bg-red-900/30 border border-red-700/50 rounded-lg text-red-300 text-sm">
+          讀不到插畫：{loadError}
+          <button onClick={refetchData} className="ml-3 underline">再試一次</button>
+        </div>
+      )}
 
       {/* 主要內容區域 - 添加 flex-1 來占滿剩餘高度 */}
       <div className="flex-1 min-h-0 overflow-hidden">
@@ -776,6 +350,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
           illustrations={filteredIllustrations}
           selectedImages={selectedImages}
           onToggleSelection={toggleImageSelection}
+          onPreview={handlePreviewImage}
           deletingImages={deletingImages}
           viewMode={viewMode}
         />
@@ -784,28 +359,29 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       {/* 使用提示 */}
       <div className="flex-shrink-0 mt-3 text-xs text-text-secondary">
         <p>💡 <strong>圖庫說明：</strong></p>
-        <p>• 點擊圖像可以選擇，支持批量操作（導出、刪除等）</p>
-        <p>• 使用搜索和過濾器可以快速找到特定的插畫和版本</p>
-        <p>• 🕰️ 查看版本歷史，🔄 創建變體版本，👁️ 預覽大圖，📥 下載圖片</p>
-        <p>• 在列表視圖中拖拽圖像可以自定義導出順序</p>
+        <p>• 點圖片可以選取，可以一次匯出、刪除好幾張</p>
+        <p>• 搜索會比對提示詞和圖片名稱</p>
+        <p>• 滑鼠移到圖片上，按 🔍 看大圖，ESC 關閉，← → 切換</p>
         <p>• 切換網格/列表視圖以適應不同的瀏覽需求</p>
-        <p>• 預覽模式：ESC 關閉，← → 箭頭導航圖片</p>
       </div>
 
       {/* 圖像預覽 Modal */}
-      {showPreview && previewImage && (
+      {previewImage && (
         <div 
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
           onClick={handleClosePreview}
         >
           <div 
-            className="relative max-w-[90vw] max-h-[90vh] bg-bg-light/50 backdrop-blur-sm rounded-lg shadow-2xl border border-warm-gold/10"
+            role="dialog"
+            aria-modal="true"
+            aria-label="看大圖"
+            className="relative max-w-[90vw] max-h-[90vh] bg-bg-dark rounded-lg shadow-2xl border border-warm-gold/10"
             onClick={(e) => e.stopPropagation()}
           >
             {/* 關閉按鈕 */}
             <button
               onClick={handleClosePreview}
-              className="absolute top-4 right-4 z-10 w-8 h-8 flex items-center justify-center bg-bg-dark/80/80 hover:bg-bg-light text-white rounded-full transition-colors"
+              className="absolute top-4 right-4 z-10 w-8 h-8 flex items-center justify-center bg-bg-dark/80 hover:bg-bg-light text-white rounded-full transition-colors"
               title="關閉預覽 (ESC)"
             >
               ✕
@@ -816,14 +392,14 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
               <>
                 <button
                   onClick={() => handlePreviewNavigation('prev')}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 flex items-center justify-center bg-bg-dark/80/80 hover:bg-bg-light text-white rounded-full transition-colors"
+                  className="absolute left-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 flex items-center justify-center bg-bg-dark/80 hover:bg-bg-light text-white rounded-full transition-colors"
                   title="上一張 (←)"
                 >
                   ←
                 </button>
                 <button
                   onClick={() => handlePreviewNavigation('next')}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 flex items-center justify-center bg-bg-dark/80/80 hover:bg-bg-light text-white rounded-full transition-colors"
+                  className="absolute right-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 flex items-center justify-center bg-bg-dark/80 hover:bg-bg-light text-white rounded-full transition-colors"
                   title="下一張 (→)"
                 >
                   →
@@ -835,8 +411,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
               {/* 圖像區域 */}
               <div className="flex-1 p-6 pb-0">
                 <SafeImage
-                  imageUrl={previewImage.image_url}
-                  localFilePath={previewImage.full_path || previewImage.image_path}
+                  localFilePath={previewImage.full_path || previewImage.image_path || undefined}
                   alt={previewImage.original_prompt}
                   className="w-full h-full object-contain max-h-[60vh] rounded"
                   onLoad={() => log.debug('預覽圖像載入完成')}
@@ -850,14 +425,12 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1 min-w-0 mr-4">
                     <h3 className="text-lg font-semibold text-white mb-2 line-clamp-2">
-                      {previewImage.display_name || previewImage.enhanced_prompt || previewImage.original_prompt}
+                      {illustrationName(previewImage)}
                     </h3>
                     
                     <div className="flex flex-wrap gap-2 mb-3">
-                      <span className={`px-2 py-1 rounded-full text-xs ${
-                        previewImage.is_free ? 'bg-green-600 text-white' : 'bg-warm-gold text-white'
-                      }`}>
-                        {previewImage.provider === 'pollinations' ? 'Pollinations' : 'Imagen'}
+                      <span className="px-2 py-1 rounded-full text-xs bg-gold-600 text-bg-dark">
+                        {serviceName(previewImage.provider)}
                       </span>
                       <span className="px-2 py-1 rounded-full text-xs bg-bg-light text-white">
                         {previewImage.model}
@@ -867,131 +440,25 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
                       </span>
                     </div>
 
-                    {/* 版本信息 */}
-                    {previewImage.versionNumber && (
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className="text-sm text-text-secondary">版本：</span>
-                        <span className="px-2 py-1 bg-bg-dark/80 text-white text-sm rounded flex items-center gap-1">
-                          {getVersionTypeIcon(previewImage.versionType)}
-                          {formatVersionNumber(previewImage.versionNumber)}
-                          {previewImage.totalVersions && previewImage.totalVersions > 1 && (
-                            <span className="text-warm-gold">({previewImage.totalVersions})</span>
-                          )}
-                        </span>
-                        {previewImage.isLatestVersion && (
-                          <span className="px-2 py-1 bg-green-600 text-white text-xs rounded">最新</span>
-                        )}
-                      </div>
-                    )}
-
                     <div className="text-sm text-text-secondary/80 space-y-1">
                       <p>創建時間：{formatDate(previewImage.created_at)}</p>
                       {previewImage.character_id && (
                         <p>關聯角色：{projectCharacters.find(c => c.id === previewImage.character_id)?.name || '未知角色'}</p>
                       )}
-                      {previewImage.branchName && (
-                        <p>版本分支：{previewImage.branchName}</p>
-                      )}
                     </div>
                   </div>
 
-                  {/* 操作按鈕 */}
-                  <div className="flex flex-col gap-2">
-                    <button
-                      onClick={() => handleDownloadImage(previewImage.id)}
-                      className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded transition-colors flex items-center gap-2"
-                    >
-                      📥 下載
-                    </button>
-                    {previewImage.versionId && (
-                      <button
-                        onClick={() => handleViewVersionHistory(previewImage.id)}
-                        className="px-4 py-2 bg-warm-gold hover:bg-warm-gold text-white rounded transition-colors flex items-center gap-2"
-                      >
-                        🕰️ 版本歷史
-                      </button>
-                    )}
-                  </div>
                 </div>
-
-                {/* 版本標籤 */}
-                {previewImage.versionTags && previewImage.versionTags.length > 0 && (
-                  <div className="mt-3 pt-3 border-t border-warm-gold/10">
-                    <span className="text-sm text-text-secondary mr-2">標籤：</span>
-                    <div className="flex flex-wrap gap-2 mt-1">
-                      {previewImage.versionTags.map((tag, index) => (
-                        <span key={index} className="px-2 py-1 bg-warm-gold/20 text-warm-gold text-xs rounded">
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           </div>
         </div>
       )}
       
-      {/* 批次導出模態框 */}
       {showBatchExportModal && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          onClick={handleCloseBatchExport}
-        >
-          <div 
-            className="relative w-full max-w-4xl max-h-[90vh] bg-bg-dark rounded-lg shadow-2xl border border-warm-gold/10 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between p-4 border-b border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm">
-              <div className="flex items-center space-x-3">
-                <div className="text-2xl">📦</div>
-                <div>
-                  <h2 className="text-xl font-serif-tc text-warm-gold">批次導出系統</h2>
-                  <p className="text-sm text-text-secondary/80">導出 {selectedImages.size} 張圖片，享受企業級批次處理體驗</p>
-                </div>
-              </div>
-              <button
-                onClick={handleCloseBatchExport}
-                className="w-8 h-8 flex items-center justify-center bg-bg-dark/80 hover:bg-bg-light text-white rounded-full transition-colors"
-                title="關閉"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="flex-1 overflow-auto">
-              <div className="p-6">
-                <BatchExportPanel
-                  selectedImageIds={selectedImageIdsArray}
-                  availableImages={availableImages}
-                  className="shadow-none border-none"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+        <ExportImagesDialog imageIds={selectedImageIdsArray} onClose={handleCloseBatchExport} />
       )}
-      
-      {/* 圖片命名面板 */}
-      {showImageNamingPanel && (
-        <div 
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          onClick={handleCloseImageNaming}
-        >
-          <div 
-            className="relative w-full max-w-5xl max-h-[90vh] overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ImageNamingPanel
-              selectedImageIds={selectedImageIdsArray}
-              onClose={handleCloseImageNaming}
-              onApply={handleApplyRename}
-              className="w-full h-full"
-            />
-          </div>
-        </div>
-      )}
-      
+
       {/* 電子書排版預備面板 */}
       {showEbookPreparationPanel && currentProject && createPortal(
         <div
@@ -1015,33 +482,14 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
         document.body
       )}
 
-      {/* 電子書整合面板 */}
-      {showEbookIntegrationPanel && currentProject && createPortal(
-        <div 
-          className="fixed inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          style={{ zIndex: 9999 }}
-          onClick={handleCloseEbookIntegration}
-        >
-          <div 
-            className="relative w-full max-w-6xl max-h-[90vh] overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <EbookIntegrationPanel
-              projectId={currentProject.id}
-              onClose={handleCloseEbookIntegration}
-              onExportToEbook={handleExportToEbook}
-              className="w-full h-full"
-            />
-          </div>
-        </div>,
-        document.body
-      )}
-      
       {showTrash && currentProject && (
         <TrashPanel
           projectId={currentProject.id}
           onClose={() => setShowTrash(false)}
-          onChanged={refetchData}
+          onChanged={() => {
+            refetchData();
+            dispatch(fetchDrafts(currentProject.id));
+          }}
         />
       )}
 

@@ -2,17 +2,13 @@ import React, { useState } from 'react';
 import { Character } from '../../types/character';
 import { CharacterDeleteModal } from './CharacterDeleteModal';
 import api from '../../api';
-import { createLogger } from '../../utils/logger';
-
-// 創建模組專用 logger
-const log = createLogger('CharacterDetailModal');
 
 interface CharacterDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   character: Character | null;
   onEdit: (character: Character) => void;
-  _onDelete: (character: Character) => void;
+  onDeleted: () => Promise<void>;
   allCharacters?: Character[];
 }
 
@@ -21,7 +17,7 @@ export const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
   onClose,
   character,
   onEdit,
-  _onDelete,
+  onDeleted,
   allCharacters = [],
 }) => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -37,21 +33,10 @@ export const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
     setDeleteModalOpen(true);
   };
 
-  const handleConfirmDelete = async (_forceDelete: boolean) => {
-    try {
-      await api.characters.delete(character.id);
-      setDeleteModalOpen(false);
-      onClose();
-      // 通知父組件重新載入列表
-      window.location.reload();
-    } catch (error) {
-      log.error('刪除角色失敗:', error);
-      throw error;
-    }
-  };
-
-  const handleCancelDelete = () => {
-    setDeleteModalOpen(false);
+  const handleConfirmDelete = async () => {
+    await api.characters.delete(character.id);
+    onClose();
+    await onDeleted();
   };
 
   const getCharacterName = (characterId: string): string => {
@@ -191,12 +176,14 @@ export const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
         </div>
 
         {/* 刪除確認對話框 */}
-        <CharacterDeleteModal
-          isOpen={deleteModalOpen}
-          onClose={handleCancelDelete}
-          onConfirm={handleConfirmDelete}
-          character={character}
-        />
+        {deleteModalOpen && (
+          <CharacterDeleteModal
+            character={character}
+            allCharacters={allCharacters}
+            onClose={() => setDeleteModalOpen(false)}
+            onConfirm={handleConfirmDelete}
+          />
+        )}
       </div>
     </div>
   );

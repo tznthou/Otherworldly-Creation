@@ -14,26 +14,20 @@ interface UIState {
     createProject: boolean;
     projectManage: boolean;
     deleteProject: boolean;
-    importProject: boolean;
     chapterManage: boolean;
     createChapter: boolean;
     aiSettings: boolean;
-    settings: boolean;
-    characterForm: boolean;
     templateManager: boolean;
     templateApplication: boolean;
     selectProjectForCharacters: boolean;
     selectProjectForPlotAnalysis: boolean;
     backupManager: boolean;
     helpCenter: boolean;
-    updateManager: boolean;
-    testModal: boolean; // 用於測試的模態框
     epubGeneration: boolean; // EPUB 生成模態框
     pdfGeneration: boolean; // PDF 生成模態框
     aiIllustration: boolean; // AI 插畫生成模態框
-    imagePreview: boolean; // 圖像預覽模態框
-    characterAnalysis: boolean; // 角色分析模態框
-    plotAnalysis: boolean; // 劇情分析模態框
+    characterAnalysis: boolean; // 角色台詞
+    plotAnalysis: boolean; // 劇情線索
   };
   loading: {
     global: boolean;
@@ -53,24 +47,18 @@ const initialState: UIState = {
     createProject: false,
     projectManage: false,
     deleteProject: false,
-    importProject: false,
     chapterManage: false,
     createChapter: false,
     aiSettings: false,
-    settings: false,
-    characterForm: false,
     templateManager: false,
     templateApplication: false,
     selectProjectForCharacters: false,
     selectProjectForPlotAnalysis: false,
     backupManager: false,
     helpCenter: false,
-    updateManager: false,
-    testModal: false,
     epubGeneration: false,
     pdfGeneration: false,
     aiIllustration: false,
-    imagePreview: false,
     characterAnalysis: false,
     plotAnalysis: false,
   },
@@ -89,15 +77,6 @@ const uiSlice = createSlice({
   reducers: {
     toggleSidebar: (state) => {
       state.sidebarCollapsed = !state.sidebarCollapsed;
-    },
-    setSidebarCollapsed: (state, action: PayloadAction<boolean>) => {
-      state.sidebarCollapsed = action.payload;
-    },
-    setCurrentView: (state, action: PayloadAction<UIState['currentView']>) => {
-      state.currentView = action.payload;
-    },
-    setTheme: (state, action: PayloadAction<UIState['theme']>) => {
-      state.theme = action.payload;
     },
     
     // 模態框管理
@@ -124,19 +103,6 @@ const uiSlice = createSlice({
         });
       }
     },
-    closeAllModals: (state) => {
-      Object.keys(state.modals).forEach(key => {
-        state.modals[key as keyof UIState['modals']] = false;
-      });
-    },
-    
-    // 載入狀態管理
-    setLoading: (state, action: PayloadAction<{ key: keyof UIState['loading']; value: boolean }>) => {
-      state.loading[action.payload.key] = action.payload.value;
-    },
-    setGlobalLoading: (state, action: PayloadAction<boolean>) => {
-      state.loading.global = action.payload;
-    },
     
     // 模板管理
     setSelectedTemplate: (state, action: PayloadAction<NovelTemplate | null>) => {
@@ -147,14 +113,8 @@ const uiSlice = createSlice({
 
 export const {
   toggleSidebar,
-  setSidebarCollapsed,
-  setCurrentView,
-  setTheme,
   openModal,
   closeModal,
-  closeAllModals,
-  setLoading,
-  setGlobalLoading,
   setSelectedTemplate,
 } = uiSlice.actions;
 

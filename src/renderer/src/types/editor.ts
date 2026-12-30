@@ -12,38 +12,26 @@ export interface EditorSettings {
   paragraphSpacing: number;
   textAlign: 'left' | 'center' | 'right' | 'justify';
   
-  // 顏色設定
+  // 顏色跟著主題走
   textColor: string;
   backgroundColor: string;
-  selectionColor: string;
   
-  // 閱讀模式設定
-  readingMode: boolean;
   readingModeWidth: number;
-  readingModeOpacity: number;
   
   // 編輯器行為設定
-  autoSave: boolean;
-  autoSaveInterval: number;
   spellCheck: boolean;
   wordWrap: boolean;
-  showLineNumbers: boolean;
   
   // 主題設定
   theme: 'cosmic' | 'light' | 'dark' | 'sepia';
-  customTheme?: CustomTheme;
 }
 
-export interface CustomTheme {
-  name: string;
-  colors: {
-    background: string;
-    text: string;
-    accent: string;
-    border: string;
-    selection: string;
-  };
-}
+export const FONT_WEIGHTS: Record<EditorSettings['fontWeight'], number> = {
+  normal: 400,
+  medium: 500,
+  semibold: 600,
+  bold: 700,
+};
 
 export interface FontOption {
   name: string;
@@ -54,7 +42,7 @@ export interface FontOption {
 
 export interface ThemeOption {
   name: string;
-  value: string;
+  value: EditorSettings['theme'];
   colors: {
     background: string;
     text: string;
@@ -160,22 +148,14 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   paragraphSpacing: 16,
   textAlign: 'left',
   
-  // 顏色設定
   textColor: '#FFFFFF',
   backgroundColor: '#0A1128',
-  selectionColor: '#FFD700',
   
-  // 閱讀模式設定
-  readingMode: false,
   readingModeWidth: 800,
-  readingModeOpacity: 0.9,
   
   // 編輯器行為設定
-  autoSave: true,
-  autoSaveInterval: 3000,
   spellCheck: false,
   wordWrap: true,
-  showLineNumbers: false,
   
   // 主題設定
   theme: 'cosmic'
@@ -187,16 +167,4 @@ export interface EditorState {
   isSettingsOpen: boolean;
   isReadingMode: boolean;
   isFocusWritingMode: boolean;
-  currentTheme: ThemeOption;
-  customThemes: CustomTheme[];
 }
-
-// 編輯器動作類型
-export type EditorAction = 
-  | { type: 'UPDATE_SETTINGS'; payload: Partial<EditorSettings> }
-  | { type: 'TOGGLE_SETTINGS' }
-  | { type: 'TOGGLE_READING_MODE' }
-  | { type: 'SET_THEME'; payload: string }
-  | { type: 'ADD_CUSTOM_THEME'; payload: CustomTheme }
-  | { type: 'REMOVE_CUSTOM_THEME'; payload: string }
-  | { type: 'RESET_SETTINGS' };

@@ -79,35 +79,6 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
     }
   };
 
-  const handleExport = () => {
-    // 將專案資料轉換為 JSON 字符串
-    const projectData = JSON.stringify({
-      name: project.name,
-      type: project.type,
-      description: project.description,
-      settings: project.settings,
-      exportedAt: new Date().toISOString(),
-      version: '1.0.0',
-    }, null, 2);
-
-    // 創建 Blob 對象
-    const blob = new Blob([projectData], { type: 'application/json' });
-    
-    // 創建下載連結
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${project.name.replace(/\s+/g, '_')}_export.json`;
-    
-    // 觸發下載
-    document.body.appendChild(a);
-    a.click();
-    
-    // 清理
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <>
       <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
@@ -203,14 +174,7 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
           </div>
 
           {/* 底部按鈕 */}
-          <div className="p-6 border-t border-warm-gold/10 flex justify-between">
-            <button
-              onClick={handleExport}
-              className="btn-secondary"
-              disabled={isSubmitting}
-            >
-              匯出專案
-            </button>
+          <div className="p-6 border-t border-warm-gold/10 flex justify-end">
             <div className="space-x-4">
               <button
                 onClick={handleClose}

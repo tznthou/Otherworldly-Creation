@@ -2,8 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../../../../store/store';
 import { addNotification } from '../../../../store/slices/notificationSlice';
-import { illustrationAPI, RenameRequest } from '../../../../api/illustration';
-import { IllustrationHistoryItem } from '../../../../types/illustration';
+import { api } from '../../../../api';
+import type { IllustrationHistoryItem, RenameRequest } from '../../../../types/illustration';
 import BatchRenamePanel from './components/BatchRenamePanel';
 import MetadataAnalysisPanel from './components/MetadataAnalysisPanel';
 import DragDropClassificationPanel, { ImageCategory } from './components/DragDropClassificationPanel';
@@ -110,7 +110,7 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
 
   const handleRename = async (operations: RenameRequest[]) => {
     try {
-      const result = await illustrationAPI.batchRename(operations);
+      const result = await api.illustration.batchRename(operations);
       const failure = result.results.find(r => !r.success);
       dispatch(addNotification({
         type: failure ? 'error' : 'success',

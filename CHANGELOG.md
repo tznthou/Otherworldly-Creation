@@ -14,13 +14,52 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - A trash view in the gallery. Deleted images can be listed, restored, or removed for good after a confirmation. Until now, "move to trash" was a one-way trip
 - Restoring a backup asks first and keeps a copy of your current data, so picking the wrong file is recoverable
 - A copy of the database is kept before every schema upgrade
+- A larger view of any gallery image, with arrow keys to move between them
+- "Include earlier chapters" for AI writing, with a slider for how much to send
+- AI history shows the full text and can copy it
+- Claude and Gemini models are listed by asking the service, so new ones appear without an app update
+- JSON backups made by older versions can be added back to your library. They always come in as new books and never replace one you have; if an import fails partway, the half-finished book is removed
+- New illustrations are saved as drafts and go into the book only after you press "採用" (adopt). Closing the window no longer loses them
+- Illustrations can be exported as JPG, PNG or lossless WebP to a folder you choose. Files with the same name get a number
+- Help is searchable, and AI settings lists what each of the five services can do and where to get a key
 
 ### Changed
 - Renaming an illustration changes only its display name. The file on disk and the original prompt stay as they were
 - The gallery no longer stops at the latest 100 images
 - Removed the "virtual e-book filenames" switch; renaming never touches the original file now, so the switch did nothing
+- Removed about 46,000 lines nothing could reach: illustration version management, character consistency, the backend batch queue, and 11 npm packages. 43 commands the interface never called are gone too
+
+- The seven "smart context" options became one switch and one slider. What the old ones computed was never sent to the AI
+- The manuscript, chapter list and AI panel scroll separately, and the manuscript now uses the full height
+- The manuscript saves half a second after you stop typing, and every two seconds while you keep going. It used to rewrite the whole chapter on every keystroke
+- Removed the editor's auto-save switch and interval, and the "save manager" window. Work was saved with the switch off anyway, and the window was always empty
+- Faster start: AI services connect 0.45 s after launch instead of 2.0 s, and the bundled interface shrank from 11.5 MB to 2.5 MB
+- Statistics shows only what can be counted: books, chapters, completion, total words, longest chapter, recent edits. Writing time and daily trends had no records behind them and are gone
+- Settings lost the items that did nothing: privacy, animation, notification, language and automatic-update switches, and settings export and import. The app checks for updates only when you ask
+- The illustration center was rebuilt. Colour, style and service are on the left; the right side goes through four steps, from who appears to drawing. Models come from the service instead of a fixed, outdated list
+- "Plot analysis" is now "Plot clues" and "Character analysis" is now "Character lines". They list sentences found in your manuscript and where they are. Some of the old scores, ratios and advice were fixed values, others were arbitrary
+- Windows and buttons all use the warm palette, with dark text on gold buttons so it can be read
+- Opening a book or an analysis window no longer raises a notification; those covered the buttons in the top right corner
 
 ### Fixed
+- Opening a second book still showed the previous book's chapter in the editor
+- Typing while a save was in flight could roll the text back, and renaming a chapter or changing its status could overwrite new text with an old copy
+- Closing the window or pressing Cmd+Q now saves the last words first. If they cannot be saved, the app asks instead of closing
+- A failed save says why, keeps the text and keeps retrying
+- Opening a chapter without touching it still wrote to the database and announced "saved"
+- The overview listed only six books, leaving the rest out of reach. All of them are listed now, and can be opened from the keyboard
+- Some error messages were deliberately hidden
+- AI writing received fragments of the save format with punctuation stripped, no paragraphs, and no idea where to continue. It now gets the story around the cursor, plus characters, relationships and chapter notes
+- Multi-paragraph results were squeezed into one, and replaced any selected text
+- Cancel did not stop anything, "regenerate" reported success without changing the text, and results could land in a different chapter
+- A reply that was only the model thinking, or a refusal, was treated as story or as a bare failure. The reason is shown now
+- Newer Claude models and OpenAI reasoning models failed on every request
+- Building a template from a novel always used one fixed local model, and said "done" even when every step had failed
+- PDF paper size, font size, cover and page-break options did nothing; failures gave no reason, and an existing file with the same name could be overwritten
+- Illustrations that matched no chapter vanished from exports; they go at the end of the book now
+- Plot and character analysis read a whole Chinese paragraph as one sentence and could not find names or speakers
+- Some buttons had blank icons
+- Working AI services were marked unavailable when Ollama was not running
 - Upgrading from very old versions deleted every chapter
 - A schema upgrade that failed midway left the database half-migrated
 - Restore overwrote the live database file directly, even when the chosen backup was corrupt
@@ -28,7 +67,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Gemini images could not be deleted although the app said they were, and deleting several at once only removed the last one
 - "Batch rename" did nothing when clicked
 - PDF export included illustrations from other projects
-- More than ten features (character consistency, illustration restore, temporary images and others) failed on click because the two sides disagreed on argument names
+- More than ten features (illustration restore, temporary images and others) failed on click because the two sides disagreed on argument names
 - "Incremental cleanup" never freed any space
 - Data was read from the wrong place when the Windows user name contained `dev`, or when the app was opened straight from Downloads
 - Most notifications never appeared: exports, backups, deletions and failed saves all reported to a list nothing displayed
@@ -36,6 +75,53 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - When a chapter list could not be read, the app showed an empty project instead of an error
 - Opening the illustration center kept one CPU core busy, looking up the API key about a thousand times a second
 - The gallery's search box was squeezed to a few pixels and image names were nearly invisible
+- Sorting the gallery by service or model had no effect
+- "Create variant", "Switch character" and "Manage versions" did nothing useful when clicked, so they are gone
+- When the gallery cannot be read, it says why and offers a retry instead of looking empty
+- Resetting settings, deleting templates and similar actions now wait for your answer. They used to run while the question was still on screen
+- Chapters can be renamed again, right in the list
+- Saving in AI settings never stored the default service
+- The AI writing panel was pushed off screen in narrower windows
+- Dialog backdrops had turned solid black
+- EPUB and PDF export preselect the project you are working on
+- **On a Mac, "Create full backup", settings export and project export reported success without writing a file. Backups made that way do not exist; use the "另存備份或還原" button under Settings → Backup instead**
+- An empty or very large backup interval made the app back up without pause. It is limited to 1–168 hours now
+- The sound switch and the editor's font, theme and line height went back to defaults after a restart
+- The "show status bar" switch did nothing, because the bar had never appeared. Line count and cursor line were always 1
+- Reading mode accepted typing and then discarded it. It is read-only now
+- Reading and focus mode were partly hidden behind the sidebar, their full-screen button did nothing on a Mac, and their word count included punctuation
+- The sidebar covered the left side of some settings windows
+- The chapter menu button sat outside its card, and the open menu was hidden by the next chapter
+- The sidebar's progress bar was fixed at 60% for every book, so it is gone
+- "Report error" waited one second and said "sent" without sending anything. You can now copy the details and post them on GitHub yourself, and restarting the screen saves your manuscript first
+- When statistics could not be read, the page showed zeros. It gives the reason and a retry now
+- **Adding a character saved only the name and background. Age, gender, appearance, personality and archetype were dropped. Please check characters you added on the character page and fill in what is missing**
+- **Editing a character deleted the relationships other characters had with them. Characters you edited before may have lost some, so please check**
+- Deleting a character first lists the relationships that go with it, and says why if it fails
+- Google and OpenRouter illustrations used retired models and failed every time
+- Broken files and error pages returned by an image service were saved as pictures
+- An image service that is switched off now says so, instead of asking for the key again
+- "Create a new book" did nothing when you had no books yet
+- PDF export could raise a "keychain cannot be found to store Chrome" window. Export has no need for the keychain and leaves it alone now
+- Any program on Ollama's port was taken for a running Ollama
+- When an AI service answered quickly, the dashboard went back to showing it as disconnected
+- The AI status now says when it is still connecting. If the connection fails, the dashboard gives the reason and a retry button
+- Fixing a key or picking another default service in AI settings reconnects right away, with no restart
+
+### Security
+- API keys now live only in the system keychain (macOS Keychain, Windows Credential Manager). They used to sit in the database, encoded but not encrypted. The first launch of this version moves them over
+- Backups no longer contain keys. **Older backup files still do. If you ever shared one or kept it somewhere others can read, replace those keys and delete the file**
+- Keys are never sent to the interface and never appear in logs or error messages
+- If the keychain does not actually delete a key, the app says so and keeps the service in the list so you can try again
+- Changing a service address requires entering the key again. A restored backup that points a service at another host does not get the key either
+- Connections that carry a key must be encrypted, unless the service runs on your own computer or local network
+- Every connection has a time limit and a size limit, and redirects cannot carry a key to another site
+- Errors about unreadable replies no longer quote the reply, which could contain a key
+- Images load only from the app's own image folder, and external links can only open web pages
+- Packages with known vulnerabilities are updated, with a weekly automatic check from now on
+
+### Known limitations
+- After each update, macOS asks for permission the first time a key is read, because the app is not signed. Choose "Always Allow"
 
 ## [2.0.1] - 2025-11-05
 

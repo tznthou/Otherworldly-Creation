@@ -36,6 +36,9 @@ export interface Chapter {
   status?: 'draft' | 'writing' | 'reviewing' | 'completed'; // 章節狀態
 }
 
+export type ChapterUpdate = Pick<Chapter, 'id'> &
+  Partial<Pick<Chapter, 'title' | 'content' | 'order' | 'chapterNumber' | 'metadata'>>;
+
 // 角色相關
 export interface Relationship {
   id?: string;
@@ -94,57 +97,7 @@ export interface AIGenerationParams {
   seed?: number;
 }
 
-export interface AIServiceStatus {
-  isRunning: boolean;
-  version?: string;
-  models?: string[];
-}
-
-export interface AIModelInfo {
-  name: string;
-  size: number;
-  digest: string;
-  modifiedAt: string;
-}
-
-export interface AIModelAvailability {
-  isAvailable: boolean;
-  name: string;
-  size?: number;
-  error?: string;
-}
-
-export interface OllamaConfig {
-  baseUrl: string;
-  timeout: number;
-  retryAttempts: number;
-  retryDelay: number;
-  selectedModel: string;
-  host?: string;
-  port?: number;
-}
-
-// 上下文相關
-export interface ContextStats {
-  tokenCount: number;
-  chapterCount: number;
-  characterCount: number;
-  wordCount: number;
-}
-
 // 設定相關
-export interface Settings {
-  theme?: 'light' | 'dark' | 'system';
-  language?: string;
-  autoSave?: boolean;
-  autoSaveInterval?: number;
-  aiConfig?: {
-    defaultModel?: string;
-    defaultParams?: AIGenerationParams;
-  };
-  [key: string]: unknown;
-}
-
 // 資料庫相關
 export interface DatabaseStats {
   projectCount: number;
@@ -215,13 +168,6 @@ export interface UpdateInfo {
   error?: string;
 }
 
-// 環境資訊
-export interface EnvironmentInfo {
-  isDevelopment: boolean;
-  imagesDir: string;
-  platform: string;
-}
-
 // AI 歷史查詢參數
 export interface AIHistoryQueryParams {
   projectId?: string;
@@ -238,7 +184,9 @@ export interface AIProvider {
   id: string;
   name: string;
   provider_type: 'ollama' | 'openai' | 'gemini' | 'claude' | 'openrouter';
-  api_key_encrypted?: string;
+  has_api_key: boolean;
+  /** 舊版留在資料庫裡、還沒能搬進系統鑰匙圈 */
+  key_needs_move: boolean;
   endpoint?: string;
   model: string;
   is_enabled: boolean;
@@ -255,6 +203,22 @@ export interface CreateAIProviderRequest {
   model: string;
   is_enabled?: boolean;
   settings_json?: string;
+}
+
+export interface AIModelSearchRequest {
+  provider_id?: string;
+  provider_type: string;
+  api_key?: string;
+  endpoint?: string;
+}
+
+export interface RestoreResult {
+  /** 還原前的資料存放位置 */
+  safety_copy: string;
+  /** 這台電腦的鑰匙圈裡沒有金鑰的服務 */
+  keys_to_reenter: string[];
+  /** 備份裡的連線位址和還原前不同，金鑰沒有沿用的服務 */
+  address_changed: string[];
 }
 
 export interface UpdateAIProviderRequest {
@@ -294,17 +258,17 @@ export interface AIGenerationResult {
 export interface AIGenerationRequestData {
   provider_id: string;
   model: string;
-  prompt: string;
-  system_prompt?: string;
   project_id: string;
   chapter_id: string;
-  position?: number;  // 新增：游標位置，用於上下文構建
-  temperature?: number;
-  max_tokens?: number;
-  top_p?: number;
-  presence_penalty?: number;
-  frequency_penalty?: number;
-  stop?: string[];
+  /** 游標之前、之後的文字，段落之間以換行分開 */
+  text_before: string;
+  text_after: string;
+  /** 前面章節最多帶入幾個字，0 代表只帶前一章的結尾 */
+  earlier_chapters_chars: number;
+  temperature: number;
+  max_tokens: number;
+  top_p: number;
+  presence_penalty: number;
 }
 
 // 字符屬性類型
@@ -317,104 +281,30 @@ export interface CharacterAttributes {
   background?: string;
 }
 
-// EPUB 相關類型
 export interface EPubGenerationOptions {
   include_cover: boolean;
-  custom_css?: string;
+  /** 附上思源宋體，每台裝置看起來都一樣 */
+  embed_font: boolean;
+  /** 沒有附字型時使用，讀者的裝置要有才會生效 */
   font_family: string;
-  chapter_break_style: string;
   author?: string;
-  // === AI 插畫整合選項 ===
   include_illustrations: boolean;
-  illustration_layout: 'gallery' | 'inline' | 'chapter_start';
-  illustration_quality: 'original' | 'compressed';
-  character_filter?: string[]; // 特定角色篩選
 }
 
-export interface EPubResult {
+export interface ExportedBook {
   file_path: string;
   file_size: number;
   chapter_count: number;
   title: string;
-  success: boolean;
-  error_message?: string;
+  /** 只有 PDF 有頁數，數不出來時是 null */
+  page_count?: number | null;
 }
 
-export interface EPubExportRecord {
-  id: string;
-  project_id: string;
-  title: string;
-  file_path: string;
-  file_size: number;
-  chapter_count: number;
-  format_settings: string; // JSON string
-  export_status: string;
-  created_at: string;
-  downloaded_at?: string;
-}
-
-// PDF 頁面尺寸類型
-export type PageSizeType = 'A4' | 'Letter' | 'Legal' | { Custom: { width: number; height: number } };
-
-// PDF 相關類型 - 與後端 PdfOptionsV2 匹配
 export interface PDFGenerationOptions {
-  // === 基本設定 ===
-  page_size: PageSizeType;  // 頁面尺寸
-  font_family: string;      // 字體名稱
-  font_size: number;        // 字體大小
-  line_height: number;      // 行高
-  
-  // === 邊距設定 (mm) ===
-  margin_top: number;       // 上邊距
-  margin_bottom: number;    // 下邊距
-  margin_left: number;      // 左邊距
-  margin_right: number;     // 右邊距
-  
-  // === 內容設定 ===
-  include_cover: boolean;   // 是否包含封面
-  author?: string;          // 作者名稱
-  chapter_break_style: 'NewPage' | 'SectionBreak' | 'Continuous'; // 章節分頁樣式
-  
-  // === AI 插畫整合 ===
-  include_illustrations: boolean;
-  illustration_layout: 'Gallery' | 'Inline' | 'ChapterStart' | 'ChapterEnd';
-  illustration_quality: 'Original' | 'High' | 'Medium' | 'Compressed';
-  character_filter?: string[];
-  
-  // === 進階功能 ===
-  enable_bookmarks?: boolean;      // 啟用書籤
-  enable_toc?: boolean;           // 啟用目錄
-  text_alignment?: 'Left' | 'Center' | 'Right' | 'Justify';
-  paragraph_spacing?: number;      // 段落間距
-  chapter_title_size?: number;    // 章節標題大小
-  
-  // === 排版進階設定 ===
-  prevent_orphans?: boolean;       // 避免孤行
-  prevent_widows?: boolean;        // 避免寡字
-  smart_punctuation?: boolean;     // 智能標點處理
-  optimize_line_breaks?: boolean;  // 優化斷行
-}
-
-export interface PDFResult {
-  file_path: string;
-  file_size: number;
-  page_count: number;
-  chapter_count: number;
-  title: string;
-  success: boolean;
-  error_message?: string;
-}
-
-export interface PDFExportRecord {
-  id: string;
-  project_id: string;
-  title: string;
-  file_path: string;
-  file_size: number;
-  page_count: number;
-  chapter_count: number;
-  format_settings: string; // JSON string
-  export_status: string;
-  created_at: string;
-  downloaded_at?: string;
+  page_size: 'A4' | 'Letter' | 'Legal';
+  font_size: number;
+  include_cover: boolean;
+  author: string;
+  chapter_break: 'new_page' | 'spaced' | 'continuous';
+  illustrations: 'none' | 'gallery' | 'chapter_start' | 'chapter_end';
 }

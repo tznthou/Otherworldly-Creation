@@ -95,18 +95,3 @@ class TranslationLoader {
 
 // 建立全域的翻譯載入器實例
 export const translationLoader = new TranslationLoader();
-
-// 為了向後相容，匯出一個函數來取得翻譯
-export const getTranslations = async (): Promise<Record<Language, TranslationRecord>> => {
-  const languages: Language[] = ['zh-TW', 'zh-CN', 'en', 'ja'];
-  const result: Record<Language, TranslationRecord> = {} as Record<Language, TranslationRecord>;
-  
-  for (const lang of languages) {
-    result[lang] = await translationLoader.loadTranslation(lang);
-  }
-  
-  return result;
-};
-
-// 舊的靜態匯出（為了向後相容，但建議使用動態載入）
-export const translations: Record<Language, TranslationRecord> = {} as Record<Language, TranslationRecord>;

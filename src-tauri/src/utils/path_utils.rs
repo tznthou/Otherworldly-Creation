@@ -11,10 +11,6 @@ use crate::utils::app_paths;
 
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 
-pub fn is_development_environment() -> bool {
-    app_paths::is_development()
-}
-
 pub fn get_images_base_dir() -> Result<PathBuf, Box<dyn Error>> {
     app_paths::images_dir()
 }
@@ -68,11 +64,6 @@ fn image_file_name(image_id: &str) -> Result<String, Box<dyn Error>> {
     } else {
         format!("{}.jpg", name)
     })
-}
-
-/// 資料庫儲存用的檔名
-pub fn to_relative_path(_absolute_path: &Path, image_id: &str) -> String {
-    format!("{}.jpg", image_id)
 }
 
 pub fn from_relative_path(filename: &str) -> Result<PathBuf, Box<dyn Error>> {
@@ -136,11 +127,6 @@ pub fn move_file_safe(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stored_name_is_filename_only() {
-        assert_eq!(to_relative_path(Path::new("/a/b.jpg"), "test123"), "test123.jpg");
-    }
 
     #[test]
     fn temp_dir_is_separate_from_final_dir() {
@@ -213,6 +199,26 @@ mod tests {
         assert!(move_file_safe(&from, &to).is_err());
         assert_eq!(std::fs::read(&to).unwrap(), b"precious");
         assert_eq!(std::fs::read(&from).unwrap(), b"new", "失敗時來源必須還在");
+    }
+
+    /// 目的地寫不進去時，改名和複製都會失敗。這時刪掉來源，圖就真的沒了
+    #[cfg(unix)]
+    #[test]
+    fn source_survives_when_the_destination_cannot_be_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("a.jpg");
+        let locked = dir.path().join("locked");
+        std::fs::write(&from, b"image").unwrap();
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let moved = move_file_safe(&from, &locked.join("b.jpg"));
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(moved.is_err());
+        assert_eq!(std::fs::read(&from).unwrap(), b"image");
+        assert!(!locked.join("b.jpg").exists());
     }
 
     #[test]

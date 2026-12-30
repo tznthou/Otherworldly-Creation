@@ -57,63 +57,6 @@ export const isekaiMagicSystem: MagicSystem = {
   ]
 };
 
-// 轉生設定詳細定義
-export const isekaiReincarnationSettings = {
-  reincarnationType: '意外死亡轉生',
-  specialAbilities: [
-    '語言自動翻譯',
-    '狀態視窗顯示',
-    '快速學習能力',
-    '現代知識保留',
-    '特殊技能獲得',
-    '等級成長加速'
-  ],
-  reincarnationBenefits: [
-    '保留前世記憶',
-    '獲得系統輔助',
-    '特殊稱號效果',
-    '神明的祝福',
-    '命運的眷顧',
-    '隱藏能力覺醒'
-  ],
-  commonOrigins: [
-    '交通事故死亡',
-    '過勞死',
-    '意外事故',
-    '疾病死亡',
-    '救人犧牲',
-    '神明召喚'
-  ]
-};
-
-// 異世界社會結構
-export const isekaiSocialStructure = {
-  governmentType: '王國制度',
-  socialClasses: [
-    '王族 - 統治階級',
-    '貴族 - 領主和騎士',
-    '騎士 - 戰士階級',
-    '商人 - 貿易階級',
-    '工匠 - 技術階級',
-    '農民 - 生產階級',
-    '冒險者 - 自由職業',
-    '奴隸 - 最底層'
-  ],
-  importantOrganizations: [
-    '冒險者公會 - 任務發布和管理',
-    '魔法學院 - 魔法教育機構',
-    '騎士團 - 王國軍事力量',
-    '商會 - 貿易組織',
-    '教會 - 宗教組織',
-    '盜賊公會 - 地下組織'
-  ],
-  currency: [
-    '金幣 (Gold) - 最高價值',
-    '銀幣 (Silver) - 中等價值',
-    '銅幣 (Copper) - 基本貨幣'
-  ]
-};
-
 // 異世界地理環境
 export const isekaiGeography = {
   continentName: '阿爾卡迪亞大陸',
@@ -141,70 +84,6 @@ export const isekaiGeography = {
   ]
 };
 
-// 異世界魔物系統
-export const isekaiMonsterSystem = {
-  monsterRanks: [
-    'F級 - 史萊姆、哥布林',
-    'E級 - 狼、熊',
-    'D級 - 獸人、骷髏',
-    'C級 - 巨魔、獨眼巨人',
-    'B級 - 飛龍、魔法獸',
-    'A級 - 古龍、惡魔',
-    'S級 - 傳說級魔物',
-    'SS級 - 災害級存在'
-  ],
-  commonMonsters: [
-    '史萊姆 - 最基本的魔物',
-    '哥布林 - 群體行動的小魔物',
-    '獸人 - 智慧型戰鬥魔物',
-    '不死族 - 骷髏和殭屍',
-    '龍族 - 最強大的魔物',
-    '魔法獸 - 會使用魔法的動物'
-  ],
-  dropItems: [
-    '魔石 - 魔物核心，可用於煉金',
-    '素材 - 製作裝備的材料',
-    '藥草 - 製作藥水的原料',
-    '稀有金屬 - 高級裝備材料',
-    '魔法書 - 學習新魔法',
-    '寶石 - 高價值物品'
-  ]
-};
-
-// 異世界裝備系統
-export const isekaiEquipmentSystem = {
-  weaponTypes: [
-    '劍 - 平衡型武器',
-    '斧 - 高攻擊力',
-    '槍 - 長距離攻擊',
-    '弓 - 遠程武器',
-    '法杖 - 魔法增幅',
-    '匕首 - 速度型武器'
-  ],
-  armorTypes: [
-    '重甲 - 高防禦，低機動',
-    '輕甲 - 平衡型',
-    '法袍 - 魔法增幅',
-    '皮甲 - 高機動性'
-  ],
-  equipmentRanks: [
-    '普通 (白色)',
-    '優秀 (綠色)',
-    '稀有 (藍色)',
-    '史詩 (紫色)',
-    '傳說 (橙色)',
-    '神器 (紅色)'
-  ],
-  enchantments: [
-    '力量增強',
-    '敏捷提升',
-    '魔力增幅',
-    '元素抗性',
-    '自動修復',
-    '經驗值加成'
-  ]
-};
-
 // 完整的異世界世界觀設定
 export const enhancedIsekaiWorldSetting: WorldSetting = {
   era: '中世紀奇幻時代',
@@ -226,16 +105,4 @@ export const enhancedIsekaiWorldSetting: WorldSetting = {
   culture: '多元種族文化融合，以人類文化為主體，融入精靈的自然崇拜、矮人的工匠精神、獸人的戰士文化',
   magic: isekaiMagicSystem,
   levelSystem: isekaiLevelSystem
-};
-
-// 導出所有異世界相關設定
-export const isekaiWorldElements = {
-  worldSetting: enhancedIsekaiWorldSetting,
-  levelSystem: isekaiLevelSystem,
-  magicSystem: isekaiMagicSystem,
-  reincarnationSettings: isekaiReincarnationSettings,
-  socialStructure: isekaiSocialStructure,
-  geography: isekaiGeography,
-  monsterSystem: isekaiMonsterSystem,
-  equipmentSystem: isekaiEquipmentSystem
 };

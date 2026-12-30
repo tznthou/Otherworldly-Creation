@@ -49,28 +49,6 @@ export function safeParseDate(dateInput: string | Date | number | undefined | nu
 }
 
 /**
- * 格式化日期為本地化字串
- * JavaScript 會自動將 UTC 時間轉換為用戶的本地時區
- * @param dateInput - 日期輸入
- * @param options - Intl.DateTimeFormatOptions 選項
- * @returns 格式化的日期字串
- */
-export function formatDate(
-  dateInput: string | Date | number | undefined | null,
-  options: Intl.DateTimeFormatOptions = {}
-): string {
-  const date = safeParseDate(dateInput);
-  
-  try {
-    // 使用 undefined 讓瀏覽器自動檢測用戶的語言和時區設定
-    return date.toLocaleDateString(undefined, options);
-  } catch (error) {
-    log.error('Date formatting error:', error);
-    return '無效日期';
-  }
-}
-
-/**
  * 格式化日期時間為本地化字串
  * JavaScript 會自動將 UTC 時間轉換為用戶的本地時區
  * @param dateInput - 日期輸入
@@ -91,60 +69,4 @@ export function formatDateTime(
     log.error('DateTime formatting error:', error);
     return '無效日期時間';
   }
-}
-
-
-/**
- * 計算相對時間（例如：3天前）
- * @param dateInput - 日期輸入
- * @returns 相對時間字串
- */
-export function getRelativeTime(dateInput: string | Date | number | undefined | null): string {
-  const date = safeParseDate(dateInput);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  
-  if (diffDays === 0) {
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-    if (diffHours === 0) {
-      const diffMinutes = Math.floor(diffMs / (1000 * 60));
-      if (diffMinutes === 0) {
-        return '剛剛';
-      }
-      return `${diffMinutes}分鐘前`;
-    }
-    return `${diffHours}小時前`;
-  } else if (diffDays === 1) {
-    return '昨天';
-  } else if (diffDays < 7) {
-    return `${diffDays}天前`;
-  } else if (diffDays < 30) {
-    const weeks = Math.floor(diffDays / 7);
-    return `${weeks}週前`;
-  } else if (diffDays < 365) {
-    const months = Math.floor(diffDays / 30);
-    return `${months}個月前`;
-  } else {
-    const years = Math.floor(diffDays / 365);
-    return `${years}年前`;
-  }
-}
-
-/**
- * 檢查日期是否最近（預設3天內）
- * @param dateInput - 日期輸入
- * @param days - 天數閾值
- * @returns 是否為最近的日期
- */
-export function isRecentDate(
-  dateInput: string | Date | number | undefined | null,
-  days: number = 3
-): boolean {
-  const date = safeParseDate(dateInput);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  
-  return diffDays < days;
 }

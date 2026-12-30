@@ -141,7 +141,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
       onClose();
     } catch (error) {
       log.error('儲存角色失敗:', error);
-      setErrors({ submit: '儲存失敗，請稍後再試' });
+      setErrors({ submit: `沒有存進去：${error instanceof Error ? error.message : String(error)}` });
     } finally {
       setLoading(false);
     }
@@ -214,8 +214,8 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div className="bg-bg-dark border border-warm-gold/30 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
         <form onSubmit={handleSubmit}>
           {/* 標題列 */}
           <div className="flex items-center justify-between p-6 border-b border-warm-gold/10">
@@ -232,6 +232,10 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               </svg>
             </button>
           </div>
+
+          {errors.submit && (
+            <p role="alert" className="mx-6 mt-4 rounded-md border border-red-500/50 bg-red-900/20 p-3 text-sm text-red-300">{errors.submit}</p>
+          )}
 
           {/* 標籤導航 */}
           <div className="border-b border-warm-gold/10">
@@ -428,7 +432,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
 
             {/* 模板預覽和應用 */}
             {showTemplatePreview && selectedTemplate && (
-              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-warm-gold/20 rounded-lg p-4">
+              <div className="bg-bg-light border border-warm-gold/20 rounded-lg p-4">
                 <div className="flex items-center justify-between mb-3">
                   <h4 className="text-lg font-medium text-warm-gold">
                     🎭 {selectedTemplate.name} 模板預覽
@@ -510,20 +514,13 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   <button
                     type="button"
                     onClick={applyTemplate}
-                    className="px-4 py-2 text-sm font-medium text-white bg-warm-gold rounded-md hover:bg-warm-gold focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-warm-gold"
+                    className="px-4 py-2 text-sm font-medium text-bg-dark bg-warm-gold rounded-md hover:bg-warm-gold focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-warm-gold"
                   >
                     應用模板
                   </button>
                 </div>
               </div>
             )}
-
-                {/* 提交錯誤 */}
-                {errors.submit && (
-                  <div className="bg-red-50 border border-red-200 rounded-md p-3">
-                    <p className="text-sm text-red-400">{errors.submit}</p>
-                  </div>
-                )}
               </>
             )}
 
