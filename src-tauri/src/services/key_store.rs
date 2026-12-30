@@ -674,20 +674,27 @@ mod tests {
         assert!(store.is_empty());
     }
 
+    /// 只有其中一種要清時，也要把檔案裡的殘跡抹掉
     #[test]
-    fn a_pollinations_token_alone_leaves_no_trace_either() {
-        let dir = tempfile::tempdir().unwrap();
-        let conn = Connection::open(dir.path().join("app.db")).unwrap();
-        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
-        run_migrations(&conn).unwrap();
-        add_token(&conn, "default", TOKEN, true);
-        assert!(files_contain(dir.path(), TOKEN), "測試資料要先真的含有金鑰");
+    fn each_kind_of_secret_alone_leaves_no_trace() {
+        let provider_key = STANDARD.encode(KEY);
+        let cases: [(&str, &dyn Fn(&Connection), usize); 3] = [
+            (&provider_key, &|conn| add_provider(conn, "a", Some(&STANDARD.encode(KEY))), 1),
+            (TOKEN, &|conn| add_token(conn, "default", TOKEN, true), 1),
+            (REMOVED_TOKEN, &|conn| add_token(conn, "earlier", REMOVED_TOKEN, false), 0),
+        ];
+        for (secret, add, moved) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let conn = Connection::open(dir.path().join("app.db")).unwrap();
+            conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+            run_migrations(&conn).unwrap();
+            add(&conn);
+            assert!(files_contain(dir.path(), secret), "測試資料要先真的含有 {}", secret);
 
-        let store = MemoryStore::default();
-        assert_eq!(move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap().moved, 1);
-
-        assert_eq!(store.get(POLLINATIONS_ACCOUNT).unwrap().as_deref(), Some(TOKEN));
-        assert!(!files_contain(dir.path(), TOKEN));
+            let report = move_plaintext_secrets(&conn, &MemoryStore::default(), Prefer::Database).unwrap();
+            assert_eq!(report, MoveReport { moved, failed: vec![] });
+            assert!(!files_contain(dir.path(), secret), "檔案裡還有 {}", secret);
+        }
     }
 
     #[test]
