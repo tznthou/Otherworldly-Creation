@@ -9,7 +9,6 @@ import type {
   AIServiceStatus,
   AIModelInfo,
   AIModelAvailability,
-  Settings,
   DatabaseStats,
   DatabaseHealth,
   SaveDialogOptions,
@@ -97,13 +96,6 @@ export interface API {
     getAvailableModels: (providerId: string) => Promise<AIProviderTestResult>;
     /** 用表單上還沒儲存的設定查模型。編輯既有服務時可以不填金鑰，後端會用存好的那組 */
     searchModels: (request: AIModelSearchRequest) => Promise<AIProviderTestResult>;
-  };
-
-  // 設定管理
-  settings: {
-    set: <T = unknown>(key: string, value: T) => Promise<void>;
-    getAll: () => Promise<Settings>;
-    reset: () => Promise<void>;
   };
 
   // 資料庫維護

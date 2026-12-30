@@ -5,7 +5,6 @@ import { createLogger } from '../../utils/logger';
 
 const CreateProjectModal = lazy(() => import('../Modals/CreateProjectModal'));
 const ProjectManageModal = lazy(() => import('../Modals/ProjectManageModal'));
-const ImportProjectModal = lazy(() => import('../Modals/ImportProjectModal'));
 const DeleteProjectModal = lazy(() => import('../Modals/DeleteProjectModal'));
 const ChapterManageModal = lazy(() => import('../Modals/ChapterManageModal'));
 const CreateChapterModal = lazy(() => import('../Modals/CreateChapterModal'));
@@ -16,7 +15,6 @@ const SelectProjectForCharactersModal = lazy(() => import('../Modals/SelectProje
 const SelectProjectForPlotAnalysisModal = lazy(() => import('../Modals/SelectProjectForPlotAnalysisModal'));
 const BackupManagerModal = lazy(() => import('../Modals/BackupManagerModal'));
 const HelpCenterModal = lazy(() => import('../Modals/HelpCenterModal'));
-const UpdateManagerModal = lazy(() => import('../Modals/UpdateManagerModal'));
 const EPubGenerationModal = lazy(() => import('../Modals/EPubGenerationModal'));
 const PDFGenerationModal = lazy(() => import('../Modals/PDFGenerationModal'));
 const AiIllustrationModal = lazy(() => import('../Modals/AiIllustrationModal'));
@@ -51,7 +49,6 @@ const ModalContainer: React.FC = () => {
     <Suspense fallback={null}>
       {modals.createProject && <CreateProjectModal />}
       {modals.projectManage && currentProject && <ProjectManageModal project={currentProject} />}
-      {modals.importProject && <ImportProjectModal />}
       {modals.deleteProject && <DeleteProjectModal />}
       {modals.chapterManage && currentChapter && (
         <ChapterManageModal 
@@ -73,7 +70,6 @@ const ModalContainer: React.FC = () => {
       {modals.selectProjectForPlotAnalysis && <SelectProjectForPlotAnalysisModal />}
       {modals.backupManager && <BackupManagerModal />}
       {modals.helpCenter && <HelpCenterModal />}
-      {modals.updateManager && <UpdateManagerModal />}
       {modals.epubGeneration && <EPubGenerationModal />}
       {modals.pdfGeneration && <PDFGenerationModal />}
       {modals.aiIllustration && <AiIllustrationModal />}

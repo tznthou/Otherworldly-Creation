@@ -4,7 +4,6 @@ pub mod chapter;
 pub mod character;
 pub mod ai;
 pub mod ai_providers;
-pub mod settings;
 pub mod database;
 pub mod ai_history;
 pub mod epub;

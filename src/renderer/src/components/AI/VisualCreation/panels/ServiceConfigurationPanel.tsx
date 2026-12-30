@@ -10,7 +10,6 @@ import type {
   PollinationsStyle,
   ColorMode
 } from '../../../../hooks/illustration';
-import { debugLog } from '../../../../config/features';
 import { api } from '../../../../api';
 import { createLogger } from '../../../../utils/logger';
 
@@ -122,13 +121,11 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
     const detectServices = async () => {
       if (!isDetecting) {
         setIsDetecting(true);
-        debugLog('開始智能服務檢測...');
 
         try {
           const result = await detectAvailableServices();
           setAvailableServices(result.availableServices);
           setServiceCapabilities(result.serviceCapabilities as Record<string, ServiceCapability>);
-          debugLog('服務檢測完成:', result);
         } catch (error) {
           log.error('❌ 服務檢測失敗:', error);
           // 保持預設服務
@@ -164,7 +161,6 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
       });
       setHasPollinationsToken(true);
       setPollinationsTokenInput('');
-      debugLog('✅ Pollinations API Token 儲存成功');
       dispatch(addNotification({ type: 'success', title: '已儲存', message: 'API Token 已存進系統鑰匙圈' }));
     } catch (error) {
       log.error('❌ 儲存 Pollinations Token 失敗:', error);
@@ -182,7 +178,6 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
       await api.invoke('remove_pollinations_token');
       setPollinationsTokenInput('');
       setHasPollinationsToken(false);
-      debugLog('✅ Pollinations API Token 已清除');
       dispatch(addNotification({ type: 'success', title: '已清除', message: 'API Token 已從系統鑰匙圈移除' }));
     } catch (error) {
       log.error('❌ 清除 Pollinations Token 失敗:', error);

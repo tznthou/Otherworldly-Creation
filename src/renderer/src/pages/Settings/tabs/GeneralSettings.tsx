@@ -3,7 +3,7 @@ import { useAppDispatch } from '../../../hooks/redux';
 import { openModal } from '../../../store/slices/uiSlice';
 import { confirmAction } from '../../../utils/confirmAction';
 import { addNotification } from '../../../store/slices/notificationSlice';
-import { updateSettings, updateAISettings } from '../../../store/slices/settingsSlice';
+import { updateAISettings } from '../../../store/slices/settingsSlice';
 import { SettingsComponentProps } from '../types';
 import { useI18n } from '../../../hooks/useI18n';
 import { logsApi } from '../../../api/logs';
@@ -103,140 +103,20 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
     <div className="space-y-6">
       <h2 className="font-serif-tc text-2xl font-bold text-warm-gold mb-6">{t('settings.general.title')}</h2>
 
-      <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-3xl p-6">
-        <h3 className="font-serif-tc text-lg font-medium text-warm-gold mb-4">語言與地區設定</h3>
-        <div className="space-y-4">
-          <div>
-            <label className="font-sans-tc block text-text-primary mb-2">界面語言</label>
-            <div className="relative">
-              <select
-                value={settings.language}
-                onChange={(e) => dispatch(updateSettings({ language: e.target.value as 'zh-TW' | 'zh-CN' | 'en' | 'ja' }))}
-                className="font-sans-tc w-full bg-bg-dark border border-warm-gold/20 rounded-2xl px-4 py-2 text-text-primary focus:outline-none focus:ring-2 focus:ring-warm-gold/50 appearance-none cursor-pointer"
-                disabled
-              >
-                <option value="zh-TW">繁體中文</option>
-                <option value="zh-CN">简体中文</option>
-                <option value="en">English</option>
-                <option value="ja">日本語</option>
-              </select>
-              <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                <svg className="w-5 h-5 text-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
-            </div>
-            <p className="font-sans-tc text-sm text-text-secondary mt-2 flex items-center gap-1">
-              <Icon name="ExclamationTriangle" variant="solid" className="w-4 h-4 text-yellow-500" />
-              語言切換功能開發中，目前僅支援繁體中文界面
-            </p>
-          </div>
-        </div>
-      </div>
-      
-      <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-3xl p-6">
-        <h3 className="text-lg font-medium text-warm-gold mb-4">編輯器設定</h3>
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-text-primary">自動儲存</span>
-              <p className="text-sm text-gray-400">停筆就自動儲存，一直打字時每 2 秒存一次</p>
-            </div>
-            <div className="flex items-center text-green-400">
-              <div className="w-2 h-2 bg-green-400 rounded-full mr-2"></div>
-              <span className="text-sm">已啟用</span>
-            </div>
-          </div>
-          <p className="text-xs text-gray-500 italic flex items-center gap-1">
-            <Icon name="LightBulb" variant="outline" className="w-3 h-3" />
-            自動儲存功能已內建於編輯器中，無需手動設定
-          </p>
-        </div>
-      </div>
-
-      <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-3xl p-6">
-        <h3 className="text-lg font-medium text-warm-gold mb-4 flex items-center gap-2">
-          <Icon name="PaintBrush" variant="solid" className="w-5 h-5" />
-          AI 插畫功能設定
-        </h3>
-        <div className="space-y-6">
-          <div className="flex items-start justify-between opacity-50">
-            <div className="flex-1 mr-4">
-              <div className="flex items-center space-x-2 mb-2">
-                <span className="text-gray-500 font-medium">擴展AI插圖服務 (已遷移)</span>
-                <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-yellow-900/30 text-yellow-400 border border-yellow-700/50">
-                  <Icon name="ArrowPath" variant="outline" className="w-3 h-3" />
-                  已遷移
-                </div>
-              </div>
-            </div>
-            <label className="relative inline-flex items-center cursor-not-allowed">
-              <input
-                type="checkbox"
-                checked={false}
-                disabled={true}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-gray-400 after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
-            </label>
-          </div>
-
-          <div className="border-t border-warm-gold/20 pt-4">
-            <div className="flex items-start justify-between opacity-50">
-              <div className="flex-1 mr-4">
-                <div className="flex items-center space-x-2 mb-2">
-                  <span className="text-gray-500 font-medium">智能API檢測 (已遷移)</span>
-                  <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-yellow-900/30 text-yellow-400 border border-yellow-700/50">
-                    <Icon name="ArrowPath" variant="outline" className="w-3 h-3" />
-                    已遷移
-                  </div>
-                </div>
-              </div>
-              <label className="relative inline-flex items-center cursor-not-allowed">
-                <input
-                  type="checkbox"
-                  checked={false}
-                  disabled={true}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-gray-400 after:rounded-full after:h-5 after:w-5 after:transition-all"></div>
-              </label>
-            </div>
-          </div>
-
-          {/* API設定引導卡片 */}
-          <div className="border-t border-warm-gold/20 pt-6 mt-6">
-            <div
-              onClick={() => appDispatch(openModal('aiSettings'))}
-              className="bg-gradient-to-br from-warm-gold/10 to-clay-orange/10 border-2 border-warm-gold/30 rounded-2xl p-6 cursor-pointer hover:border-warm-gold/50 hover:shadow-lg hover:shadow-warm-gold/20 transition-all duration-300 group"
-            >
-              <div className="flex items-start gap-4">
-                <div className="flex-shrink-0 w-12 h-12 bg-warm-gold/20 rounded-xl flex items-center justify-center group-hover:bg-warm-gold/30 transition-colors">
-                  <Icon name="CpuChip" variant="solid" className="w-6 h-6 text-warm-gold" />
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-2">
-                    <h4 className="font-serif-tc text-lg font-bold text-warm-gold">需要設定 API 金鑰？</h4>
-                    <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-clay-orange/20 text-clay-orange border border-clay-orange/40 animate-pulse">
-                      <Icon name="Sparkles" variant="solid" className="w-3 h-3" />
-                      重要
-                    </div>
-                  </div>
-                  <p className="font-sans-tc text-sm text-text-secondary mb-3 leading-relaxed">
-                    前往<span className="font-bold text-warm-gold">「預言書寫」</span>頁面，即可快速設定 AI 服務的 API 金鑰。
-                    支援 OpenAI、Gemini、Claude、OpenRouter 等多個提供者。
-                  </p>
-                  <div className="flex items-center gap-2 text-warm-gold font-medium text-sm group-hover:gap-3 transition-all">
-                    <span>立即前往設定</span>
-                    <Icon name="ArrowRight" variant="outline" className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </div>
+      <button
+        type="button"
+        onClick={() => appDispatch(openModal('aiSettings'))}
+        className="w-full text-left bg-bg-light/50 border border-warm-gold/30 rounded-3xl p-6 hover:border-warm-gold/60 transition-colors flex items-center gap-4"
+      >
+        <Icon name="CpuChip" variant="solid" className="w-6 h-6 text-warm-gold flex-shrink-0" />
+        <span className="flex-1">
+          <span className="block text-lg font-medium text-warm-gold">AI 服務與金鑰</span>
+          <span className="block text-sm text-text-secondary mt-1">
+            設定 Ollama、OpenAI、Gemini、Claude 或 OpenRouter
+          </span>
+        </span>
+        <Icon name="ArrowRight" variant="outline" className="w-5 h-5 text-warm-gold" />
+      </button>
 
       <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-3xl p-6">
         <h3 className="text-lg font-medium text-warm-gold mb-4">AI 續寫</h3>

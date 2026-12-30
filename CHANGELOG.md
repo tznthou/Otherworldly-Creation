@@ -18,6 +18,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - "Include earlier chapters" for AI writing, with a slider for how much to send
 - AI history shows the full text and can copy it
 - Claude and Gemini models are listed by asking the service, so new ones appear without an app update
+- JSON backups made by older versions can be added back to your library. They always come in as new books and never replace one you have; if an import fails partway, the half-finished book is removed
 
 ### Changed
 - Renaming an illustration changes only its display name. The file on disk and the original prompt stay as they were
@@ -30,6 +31,9 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - The manuscript saves half a second after you stop typing, and every two seconds while you keep going. It used to rewrite the whole chapter on every keystroke
 - Removed the editor's auto-save switch and interval, and the "save manager" window. Work was saved with the switch off anyway, and the window was always empty
 - Faster start: AI services connect 0.45 s after launch instead of 2.0 s, and the bundled interface shrank from 11.5 MB to 2.5 MB
+- Statistics shows only what can be counted: books, chapters, completion, total words, longest chapter, recent edits. Writing time and daily trends had no records behind them and are gone
+- Settings lost the items that did nothing: privacy, animation, notification, language and automatic-update switches, and settings export and import. The app checks for updates only when you ask
+- Opening a book or an analysis window no longer raises a notification; those covered the buttons in the top right corner
 
 ### Fixed
 - Opening a second book still showed the previous book's chapter in the editor
@@ -74,6 +78,17 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - The AI writing panel was pushed off screen in narrower windows
 - Dialog backdrops had turned solid black
 - EPUB and PDF export preselect the project you are working on
+- **On a Mac, "Create full backup", settings export and project export reported success without writing a file. Backups made that way do not exist; use the "另存備份或還原" button under Settings → Backup instead**
+- An empty or very large backup interval made the app back up without pause. It is limited to 1–168 hours now
+- The sound switch and the editor's font, theme and line height went back to defaults after a restart
+- The "show status bar" switch did nothing, because the bar had never appeared. Line count and cursor line were always 1
+- Reading mode accepted typing and then discarded it. It is read-only now
+- Reading and focus mode were partly hidden behind the sidebar, their full-screen button did nothing on a Mac, and their word count included punctuation
+- The sidebar covered the left side of some settings windows
+- The chapter menu button sat outside its card, and the open menu was hidden by the next chapter
+- The sidebar's progress bar was fixed at 60% for every book, so it is gone
+- "Report error" waited one second and said "sent" without sending anything. You can now copy the details and post them on GitHub yourself, and restarting the screen saves your manuscript first
+- When statistics could not be read, the page showed zeros. It gives the reason and a retry now
 
 ### Security
 - API keys now live only in the system keychain (macOS Keychain, Windows Credential Manager). They used to sit in the database, encoded but not encrypted. The first launch of this version moves them over

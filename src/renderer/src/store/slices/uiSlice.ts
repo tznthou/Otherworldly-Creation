@@ -14,24 +14,18 @@ interface UIState {
     createProject: boolean;
     projectManage: boolean;
     deleteProject: boolean;
-    importProject: boolean;
     chapterManage: boolean;
     createChapter: boolean;
     aiSettings: boolean;
-    settings: boolean;
-    characterForm: boolean;
     templateManager: boolean;
     templateApplication: boolean;
     selectProjectForCharacters: boolean;
     selectProjectForPlotAnalysis: boolean;
     backupManager: boolean;
     helpCenter: boolean;
-    updateManager: boolean;
-    testModal: boolean; // 用於測試的模態框
     epubGeneration: boolean; // EPUB 生成模態框
     pdfGeneration: boolean; // PDF 生成模態框
     aiIllustration: boolean; // AI 插畫生成模態框
-    imagePreview: boolean; // 圖像預覽模態框
     characterAnalysis: boolean; // 角色分析模態框
     plotAnalysis: boolean; // 劇情分析模態框
   };
@@ -53,24 +47,18 @@ const initialState: UIState = {
     createProject: false,
     projectManage: false,
     deleteProject: false,
-    importProject: false,
     chapterManage: false,
     createChapter: false,
     aiSettings: false,
-    settings: false,
-    characterForm: false,
     templateManager: false,
     templateApplication: false,
     selectProjectForCharacters: false,
     selectProjectForPlotAnalysis: false,
     backupManager: false,
     helpCenter: false,
-    updateManager: false,
-    testModal: false,
     epubGeneration: false,
     pdfGeneration: false,
     aiIllustration: false,
-    imagePreview: false,
     characterAnalysis: false,
     plotAnalysis: false,
   },

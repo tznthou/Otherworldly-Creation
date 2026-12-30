@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { updateBackupSettings } from '../../../store/slices/settingsSlice';
+import { BACKUP_LIMITS, updateBackupSettings } from '../../../store/slices/settingsSlice';
+import { openModal } from '../../../store/slices/uiSlice';
 import { SettingsComponentProps } from '../types';
-import BackupManager from '../../../components/Backup/BackupManager';
+import ImportOldBackup from '../../../components/Backup/ImportOldBackup';
 import AutoBackupIndicator from '../../../components/UI/AutoBackupIndicator';
 import { AutoBackupService } from '../../../services/autoBackupService';
 import api from '../../../api';
@@ -15,8 +16,40 @@ type ManualBackupState =
   | { kind: 'done'; path: string }
   | { kind: 'failed'; message: string };
 
+interface NumberFieldProps {
+  id: string;
+  label: string;
+  unit: string;
+  value: number;
+  limits: { min: number; max: number };
+  onChange: (value: number) => void;
+}
+
+/** 打字途中會經過空白和不合範圍的數字，那些不能存進設定 */
+const NumberField: React.FC<NumberFieldProps> = ({ id, label, unit, value, limits: { min, max }, onChange }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <div>
+      <label htmlFor={id} className="block text-gray-300 mb-2">{label}（{min}–{max} {unit}）</label>
+      <input
+        id={id}
+        type="number"
+        min={min}
+        max={max}
+        value={draft ?? value}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const typed = Number(e.target.value);
+          if (Number.isInteger(typed) && typed >= min && typed <= max) onChange(typed);
+        }}
+        onBlur={() => setDraft(null)}
+        className="w-32 bg-bg-dark/80 border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
+      />
+    </div>
+  );
+};
+
 const BackupSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch }) => {
-  const [showBackupManager, setShowBackupManager] = useState(false);
   const [defaultBackupDir, setDefaultBackupDir] = useState('');
   const [manualBackup, setManualBackup] = useState<ManualBackupState>({ kind: 'idle' });
 
@@ -55,11 +88,8 @@ const BackupSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch }
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-2xl font-serif-tc text-warm-gold">備份設定</h2>
-        <button
-          onClick={() => setShowBackupManager(true)}
-          className="btn-primary text-sm"
-        >
-          備份管理
+        <button onClick={() => dispatch(openModal('backupManager'))} className="btn-primary text-sm">
+          另存備份或還原
         </button>
       </div>
       
@@ -79,30 +109,24 @@ const BackupSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch }
           
           {settings.backup.autoBackup && (
             <>
-              <div>
-                <label className="block text-gray-300 mb-2">備份間隔 (小時)</label>
-                <input
-                  type="number"
-                  value={settings.backup.backupInterval}
-                  onChange={(e) => dispatch(updateBackupSettings({ backupInterval: parseInt(e.target.value) }))}
-                  min="1"
-                  max="168"
-                  className="w-32 bg-bg-dark/80 border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                />
-              </div>
-              
-              <div>
-                <label className="block text-gray-300 mb-2">最大備份檔案數</label>
-                <input
-                  type="number"
-                  value={settings.backup.maxBackupFiles}
-                  onChange={(e) => dispatch(updateBackupSettings({ maxBackupFiles: parseInt(e.target.value) }))}
-                  min="1"
-                  max="100"
-                  className="w-32 bg-bg-dark/80 border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                />
-              </div>
-              
+              <NumberField
+                id="backupInterval"
+                label="備份間隔"
+                unit="小時"
+                value={settings.backup.backupInterval}
+                limits={BACKUP_LIMITS.backupInterval}
+                onChange={(backupInterval) => dispatch(updateBackupSettings({ backupInterval }))}
+              />
+
+              <NumberField
+                id="maxBackupFiles"
+                label="最多保留"
+                unit="份"
+                value={settings.backup.maxBackupFiles}
+                limits={BACKUP_LIMITS.maxBackupFiles}
+                onChange={(maxBackupFiles) => dispatch(updateBackupSettings({ maxBackupFiles }))}
+              />
+
               <div>
                 <label className="block text-gray-300 mb-2">備份位置</label>
                 <div className="flex space-x-2">
@@ -153,10 +177,7 @@ const BackupSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch }
         )}
       </div>
       
-      <BackupManager 
-        isOpen={showBackupManager}
-        onClose={() => setShowBackupManager(false)}
-      />
+      <ImportOldBackup />
     </div>
   );
 };

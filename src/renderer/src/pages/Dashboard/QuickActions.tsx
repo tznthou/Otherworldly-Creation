@@ -61,7 +61,7 @@ const QuickActions: React.FC = () => {
     {
       id: 'data-management',
       title: '資料管理',
-      description: '備份、還原、匯入專案與資料庫維護',
+      description: '把全部作品另存一份，或從備份還原',
       iconName: 'CircleStack' as const,
       iconVariant: 'outline' as const,
       color: 'from-green-500 to-green-600',

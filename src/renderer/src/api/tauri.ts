@@ -508,32 +508,6 @@ export const tauriAPI: API = {
     },
   },
 
-  settings: {
-    set: (key, value) => {
-      // 將值轉換為 JSON 字串（與 Tauri 後端一致）
-      const stringValue = typeof value === 'string' ? value : JSON.stringify(value);
-      return safeInvoke('set_setting', { key, value: stringValue });
-    },
-    getAll: async () => {
-      interface TauriSettingEntry {
-        key: string;
-        value: string;
-      }
-      const settingsArray = await safeInvoke<TauriSettingEntry[]>('get_all_settings');
-      // 將 SettingEntry[] 轉換為物件格式
-      const settings: Record<string, unknown> = {};
-      for (const entry of settingsArray || []) {
-        try {
-          settings[entry.key] = JSON.parse(entry.value);
-        } catch {
-          settings[entry.key] = entry.value;
-        }
-      }
-      return settings;
-    },
-    reset: () => safeInvoke('reset_settings'),
-  },
-
   database: {
     backup: (path) => safeInvoke('backup_database', { path }),
     restore: (path) => safeInvoke('restore_database', { path }),

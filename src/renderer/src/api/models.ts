@@ -118,18 +118,6 @@ export interface AIModelAvailability {
 }
 
 // 設定相關
-export interface Settings {
-  theme?: 'light' | 'dark' | 'system';
-  language?: string;
-  autoSave?: boolean;
-  autoSaveInterval?: number;
-  aiConfig?: {
-    defaultModel?: string;
-    defaultParams?: AIGenerationParams;
-  };
-  [key: string]: unknown;
-}
-
 // 資料庫相關
 export interface DatabaseStats {
   projectCount: number;
