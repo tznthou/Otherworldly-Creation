@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 
 use super::migrations;
+use crate::services::key_store::leave_keys_out_of_copy;
 
 /// 自動備份檔名前綴。rotation 靠它辨認哪些檔案歸自己管，
 /// 使用者放在同一個資料夾的其他檔案不會被掃到。
@@ -77,6 +78,8 @@ fn write_verified_copy(source_path: &Path, partial: &Path) -> Result<(), String>
 
     copy_database(&source, &mut dest, 100)?;
     check_integrity(&dest)?;
+    // 鑰匙圈壞掉時金鑰會暫時留在資料庫裡，但不能跟著備份檔離開這台電腦
+    leave_keys_out_of_copy(&dest)?;
 
     // 收成單一檔案，複製到隨身碟或唯讀位置也能直接開
     dest.pragma_update(None, "journal_mode", "DELETE")
@@ -136,11 +139,14 @@ pub fn restore_into(
 
     let safety = create_safety_copy(live_path, safety_dir, "restore", timestamp)?;
 
+    // 安全副本不含金鑰，要退回到一字不差得用這一份
+    let mut original = Connection::open_in_memory().map_err(|e| format!("無法準備還原: {}", e))?;
+    copy_database(live, &mut original, -1)?;
+
     copy_database(&staged, live, -1)?;
     if let Err(e) = check_integrity(live) {
-        let original = Connection::open_with_flags(&safety, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        copy_database(&original, live, -1)
             .map_err(|e| format!("還原失敗，原本的資料在 {}: {}", safety.display(), e))?;
-        copy_database(&original, live, -1)?;
         return Err(format!("還原後的資料有問題，已退回原本的內容: {}", e));
     }
 

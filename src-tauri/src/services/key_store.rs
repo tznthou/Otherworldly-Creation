@@ -214,6 +214,31 @@ pub fn move_plaintext_secrets(
     Ok(report)
 }
 
+/// 備份檔會被複製到別的地方，還沒搬走的金鑰也不能留在裡面。
+/// 改成鑰匙圈標記，還原時才知道要請使用者重新輸入哪幾個。
+pub fn leave_keys_out_of_copy(copy: &Connection) -> Result<(), String> {
+    let mut statements = Vec::new();
+    if has_table(copy, "ai_providers")? {
+        statements.push(
+            "UPDATE ai_providers SET api_key_encrypted = ?1
+             WHERE api_key_encrypted <> '' AND api_key_encrypted <> ?1",
+        );
+    }
+    if has_table(copy, "pollinations_tokens")? {
+        statements.push("DELETE FROM pollinations_tokens WHERE is_active = FALSE AND api_token <> ?1");
+        statements.push("UPDATE pollinations_tokens SET api_token = ?1 WHERE api_token <> ?1");
+    }
+
+    let mut erased = 0;
+    for sql in statements {
+        erased += copy.execute(sql, [IN_KEYCHAIN]).map_err(|e| format!("無法從備份移除金鑰: {}", e))?;
+    }
+    if erased > 0 {
+        copy.execute_batch("VACUUM").map_err(|e| format!("無法從備份移除金鑰: {}", e))?;
+    }
+    Ok(())
+}
+
 /// 還原後，備份裡的標記可能指向這台電腦沒有的金鑰。
 /// 把那些改回「沒有設定」，並回傳需要重新輸入的服務名稱。
 pub fn drop_missing_markers(conn: &Connection, store: &dyn SecretStore) -> Result<Vec<String>, String> {
@@ -449,6 +474,25 @@ mod tests {
 
         let key = provider_key(&store, "a", stored(&conn, "a").as_deref()).unwrap();
         assert_eq!(key.as_deref(), Some(KEY));
+    }
+
+    /// 鑰匙圈壞掉時金鑰還在資料庫裡，但備份檔不能帶著走
+    #[test]
+    fn a_backup_never_carries_a_key_even_before_it_was_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("app.db");
+        let conn = old_database(&live);
+        let copies = dir.path().join("copies");
+        let copy = copies.join("backup.db");
+
+        crate::database::backup::backup_db_file(&live, &copy).unwrap();
+
+        for secret in [OLD_KEY, KEY].iter().map(|key| STANDARD.encode(key)).chain([TOKEN, REMOVED_TOKEN].map(String::from)) {
+            assert!(!files_contain(&copies, &secret), "備份裡還有 {}", secret);
+        }
+        assert_eq!(decode_legacy(&stored(&conn, "a").unwrap()), KEY, "使用中的資料庫不受影響");
+        let restored = Connection::open(&copy).unwrap();
+        assert_eq!(drop_missing_markers(&restored, &MemoryStore::default()).unwrap().len(), 2);
     }
 
     #[test]
