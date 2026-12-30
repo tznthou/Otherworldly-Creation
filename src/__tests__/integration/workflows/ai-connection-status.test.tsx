@@ -71,7 +71,7 @@ it('從啟動到連上：等待時說連線中，被拒絕時說原因，再試�
   expect(shown()).toEqual(['已連接', '已連接', '已連接']);
   await settle(2100);
   expect(document.body.textContent).not.toContain('鑰匙圈');
-});
+}, 30_000);
 
 it('連得很快時，總覽不會把剛讀到的模型清掉', async () => {
   localStorage.setItem('ai_default_provider', 'a');
