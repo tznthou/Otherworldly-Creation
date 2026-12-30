@@ -217,7 +217,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
                   onDrop={(e) => handleDrop(e, chapter.id)}
                   onDragEnd={handleDragEnd}
                   onClick={() => onSelectChapter(chapter.id)}
-                  className={`p-3 rounded-lg cursor-pointer transition-colors relative group ${
+                  className={`p-3 rounded-lg cursor-pointer transition-colors relative has-data-menu-open:z-10 group ${
                     selectedChapterId === chapter.id
                       ? 'bg-warm-gold/20 border border-warm-gold/30'
                       : 'bg-bg-light/50 backdrop-blur-sm hover:bg-bg-dark/80'
@@ -253,7 +253,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
                         </h3>
                       )}
                     </div>
-                    {(chapter.wordCount && chapter.wordCount > 0) && (
+                    {Boolean(chapter.wordCount) && (
                       <span className="text-xs text-gray-400 bg-bg-dark/80 px-2 py-1 rounded-full">
                         {chapter.wordCount} 字
                       </span>
@@ -274,6 +274,35 @@ const ChapterList: React.FC<ChapterListProps> = ({
                       {new Date(chapter.updatedAt).getTime() > Date.now() - 86400000 && (
                         <span title="最近更新" className="text-warm-gold">🆕</span>
                       )}
+                      {/* 操作選單 */}
+                      <Menu
+                        trigger={
+                          <button
+                            aria-label={`「${chapter.title}」的選單`}
+                            className="w-6 h-6 rounded-full bg-bg-dark/80 hover:bg-bg-light flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-has-data-menu-open:opacity-100 transition-opacity"
+                          >
+                            <span className="text-gray-400">⋮</span>
+                          </button>
+                        }
+                        position="bottom-right"
+                      >
+                        <MenuItem icon="✏️" onClick={() => {
+                          renameCancelled.current = false;
+                          setRenaming({ id: chapter.id, title: chapter.title });
+                        }}>重命名</MenuItem>
+                        <MenuItem icon="⚙️" onClick={() => handleEditChapter(chapter)}>管理章節</MenuItem>
+                        <MenuItem icon="📋" onClick={() => navigator.clipboard.writeText(chapter.title)}>複製標題</MenuItem>
+                        <MenuItem 
+                          icon="🗑️" 
+                          onClick={() => {
+                            log.debug('刪除按鈕被點擊', chapter);
+                            setDeleteConfirm({ show: true, chapter });
+                          }}
+                          className="text-red-500 hover:text-red-400"
+                        >
+                          刪除章節
+                        </MenuItem>
+                      </Menu>
                     </div>
                   </div>
                   
@@ -281,35 +310,6 @@ const ChapterList: React.FC<ChapterListProps> = ({
                   <div className="absolute left-0 top-0 bottom-0 w-6 flex items-center justify-center opacity-0 group-hover:opacity-100 cursor-move">
                     <span className="text-gray-500 text-xs">⋮⋮</span>
                   </div>
-                  
-                  {/* 操作選單 */}
-                  <Menu
-                    trigger={
-                      <button
-                        className="absolute top-2 right-2 w-6 h-6 rounded-full bg-bg-dark/80 hover:bg-bg-light flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10"
-                      >
-                        <span className="text-gray-400">⋮</span>
-                      </button>
-                    }
-                    position="bottom-right"
-                  >
-                    <MenuItem icon="✏️" onClick={() => {
-                      renameCancelled.current = false;
-                      setRenaming({ id: chapter.id, title: chapter.title });
-                    }}>重命名</MenuItem>
-                    <MenuItem icon="⚙️" onClick={() => handleEditChapter(chapter)}>管理章節</MenuItem>
-                    <MenuItem icon="📋" onClick={() => navigator.clipboard.writeText(chapter.title)}>複製標題</MenuItem>
-                    <MenuItem 
-                      icon="🗑️" 
-                      onClick={() => {
-                        log.debug('刪除按鈕被點擊', chapter);
-                        setDeleteConfirm({ show: true, chapter });
-                      }}
-                      className="text-red-500 hover:text-red-400"
-                    >
-                      刪除章節
-                    </MenuItem>
-                  </Menu>
                 </div>
               ))}
           </div>

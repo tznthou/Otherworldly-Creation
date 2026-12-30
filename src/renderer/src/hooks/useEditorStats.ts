@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Editor, Node } from 'slate';
+import { Descendant, Editor } from 'slate';
 import { EditorStats } from '../components/Layout/StatusBar';
+import { countWords, plainText } from '../utils/wordCount';
 import { createLogger } from '../utils/logger';
 
 // 創建模組專用 logger
 const log = createLogger('useEditorStats');
 
-export const useEditorStats = (editor?: Editor, content?: Node[]): EditorStats => {
+export const useEditorStats = (editor?: Editor, content?: Descendant[]): EditorStats => {
   const [stats, setStats] = useState<EditorStats>({
     wordCount: 0,
     characterCount: 0,
@@ -24,13 +25,8 @@ export const useEditorStats = (editor?: Editor, content?: Node[]): EditorStats =
     }
 
     try {
-      // 獲取編輯器的所有文本內容
-      const fullText = Node.string({ children: content } as Node);
-      
-      // 計算字數（中文字符和英文單詞）
-      const chineseCharacters = fullText.match(/[\u4e00-\u9fff]/g) || [];
-      const englishWords = fullText.match(/[a-zA-Z]+/g) || [];
-      const wordCount = chineseCharacters.length + englishWords.length;
+      const fullText = plainText(content);
+      const wordCount = countWords(fullText);
       
       // 計算字符數（不包括空格）
       const characterCount = fullText.replace(/\s/g, '').length;
@@ -44,21 +40,9 @@ export const useEditorStats = (editor?: Editor, content?: Node[]): EditorStats =
         try {
           const { anchor } = editor.selection;
           if (anchor) {
-            // 計算行號
-            let currentLine = 1;
-            let currentColumn = 1;
-            
-            // 遍歷到光標位置計算行列
-            const beforeCursor = Editor.string(editor, {
-              anchor: Editor.start(editor, []),
-              focus: anchor
-            });
-            
-            const lines = beforeCursor.split('\n');
-            currentLine = lines.length;
-            currentColumn = lines[lines.length - 1].length + 1;
-            
-            cursorPosition = { line: currentLine, column: currentColumn };
+            const line = anchor.path[0];
+            const beforeCursor = Editor.string(editor, { anchor: Editor.start(editor, [line]), focus: anchor });
+            cursorPosition = { line: line + 1, column: beforeCursor.length + 1 };
           }
         } catch (error) {
           log.warn('計算光標位置時發生錯誤:', error);

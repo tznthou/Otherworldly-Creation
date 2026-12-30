@@ -4,6 +4,8 @@ import { selectEditorSettings, selectIsFocusWritingMode, toggleFocusWritingMode 
 import { Descendant } from 'slate';
 import { ReactEditor } from 'slate-react';
 import SlateEditor from './SlateEditor';
+import { useFullscreen } from '../../hooks/useFullscreen';
+import { countWords, plainText } from '../../utils/wordCount';
 
 interface FocusWritingModeOverlayProps {
   children: React.ReactNode;
@@ -32,6 +34,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
   const dispatch = useAppDispatch();
   const settings = useAppSelector(selectEditorSettings);
   const isFocusWritingMode = useAppSelector(selectIsFocusWritingMode);
+  const toggleFullscreen = useFullscreen(isFocusWritingMode);
   const [showControls, setShowControls] = useState(false);
   const [hideTimeout, setHideTimeout] = useState<NodeJS.Timeout | null>(null);
   const [showStats, setShowStats] = useState(false);
@@ -61,12 +64,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
             break;
           case 'F11':
             event.preventDefault();
-            // 切換全螢幕（如果支援）
-            if (document.fullscreenElement) {
-              document.exitFullscreen();
-            } else {
-              document.documentElement.requestFullscreen();
-            }
+            toggleFullscreen();
             break;
           case 's':
             if (event.ctrlKey || event.metaKey) {
@@ -86,7 +84,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isFocusWritingMode, dispatch, onSave, showStats]);
+  }, [isFocusWritingMode, dispatch, onSave, showStats, toggleFullscreen]);
 
   // 清理定時器
   useEffect(() => {
@@ -101,26 +99,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
     return <>{children}</>;
   }
 
-  // 計算字數
-  const getWordCount = () => {
-    if (!currentChapter?.content || !Array.isArray(currentChapter.content)) {
-      return 0;
-    }
-    
-    let totalChars = 0;
-    currentChapter.content.forEach((node: Descendant) => {
-      if ('type' in node && node.type === 'paragraph' && 'children' in node) {
-        node.children.forEach((child: Descendant) => {
-          if ('text' in child && typeof child.text === 'string') {
-            totalChars += child.text.length;
-          }
-        });
-      }
-    });
-    return totalChars;
-  };
-
-  const wordCount = getWordCount();
+  const wordCount = countWords(plainText(currentChapter?.content ?? []));
 
   return (
     <div 
@@ -130,9 +109,6 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
       }}
       onMouseMove={handleMouseMove}
     >
-      {/* 背景遮罩 */}
-      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/10" />
-      
       {/* 主要編輯區域 */}
       <div className="relative h-full flex flex-col">
         {/* 頂部標題欄 */}
@@ -173,7 +149,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
           <div 
             className="h-full mx-auto px-8 py-6 overflow-y-auto"
             style={{
-              maxWidth: `${Math.max(settings.readingModeWidth || 800, 800)}px`
+              maxWidth: `${settings.readingModeWidth}px`
             }}
           >
             {currentChapter && onEditorChange ? (
@@ -258,13 +234,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
 
         {/* 全螢幕按鈕 */}
         <button
-          onClick={() => {
-            if (document.fullscreenElement) {
-              document.exitFullscreen();
-            } else {
-              document.documentElement.requestFullscreen();
-            }
-          }}
+          onClick={toggleFullscreen}
           className="p-2 bg-black/50 backdrop-blur-sm rounded-lg text-white hover:bg-black/70 transition-colors"
           title="全螢幕 (F11)"
         >

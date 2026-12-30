@@ -4,6 +4,7 @@ import { Slate, Editable, withReact, ReactEditor, RenderElementProps, RenderLeaf
 import { withHistory } from 'slate-history';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { selectEditorSettings, toggleSettings, toggleReadingMode, selectIsReadingMode, toggleFocusWritingMode, selectIsFocusWritingMode } from '../../store/slices/editorSlice';
+import { FONT_WEIGHTS } from '../../types/editor';
 import SaveStatusIndicator from '../UI/SaveStatusIndicator';
 import { createLogger } from '../../utils/logger';
 
@@ -67,7 +68,7 @@ const renderElement = ({ element, attributes, children }: RenderElementProps) =>
       );
     default:
       return (
-        <p {...attributes} className="mb-4 leading-relaxed">
+        <p {...attributes} style={{ marginBottom: 'var(--paragraph-spacing)' }}>
           {children}
         </p>
       );
@@ -124,6 +125,7 @@ interface SlateEditorProps {
   isSaving?: boolean;
   isGenerating?: boolean;
   showToolbar?: boolean;
+  readOnly?: boolean;
 }
 
 // 更安全的編輯器組件包裝
@@ -170,7 +172,8 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
   onEditorReady, // 新增參數
   isSaving = false,
   isGenerating = false,
-  showToolbar = true
+  showToolbar = true,
+  readOnly = false
 }) => {
   log.debug('[SlateEditorCore] Initializing with value:', {
     type: typeof value,
@@ -245,7 +248,8 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
     minHeight: '100vh',
     fontFamily: settings.fontFamily,
     fontSize: `${settings.fontSize}px`,
-    fontWeight: settings.fontWeight,
+    fontWeight: FONT_WEIGHTS[settings.fontWeight],
+    '--paragraph-spacing': `${settings.paragraphSpacing}px`,
     lineHeight: settings.lineHeight,
     letterSpacing: `${settings.letterSpacing}px`,
     textAlign: settings.textAlign as 'left' | 'center' | 'right' | 'justify',
@@ -276,23 +280,15 @@ const SlateEditorCore: React.FC<SlateEditorProps> = ({
             />
           )}
           
-          {/* 行號顯示 */}
-          {settings.showLineNumbers && (
-            <div className="absolute left-0 top-0 bottom-0 w-12 bg-bg-light/50 backdrop-blur-sm/50 border-r border-warm-gold/10 text-xs text-gray-500 p-2">
-              {/* 行號實現可以在後續版本中添加 */}
-            </div>
-          )}
-          
           <Editable
             renderElement={renderElement}
             renderLeaf={renderLeaf}
             placeholder={placeholder}
+            readOnly={readOnly}
             spellCheck={settings.spellCheck}
             autoFocus={autoFocus}
             onKeyDown={handleKeyDown}
-            className={`p-6 focus:outline-none transition-all duration-300 ${
-              settings.showLineNumbers ? 'pl-16' : ''
-            }`}
+            className="p-6 focus:outline-none transition-all duration-300"
             style={editorStyle}
           />
         </div>

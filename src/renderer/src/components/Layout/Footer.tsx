@@ -1,30 +1,20 @@
 import React from 'react';
-import { useLocation } from 'react-router-dom';
 import { useAppSelector } from '../../hooks/redux';
 import { selectAIReady } from '../../store/slices/aiSlice';
-import StatusBar, { EditorStats } from './StatusBar';
+import StatusBar from './StatusBar';
 
-interface FooterProps {
-  editorStats?: EditorStats;
-  currentChapterTitle?: string;
-}
-
-const Footer: React.FC<FooterProps> = ({ editorStats, currentChapterTitle }) => {
+const Footer: React.FC = () => {
+  const { stats, currentChapterTitle, isActive } = useAppSelector(state => state.editorStats);
   const { currentProject } = useAppSelector(state => state.projects);
   const { showStatusBar } = useAppSelector(state => state.settings.settings.ui);
-  const location = useLocation();
-  
-  // 檢查是否在編輯器頁面
-  const isEditorPage = location.pathname.includes('/project/');
-
   const isCurrentProviderConnected = useAppSelector(selectAIReady);
   
   return (
     <footer className="h-8 bg-bg-dark/30 backdrop-blur-sm border-t border-warm-gold/10 flex items-center justify-between px-6 text-xs text-gray-400">
       {/* 左側：專案資訊或編輯器統計 */}
       <div className="flex items-center space-x-4">
-        {isEditorPage && showStatusBar && editorStats ? (
-          <StatusBar stats={editorStats} currentChapterTitle={currentChapterTitle} />
+        {isActive && showStatusBar && stats ? (
+          <StatusBar stats={stats} currentChapterTitle={currentChapterTitle} />
         ) : currentProject ? (
           <span>專案: {currentProject.name}</span>
         ) : (

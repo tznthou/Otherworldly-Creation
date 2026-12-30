@@ -180,10 +180,6 @@ const Sidebar: React.FC = () => {
           <div className="bg-bg-light/50 backdrop-blur-sm/50 rounded-lg p-3 card-hover animate-fade-in">
             <p className="text-xs text-gray-400 mb-1">當前專案</p>
             <p className="text-warm-gold font-medium truncate">{currentProject.name}</p>
-            <p className="text-xs text-gray-500 capitalize">{currentProject.type}</p>
-            <div className="w-full bg-bg-dark/80 rounded-full h-1 mt-2">
-              <div className="bg-gradient-to-r from-gold-500 to-gold-600 h-1 rounded-full animate-pulse" style={{ width: '60%' }} />
-            </div>
           </div>
         </div>
       )}

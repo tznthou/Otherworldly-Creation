@@ -5,15 +5,12 @@ import Header from './Header';
 import Footer from './Footer';
 import HumanBackground from '../UI/HumanBackground';
 import { useAppSelector } from '../../hooks/redux';
-import { EditorStats } from './StatusBar';
 
 interface LayoutProps {
   children: React.ReactNode;
-  editorStats?: EditorStats;
-  currentChapterTitle?: string;
 }
 
-const Layout: React.FC<LayoutProps> = ({ children, editorStats, currentChapterTitle }) => {
+const Layout: React.FC<LayoutProps> = ({ children }) => {
   const { sidebarCollapsed } = useAppSelector(state => state.ui);
   const location = useLocation();
   
@@ -22,21 +19,21 @@ const Layout: React.FC<LayoutProps> = ({ children, editorStats, currentChapterTi
   const mainOverflowClass = isEditorPage ? 'overflow-auto' : 'overflow-hidden';
 
   return (
-    <div className="flex h-screen bg-bg-dark relative" style={{ minWidth: '1400px' }}>
+    <div className="flex h-screen bg-bg-dark relative">
       {/* 人文背景 - 確保不會阻擋點擊 */}
       <div style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none' }}>
         <HumanBackground intensity="low" />
       </div>
       
-      {/* 側邊欄 - 確保在最上層 */}
-      <div style={{ position: 'relative', zIndex: 9999 }}>
+      {/* 側邊欄要低於視窗與閱讀、專注模式（z-50） */}
+      <div className="relative z-40">
         <Sidebar />
       </div>
       
       {/* 主要內容區域 */}
-      <div className={`flex-1 flex flex-col transition-all duration-300 ${
+      <div className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${
         sidebarCollapsed ? 'ml-16' : 'ml-64'
-      }`} style={{ flexShrink: 0, minWidth: '1000px' }}>
+      }`}>
         {/* 頂部標題欄 */}
         <Header />
         
@@ -46,7 +43,7 @@ const Layout: React.FC<LayoutProps> = ({ children, editorStats, currentChapterTi
         </main>
         
         {/* 底部狀態欄 */}
-        <Footer editorStats={editorStats} currentChapterTitle={currentChapterTitle} />
+        <Footer />
       </div>
       
     </div>

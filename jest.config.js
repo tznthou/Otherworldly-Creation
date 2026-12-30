@@ -25,6 +25,7 @@ const baseConfig = {
   ],
   // 修復 Vite import.meta.env 在 Jest 中的解析問題
   globals: {
+    __APP_VERSION__: require('./package.json').version,
     'import.meta': {
       env: {
         PROD: false,

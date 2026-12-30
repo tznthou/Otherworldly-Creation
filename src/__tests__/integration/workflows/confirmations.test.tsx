@@ -44,7 +44,7 @@ describe('章節重新命名', () => {
       <ChapterList chapters={[chapter]} selectedChapterId={null}
         onSelectChapter={() => {}} onCreateChapter={() => {}} onReorderChapters={() => {}} />,
     );
-    fireEvent.click(screen.getByText('第一章').closest('[draggable]')!.querySelector('button')!);
+    fireEvent.click(screen.getByRole('button', { name: '「第一章」的選單' }));
     fireEvent.click(screen.getByText('重命名'));
     const input = screen.getByLabelText('章節標題');
     fireEvent.change(input, { target: { value: '序章' } });

@@ -109,8 +109,6 @@ const ProjectEditorContent: React.FC = () => {
         // 載入章節資料
         await dispatch(fetchChaptersByProjectId(id)).unwrap();
         setLoadingProgress(100);
-        
-        notification.success('專案載入完成', '專案資料已成功載入');
       } catch (error) {
         ErrorHandler.handleDatabaseError(error, { projectId: id });
         notification.error('載入失敗', '無法載入專案資料，請重試');
@@ -134,13 +132,12 @@ const ProjectEditorContent: React.FC = () => {
     if (shouldOpenPlotAnalysis && currentChapter) {
       dispatch(openModal('plotAnalysis'));
       setShowAIPanel(false);
-      notification.info('劇情分析', '正在為您開啟劇情分析...');
 
       // 清除 URL 參數，避免重複觸發
       searchParams.delete('plotAnalysis');
       setSearchParams(searchParams, { replace: true });
     }
-  }, [searchParams, setSearchParams, currentChapter, notification, dispatch]);
+  }, [searchParams, setSearchParams, currentChapter, dispatch]);
 
   // 處理章節選擇
   const handleChapterSelect = useCallback((chapterId: string) => {
@@ -151,8 +148,6 @@ const ProjectEditorContent: React.FC = () => {
   // 處理章節重新排序
   const handleReorderChapters = useCallback(async (reorderedChapters: Chapter[]) => {
     try {
-      notification.info('重新排序中', '正在更新章節順序...');
-      
       // 更新所有章節的順序
       for (const chapter of reorderedChapters) {
         await dispatch(updateChapter(chapter)).unwrap();
@@ -181,26 +176,17 @@ const ProjectEditorContent: React.FC = () => {
   const handleEditorReady = useCallback((editor: Editor) => setCurrentEditor(editor), []);
 
   // 處理 AI 續寫 - 開啟 AI 面板
-  const handleAIWrite = useCallback(() => {
-    if (!showAIPanel) {
-      setShowAIPanel(true);
-      notification.info('AI 續寫', '請在右側面板中設定參數並生成續寫內容');
-    } else {
-      setShowAIPanel(false);
-    }
-  }, [showAIPanel, notification]);
+  const handleAIWrite = useCallback(() => setShowAIPanel(open => !open), []);
 
   // 處理劇情分析 - 開啟劇情分析模態框
   const handlePlotAnalysis = useCallback(() => {
     dispatch(openModal('plotAnalysis'));
-    notification.info('劇情分析', '準備開始深度分析您的故事劇情');
-  }, [dispatch, notification]);
+  }, [dispatch]);
 
   // 處理角色分析 - 開啟角色分析模態框
   const handleCharacterAnalysis = useCallback(() => {
     dispatch(openModal('characterAnalysis'));
-    notification.info('角色分析', '準備開始深度分析您的角色特徵');
-  }, [dispatch, notification]);
+  }, [dispatch]);
 
   if (loading) {
     return (
@@ -289,9 +275,9 @@ const ProjectEditorContent: React.FC = () => {
       </div>
 
       {/* 編輯器區域 */}
-      <div className="flex-1 flex relative" style={{ minWidth: '800px' }}>
+      <div className="flex-1 flex relative">
         {/* 主編輯區 */}
-        <div className="flex-1 min-w-0 flex flex-col">
+        <div className="flex-1 min-w-[380px] flex flex-col">
           {currentChapter ? (
             <>
               {/* 章節標題欄 */}
