@@ -1,13 +1,13 @@
 import React from 'react';
 import { useAppSelector } from '../../hooks/redux';
-import { selectAIReady } from '../../store/slices/aiSlice';
+import { useAIConnection } from '../../hooks/useAIConnection';
 import StatusBar from './StatusBar';
 
 const Footer: React.FC = () => {
   const { stats, currentChapterTitle, isActive } = useAppSelector(state => state.editorStats);
   const { currentProject } = useAppSelector(state => state.projects);
   const { showStatusBar } = useAppSelector(state => state.settings.settings.ui);
-  const isCurrentProviderConnected = useAppSelector(selectAIReady);
+  const connection = useAIConnection();
   
   return (
     <footer className="h-8 bg-bg-dark/30 backdrop-blur-sm border-t border-warm-gold/10 flex items-center justify-between px-6 text-xs text-gray-400">
@@ -25,11 +25,9 @@ const Footer: React.FC = () => {
       {/* 中間：狀態資訊 */}
       <div className="flex items-center space-x-4">
         {/* AI 服務狀態 */}
-        <div className="flex items-center space-x-1">
-          <div className={`w-2 h-2 rounded-full ${
-            isCurrentProviderConnected ? 'bg-green-400' : 'bg-red-400'
-          }`} />
-          <span>AI: {isCurrentProviderConnected ? '已連接' : '未連接'}</span>
+        <div className="flex items-center space-x-1" title={connection.reason ?? undefined}>
+          <div className={`w-2 h-2 rounded-full ${connection.dot}`} />
+          <span>AI: {connection.text}</span>
         </div>
       </div>
 

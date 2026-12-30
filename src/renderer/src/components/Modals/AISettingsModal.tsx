@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useAppDispatch } from '../../hooks/redux';
+import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
 import { setActiveProvider, setCurrentModel, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
@@ -21,6 +21,7 @@ const log = createLogger('AISettingsModal');
 
 const AISettingsModal: React.FC = () => {
   const dispatch = useAppDispatch();
+  const currentProviderId = useAppSelector(state => state.ai.currentProviderId);
   const modalRef = useRef<HTMLDivElement>(null);
   
   const [providers, setProviders] = useState<AIProvider[]>([]);
@@ -266,6 +267,8 @@ const AISettingsModal: React.FC = () => {
         
         setEditProvider(null);
         await loadProviders();
+        // 金鑰或位址可能改了，使用中的服務要重新連一次才知道通不通
+        if (updatedProvider.id === currentProviderId) dispatch(setActiveProvider(updatedProvider.id));
       } else {
         throw new Error(response.error || '更新失敗');
       }
@@ -308,6 +311,7 @@ const AISettingsModal: React.FC = () => {
     // 設定預設提供者和模型
     dispatch(setDefaultProvider(provider.id));
     dispatch(setDefaultModel(provider.model));
+    dispatch(setActiveProvider(provider.id));
     dispatch(addNotification({
       type: 'success',
       title: '預設模型已設定',

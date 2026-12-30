@@ -1,7 +1,7 @@
 import { mockTauriCommand } from '../setup';
 import { createAppStore } from '../../../renderer/src/store/store';
 import {
-  checkOllamaService, selectAIReady, setActiveProvider, setCurrentModel,
+  checkOllamaService, providerAnswered, selectAIReady, setActiveProvider, setCurrentModel,
 } from '../../../renderer/src/store/slices/aiSlice';
 
 describe('AI 可不可用', () => {
@@ -20,5 +20,14 @@ describe('AI 可不可用', () => {
     mockTauriCommand('get_available_models', () => ({ success: false, error: '金鑰不正確' }));
     await store.dispatch(setActiveProvider('svc'));
     expect(selectAIReady(store.getState())).toBe(false);
+  });
+
+  it('別的服務有回應，不代表目前這個連上了', async () => {
+    mockTauriCommand('get_available_models', () => ({ success: false, error: '金鑰不正確' }));
+    const store = createAppStore();
+    await store.dispatch(setActiveProvider('svc'));
+    store.dispatch(providerAnswered({ providerId: 'other', models: ['gpt-x'] }));
+    expect(selectAIReady(store.getState())).toBe(false);
+    expect(store.getState().ai.connectionError).toBe('金鑰不正確');
   });
 });

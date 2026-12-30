@@ -21,6 +21,11 @@ interface AIState {
   defaultProviderId: string | null; // 新增：預設提供者ID
   defaultModel: string | null;      // 新增：預設模型
   autoUseDefault: boolean;          // 新增：是否自動使用預設提供者
+
+  /** 正在等回應的那次連線。換了服務之後，前一次晚到的回答就不算數 */
+  connectingRequest: string | null;
+  /** 目前的服務為什麼連不上 */
+  connectionError: string | null;
 }
 
 const initialState: AIState = {
@@ -30,6 +35,8 @@ const initialState: AIState = {
   defaultProviderId: null,    // 預設提供者
   defaultModel: null,          // 預設模型
   autoUseDefault: true,        // 自動使用預設提供者
+  connectingRequest: null,
+  connectionError: null,
   
   // Legacy Ollama support (for backward compatibility)
   isOllamaConnected: false,
@@ -170,6 +177,16 @@ function forgetModelsWithoutProvider(state: AIState) {
   state.currentModel = null;
 }
 
+/** 換到另一個服務。本來就在用的話，已經讀到的模型不必丟掉 */
+function switchProvider(state: AIState, providerId: string) {
+  if (state.currentProviderId === providerId) return;
+  state.currentProviderId = providerId;
+  state.currentModel = null;
+  state.availableModels = [];
+  state.connectingRequest = null;
+  state.connectionError = null;
+}
+
 const aiSlice = createSlice({
   name: 'ai',
   initialState,
@@ -181,10 +198,15 @@ const aiSlice = createSlice({
     
     // Multi-provider reducers
     setCurrentProvider: (state, action: PayloadAction<string>) => {
-      state.currentProviderId = action.payload;
-      // Clear current model when switching providers
-      state.currentModel = null;
-      state.availableModels = [];
+      switchProvider(state, action.payload);
+    },
+
+    /** 其他畫面自己問過模型清單，結果也算數 */
+    providerAnswered: (state, action: PayloadAction<{ providerId: string; models?: string[]; error?: string }>) => {
+      const { providerId, models = [], error = null } = action.payload;
+      if (providerId !== state.currentProviderId) return;
+      state.availableModels = models;
+      state.connectionError = error;
     },
     
     // 預設提供者管理
@@ -199,12 +221,7 @@ const aiSlice = createSlice({
       }
       
       // 如果開啟自動使用預設，立即切換
-      if (state.autoUseDefault) {
-        state.currentProviderId = action.payload;
-        // 清空模型列表，等待重新載入
-        state.currentModel = null;
-        state.availableModels = [];
-      }
+      if (state.autoUseDefault) switchProvider(state, action.payload);
     },
 
     
@@ -264,7 +281,14 @@ const aiSlice = createSlice({
       })
 
       // setActiveProvider
+      .addCase(setActiveProvider.pending, (state, action) => {
+        switchProvider(state, action.meta.arg);
+        state.connectingRequest = action.meta.requestId;
+        state.connectionError = null;
+      })
       .addCase(setActiveProvider.fulfilled, (state, action) => {
+        if (state.connectingRequest !== action.meta.requestId) return;
+        state.connectingRequest = null;
         const { providerId, models, isConnected } = action.payload;
         state.currentProviderId = providerId;
         
@@ -287,17 +311,9 @@ const aiSlice = createSlice({
         } else {
           state.availableModels = [];
           state.currentModel = null;
-          if ('error' in action.payload) {
-            state.error = action.payload.error as string;
-          }
+          state.connectionError = action.payload.error ?? null;
         }
       })
-      .addCase(setActiveProvider.rejected, (state, action) => {
-        state.error = action.error.message || '設定提供者失敗';
-        state.availableModels = [];
-        state.currentModel = null;
-      })
-
       // generateTextWithProvider
       .addCase(generateTextWithProvider.pending, (state) => {
         state.generating = true;
@@ -318,6 +334,7 @@ export const {
   setCurrentProvider,
   setDefaultProvider,
   setDefaultModel,
+  providerAnswered,
 } = aiSlice.actions;
 
 /** 目前選的 AI 服務連得上，而且拿得到模型 */

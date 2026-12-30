@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { toggleSidebar, openModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
-import { selectAIReady } from '../../store/slices/aiSlice';
+import { useAIConnection } from '../../hooks/useAIConnection';
 import { Icon, type IconName } from '../UI/Icon';
 import { createLogger } from '../../utils/logger';
 
@@ -259,22 +259,19 @@ const AIStatusIndicator: React.FC<{ collapsed: boolean }> = ({ collapsed }) => {
 
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
-  const isCurrentProviderConnected = useAppSelector(selectAIReady);
+  const connection = useAIConnection();
 
   return (
-    <div className={`flex items-center ${collapsed ? 'justify-center' : 'space-x-3'}`}>
-      <div className={`w-3 h-3 rounded-full ${
-        isCurrentProviderConnected ? 'bg-green-500' : 'bg-red-500'
-      }`} />
+    <div
+      className={`flex items-center ${collapsed ? 'justify-center' : 'space-x-3'}`}
+      title={connection.reason ?? undefined}
+    >
+      <div className={`w-3 h-3 rounded-full ${connection.dot}`} />
       {!collapsed && (
         <div className="flex-1 min-w-0">
           <p className="text-xs text-gray-400">AI 引擎</p>
-          <p className={`text-sm font-medium truncate ${
-            isCurrentProviderConnected ? 'text-green-400' : 'text-red-400'
-          }`}>
-            {isCurrentProviderConnected 
-              ? (currentModel || `${currentProviderName} 已連接`) 
-              : `${currentProviderName} 未連接`}
+          <p className={`text-sm font-medium truncate ${connection.tone}`}>
+            {(connection.status === 'ready' && currentModel) || `${currentProviderName} ${connection.text}`}
           </p>
         </div>
       )}

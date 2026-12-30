@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { fetchProjects, setCurrentProject } from '../../store/slices/projectsSlice';
-import { selectAIReady, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { setActiveProvider, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { useAIConnection, useTakingLong } from '../../hooks/useAIConnection';
 import { openModal } from '../../store/slices/uiSlice';
 import { Icon } from '../../components/UI/Icon';
 import type { Chapter } from '../../api/models';
@@ -34,7 +35,8 @@ const Dashboard: React.FC = () => {
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
   
-  const isCurrentProviderConnected = useAppSelector(selectAIReady);
+  const connection = useAIConnection();
+  const connectingForLong = useTakingLong(connection.status === 'connecting', 2000);
 
   // 計算章節統計
   const calculateChapterStats = useCallback(async () => {
@@ -276,9 +278,9 @@ const Dashboard: React.FC = () => {
         <div className="bg-bg-light/50 backdrop-blur-sm rounded-3xl p-6 border border-warm-gold/10">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-3">
-              <div className={`w-3 h-3 rounded-full ${isCurrentProviderConnected ? 'bg-green-500' : 'bg-red-500'}`}></div>
+              <div className={`w-3 h-3 rounded-full ${connection.dot}`}></div>
               <span className="font-sans-tc text-text-primary">
-                AI 服務狀態: {isCurrentProviderConnected ? '已連接' : '未連接'}
+                AI 服務狀態: {connection.text}
               </span>
               <span className="font-sans-tc text-xs text-text-secondary">
                 ({currentProviderName})
@@ -288,6 +290,23 @@ const Dashboard: React.FC = () => {
               可用模型: {availableModels.length}
             </div>
           </div>
+          {connectingForLong && currentProvider?.has_api_key && (
+            <p className="font-sans-tc text-sm text-text-secondary mt-3">
+              如果跳出鑰匙圈的授權視窗，請按「永遠允許」。
+            </p>
+          )}
+          {connection.reason && currentProviderId && (
+            <div className="flex items-center justify-between gap-4 mt-3">
+              <p className="font-sans-tc text-sm text-orange-400 break-words min-w-0">{connection.reason}</p>
+              <button
+                type="button"
+                className="btn-secondary shrink-0"
+                onClick={() => dispatch(setActiveProvider(currentProviderId))}
+              >
+                再試一次
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

@@ -104,6 +104,9 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - "Create a new book" did nothing when you had no books yet
 - PDF export could raise a "keychain cannot be found to store Chrome" window. Export has no need for the keychain and leaves it alone now
 - Any program on Ollama's port was taken for a running Ollama
+- When an AI service answered quickly, the dashboard went back to showing it as disconnected
+- The AI status now says when it is still connecting. If the connection fails, the dashboard gives the reason and a retry button
+- Fixing a key or picking another default service in AI settings reconnects right away, with no restart
 
 ### Security
 - API keys now live only in the system keychain (macOS Keychain, Windows Credential Manager). They used to sit in the database, encoded but not encrypted. The first launch of this version moves them over

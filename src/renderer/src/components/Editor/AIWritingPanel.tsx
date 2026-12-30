@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { Editor } from 'slate';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { addNotification } from '../../store/slices/notificationSlice';
-import { setCurrentModel } from '../../store/slices/aiSlice';
+import { providerAnswered, setCurrentModel } from '../../store/slices/aiSlice';
 import { api } from '../../api';
 import AIHistoryPanel from '../AI/AIHistoryPanel';
 import { Icon, type IconName } from '../UI/Icon';
@@ -320,6 +320,7 @@ const ParameterRiskIndicator: React.FC<{
 
 /** 目前的 AI 服務有哪些模型可以選 */
 function useProviderModels(providerId: string | undefined) {
+  const dispatch = useAppDispatch();
   const [state, setState] = useState<{ models: string[]; error: string | null; loading: boolean }>(
     { models: [], error: null, loading: false }
   );
@@ -334,16 +335,20 @@ function useProviderModels(providerId: string | undefined) {
       .then(result => {
         if (!result.success) throw new Error(result.error);
         const models = (result.models ?? []).map(model => (model as { id: string }).id);
-        if (current) setState({ models, error: null, loading: false });
+        if (!current) return;
+        setState({ models, error: null, loading: false });
+        dispatch(providerAnswered({ providerId, models }));
       })
       .catch((error: Error) => {
         log.warn('讀取模型清單失敗', error);
-        if (current) setState({ models: [], error: error.message, loading: false });
+        if (!current) return;
+        setState({ models: [], error: error.message, loading: false });
+        dispatch(providerAnswered({ providerId, error: error.message }));
       });
     return () => {
       current = false;
     };
-  }, [providerId]);
+  }, [providerId, dispatch]);
   return state;
 }
 
