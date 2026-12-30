@@ -1,6 +1,6 @@
 // 角色分析服務
 import type { Descendant } from 'slate';
-import { analyzeChapterDialogues, ChapterDialogueAnalysis, DialogueExtraction, slateToPlainText } from '../utils/nlpUtils';
+import { analyzeChapterDialogues, ChapterDialogueAnalysis, DialogueExtraction, nicknamesOf, slateToPlainText } from '../utils/nlpUtils';
 import { api } from '../api';
 import type { Character } from '../types/character';
 import { createLogger } from '../utils/logger';
@@ -88,7 +88,7 @@ class CharacterAnalysisService {
       const knownCharacters = characters.map(char => ({
         id: char.id,
         name: char.name,
-        aliases: this.extractCharacterAliases(char.name, char.background || '')
+        aliases: nicknamesOf(char.name)
       }));
       
       log.debug('🔧 [對話分析] 處理後的角色列表:', knownCharacters);
@@ -408,27 +408,6 @@ class CharacterAnalysisService {
   // ==============================================
   
   /**
-   * 提取角色可能的別名
-   */
-  private extractCharacterAliases(name: string, description?: string): string[] {
-    const aliases: string[] = [];
-    
-    // 從名字提取可能的暱稱
-    if (name.length > 2) {
-      aliases.push(name.substring(0, 2)); // 前兩個字
-      aliases.push(name.substring(name.length - 1)); // 最後一個字
-    }
-    
-    // 從描述中提取可能的稱呼
-    if (description) {
-      const _nicknamePattern = /[被叫稱作]/g;
-      // 簡化實現，實際可以更複雜
-    }
-    
-    return aliases;
-  }
-  
-  /**
    * 分析人格特徵（Big Five 模型）
    */
   private analyzePersonality(dialogues: DialogueExtraction[]): CharacterPersonality {
@@ -659,9 +638,10 @@ class CharacterAnalysisService {
     const plainText = slateToPlainText(chapterContent);
     
     // 創建角色名稱的各種變體
-    const nameVariants = this.generateNameVariants(character.name);
+    const nameVariants = [character.name, ...nicknamesOf(character.name)];
     
-    unassignedDialogues.forEach(dialogue => {
+    // 已經寫明是別人說的就不猜
+    unassignedDialogues.filter(dialogue => !dialogue.speakerName).forEach(dialogue => {
       // 檢查對話前後文本中是否提到該角色
       const contextStart = Math.max(0, dialogue.position - 100);
       const contextEnd = Math.min(plainText.length, dialogue.position + dialogue.dialogue.length + 100);
@@ -683,31 +663,6 @@ class CharacterAnalysisService {
   }
   
   /**
-   * 生成角色名稱的各種變體
-   */
-  private generateNameVariants(fullName: string): string[] {
-    const variants = [fullName];
-    
-    // 如果是中文名字，生成常見變體
-    if (/[\u4e00-\u9fa5]/.test(fullName)) {
-      if (fullName.length >= 2) {
-        variants.push(fullName.substring(0, 1)); // 姓氏
-        variants.push(fullName.substring(1)); // 名字
-      }
-      if (fullName.length >= 3) {
-        variants.push(fullName.substring(0, 2)); // 姓+名的第一個字
-        variants.push(fullName.substring(fullName.length - 1)); // 最後一個字
-      }
-    }
-    
-    // 添加常見稱呼
-    variants.push(`小${fullName.substring(fullName.length - 1)}`);
-    variants.push(`老${fullName.substring(0, 1)}`);
-    
-    return [...new Set(variants)]; // 去重
-  }
-  
-  /**
    * 當沒有對話時，基於全文進行基礎分析
    */
   private performBasicAnalysis(
@@ -718,7 +673,7 @@ class CharacterAnalysisService {
   ): CharacterAnalysisResult {
     
     const plainText = slateToPlainText(chapterContent);
-    const nameVariants = this.generateNameVariants(character.name);
+    const nameVariants = [character.name, ...nicknamesOf(character.name)];
     
     // 統計角色在文中的出現次數
     let mentionCount = 0;
