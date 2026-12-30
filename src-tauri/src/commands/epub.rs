@@ -873,6 +873,16 @@ fn get_epub_export_history(conn: &rusqlite::Connection, project_id: &str) -> Res
     Ok(exports)
 }
 
+/// 路徑來自資料庫，而資料庫可能是別人給的備份，
+/// 所以只認這個程式自己放進下載資料夾的 EPUB。
+fn exported_file(stored: &str) -> Option<std::path::PathBuf> {
+    let downloads = crate::utils::app_paths::downloads_dir().ok()?.canonicalize().ok()?;
+    let path = std::path::Path::new(stored).canonicalize().ok()?;
+    let ours = path.parent() == Some(&downloads)
+        && path.extension().is_some_and(|extension| extension == "epub");
+    ours.then_some(path)
+}
+
 /// 刪除 EPUB 匯出記錄
 fn delete_epub_export_record(conn: &rusqlite::Connection, export_id: &str) -> Result<(), String> {
     // 先取得檔案路徑以便刪除實際檔案
@@ -891,18 +901,12 @@ fn delete_epub_export_record(conn: &rusqlite::Connection, export_id: &str) -> Re
         return Err("EPUB 匯出記錄不存在".to_string());
     }
     
-    // 嘗試刪除實際檔案（如果取得到路徑）
-    if let Ok(path) = file_path {
-        if std::path::Path::new(&path).exists() {
-            if let Err(e) = std::fs::remove_file(&path) {
-                log::warn!("刪除 EPUB 檔案失敗: {} ({})", path, e);
-                // 不拋出錯誤，因為資料庫記錄已經刪除
-            } else {
-                log::info!("已刪除 EPUB 檔案: {}", path);
-            }
+    if let Some(path) = file_path.ok().and_then(|path| exported_file(&path)) {
+        if let Err(e) = std::fs::remove_file(&path) {
+            log::warn!("刪除 EPUB 檔案失敗: {} ({})", path.display(), e);
         }
     }
-    
+
     Ok(())
 }
 

@@ -1,6 +1,7 @@
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+use crate::services::http;
 use anyhow::{Result, anyhow};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -104,10 +105,7 @@ pub struct OllamaService {
 
 impl OllamaService {
     pub fn new() -> Self {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(400))  // 增加到 6.5 分鐘，給 AI 生成足夠時間
-            .build()
-            .expect("建立 HTTP 客戶端失敗");
+        let client = http::client(Duration::from_secs(400)).expect("建立 HTTP 客戶端失敗");
         
         Self {
             client,
@@ -135,9 +133,9 @@ impl OllamaService {
                 let error_msg = e.to_string();
                 log::warn!("[OllamaService] 服務檢查失敗: {}", error_msg);
                 
-                let error_description = if error_msg.contains("Connection refused") {
+                let error_description = if error_msg.contains("連不上伺服器") {
                     "Ollama 服務未啟動，請執行 ollama serve".to_string()
-                } else if error_msg.contains("timeout") {
+                } else if error_msg.contains("逾時") {
                     "Ollama 服務響應超時".to_string()
                 } else {
                     error_msg
@@ -177,7 +175,7 @@ impl OllamaService {
                 let error_msg = e.to_string();
                 log::error!("[OllamaService] 獲取模型失敗: {}", error_msg);
                 
-                let error_description = if error_msg.contains("Connection refused") {
+                let error_description = if error_msg.contains("連不上伺服器") {
                     "Ollama 服務未啟動".to_string()
                 } else {
                     format!("獲取模型列表失敗: {}", error_msg)
@@ -284,17 +282,15 @@ impl OllamaService {
         T: for<'de> Deserialize<'de>,
     {
         let url = format!("{}{}", self.base_url, endpoint);
-        let response = self.client
+        let request = self.client
             .get(&url)
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            Err(anyhow!("HTTP {}: {}", response.status(), response.status().canonical_reason().unwrap_or("Unknown")))
+            Err(anyhow!("Ollama 錯誤 {}: {}", status, http::error_excerpt(&response_body, None)))
         }
     }
 
@@ -304,18 +300,16 @@ impl OllamaService {
         T: for<'de> Deserialize<'de>,
     {
         let url = format!("{}{}", self.base_url, endpoint);
-        let response = self.client
+        let request = self.client
             .post(&url)
             .json(body)
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            Err(anyhow!("HTTP {}: {}", response.status(), response.status().canonical_reason().unwrap_or("Unknown")))
+            Err(anyhow!("Ollama 錯誤 {}: {}", status, http::error_excerpt(&response_body, None)))
         }
     }
 }

@@ -12,6 +12,7 @@ import { save, open } from '@tauri-apps/plugin-dialog';
 import { addNotification } from '../../store/slices/notificationSlice';
 import { AppDispatch } from '../../store/store';
 import api from '../../api';
+import type { RestoreResult } from '../../api/models';
 
 // 資料庫修復結果類型
 interface RepairResult {
@@ -98,7 +99,7 @@ const DatabaseMaintenance: React.FC = () => {
   const [showWalWarning, setShowWalWarning] = useState(false);
   const [repairResult, setRepairResult] = useState<RepairResult | null>(null);
   const [errorReport, setErrorReport] = useState<string>('');
-  const [safetyCopyPath, setSafetyCopyPath] = useState<string | null>(null);
+  const [restoreResult, setRestoreResult] = useState<RestoreResult | null>(null);
   const [confirmImport, setConfirmImport] = useState<{show: boolean; filePath: string | null}>({show: false, filePath: null});
 
   useEffect(() => {
@@ -522,7 +523,7 @@ const DatabaseMaintenance: React.FC = () => {
     
     try {
       // 執行資料庫還原操作
-      setSafetyCopyPath(await api.database.restore(confirmImport.filePath));
+      setRestoreResult(await api.database.restore(confirmImport.filePath));
     } catch (error) {
       log.error('資料庫還原失敗:', error);
       dispatch(addNotification({
@@ -939,7 +940,7 @@ const DatabaseMaintenance: React.FC = () => {
       )}
 
       {/* 匯入確認對話框 */}
-      {safetyCopyPath && <RestoreCompleteDialog safetyCopyPath={safetyCopyPath} />}
+      {restoreResult && <RestoreCompleteDialog result={restoreResult} />}
 
       <ConfirmDialog
         isOpen={confirmImport.show}

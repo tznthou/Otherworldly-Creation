@@ -1,4 +1,4 @@
-// 安全圖片組件 - 繞過 CSP 限制
+// 只顯示存在這台電腦的圖片。產圖服務的網址裡帶著提示詞，每看一次就會再送出去一次。
 import React, { useState, useEffect } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { api } from '../../api';
@@ -8,7 +8,6 @@ import { createLogger } from '../../utils/logger';
 const log = createLogger('SafeImage');
 
 interface SafeImageProps {
-  imageUrl?: string;
   localFilePath?: string;
   src?: string;
   alt: string;
@@ -22,7 +21,6 @@ interface SafeImageProps {
 }
 
 export const SafeImage: React.FC<SafeImageProps> = React.memo(({
-  imageUrl,
   localFilePath,
   src: externalSrc,
   alt,
@@ -62,81 +60,13 @@ export const SafeImage: React.FC<SafeImageProps> = React.memo(({
           return;
         }
 
-        // 檢查網路圖片
-        if (imageUrl && typeof imageUrl === 'string' && imageUrl.trim() !== '') {
-          setSrc(imageUrl);
-          setIsLoading(false);
-          return;
-        }
-
-        // 檢查本地文件路徑
-        if (localFilePath && typeof localFilePath === 'string' && localFilePath.trim() !== '') {
-          log.debug('🔍 [SafeImageDebug] 處理本地檔案路徑:', {
-            originalPath: localFilePath,
-            pathType: typeof localFilePath,
-            pathLength: localFilePath.length,
-            isProduction: process.env.NODE_ENV === 'production'
-          });
-
-          // 統一路徑格式處理（Windows/Mac兼容）
-          let cleanPath = localFilePath.replace(/^file:\/\//, '');
-
-          // 🔧 修復：處理 Windows 反斜杠和 URL 編碼
-          cleanPath = cleanPath.replace(/\\/g, '/');
-          cleanPath = decodeURIComponent(cleanPath);
-
-          log.debug('🔧 [SafeImageDebug] 清理後路徑:', cleanPath);
-          log.debug('🔧 [SafeImageDebug] 路徑處理步驟:', {
-            step1_removedFileProtocol: localFilePath.replace(/^file:\/\//, ''),
-            step2_normalizedSlashes: cleanPath.replace(/\\/g, '/'),
-            step3_decoded: cleanPath,
-            isAbsolutePath: cleanPath.startsWith('/') || cleanPath.match(/^[a-zA-Z]:/),
-            pathContainsGeneratedImages: cleanPath.includes('generated-images'),
-            pathContainsGenesisChronicle: cleanPath.includes('genesis-chronicle')
-          });
-
-          // 🔧 修復：如果只是檔案名，使用新的API動態獲取完整路徑
-          if (!cleanPath.startsWith('/') && !cleanPath.match(/^[a-zA-Z]:/) && !cleanPath.includes('generated-images')) {
-            // 🔧 修復：使用精確的UUID格式檢測（標準36字符UUID）
-            const isImageFilename = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.jpg$/i.test(cleanPath);
-            if (isImageFilename) {
-              try {
-                log.debug('🔧 [SafeImageDebug] 檢測到圖片檔案名，正在獲取完整路徑:', cleanPath);
-                // 使用新的API動態獲取正確路徑（跨平台相容）
-                const fullPath = await api.system.getImagePath(cleanPath);
-                // 🔧 Windows兼容性：確保路徑格式統一（防禦性編程）
-                cleanPath = fullPath.replace(/\\/g, '/');
-                log.debug('✅ [SafeImageDebug] API返回完整路徑（已正規化）:', cleanPath);
-              } catch (error) {
-                log.error('❌ [SafeImageDebug] 無法獲取圖片路徑:', error);
-                // 🔧 安全修復：移除hardcoded路徑，直接設置錯誤狀態
-                log.error('❌ [SafeImageDebug] API獲取失敗，無法顯示圖片');
-                setHasError(true);
-                setIsLoading(false);
-                return;
-              }
-            }
-          }
-
-          try {
-            const assetUrl = convertFileSrc(cleanPath);
-            log.debug('✅ [SafeImageDebug] convertFileSrc 成功:', {
-              inputPath: cleanPath,
-              outputUrl: assetUrl,
-              isProduction: process.env.NODE_ENV === 'production'
-            });
-            setSrc(assetUrl);
-            setIsLoading(false);
-          } catch (error) {
-            log.error('❌ [SafeImageDebug] convertFileSrc 失敗:', {
-              error,
-              inputPath: cleanPath,
-              isProduction: process.env.NODE_ENV === 'production'
-            });
-            setHasError(true);
-            setIsLoading(false);
-          }
-          return;
+        if (localFilePath?.trim()) {
+          const isFileUrl = localFilePath.startsWith('file://');
+          const path = isFileUrl ? decodeURIComponent(localFilePath.slice('file://'.length)) : localFilePath;
+          const isAbsolute = /^(\/|\\|[a-zA-Z]:)/.test(path);
+          const fullPath = isAbsolute ? path : await api.system.getImagePath(path);
+          if (!isMounted) return;
+          setSrc(convertFileSrc(fullPath.replace(/\\/g, '/')));
         }
         setIsLoading(false);
       } catch (error) {
@@ -154,7 +84,7 @@ export const SafeImage: React.FC<SafeImageProps> = React.memo(({
     return () => {
       isMounted = false;
     };
-  }, [imageUrl, localFilePath, externalSrc, onError]);
+  }, [localFilePath, externalSrc, onError]);
 
   // 載入中
   if (isLoading) {
@@ -223,8 +153,7 @@ export const SafeImage: React.FC<SafeImageProps> = React.memo(({
   );
 }, (prevProps, nextProps) => {
   // 只有當關鍵props都相同時才認為組件相同
-  return prevProps.imageUrl === nextProps.imageUrl &&
-         prevProps.localFilePath === nextProps.localFilePath &&
+  return          prevProps.localFilePath === nextProps.localFilePath &&
          prevProps.src === nextProps.src &&
          prevProps.alt === nextProps.alt;
 });

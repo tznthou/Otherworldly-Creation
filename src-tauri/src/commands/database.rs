@@ -2,6 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use crate::database::backup::{backup_db_file, backup_dir_for_db, create_backup_in_dir, restore_into};
 use crate::database::connection::get_db_path;
+use crate::services::key_store::{
+    drop_missing_markers, move_plaintext_secrets, system_store, Prefer, SecretStore,
+};
 
 /// 計算資料庫碎片化程度
 /// 使用 SQLite 的 dbstat 虛擬表來計算碎片化百分比
@@ -100,9 +103,32 @@ pub async fn create_auto_backup(
     Ok(backup_path.to_string_lossy().to_string())
 }
 
-/// 從備份還原，回傳「還原前的資料」存放位置，讓使用者選錯檔案時還救得回來
+#[derive(Debug, serde::Serialize)]
+pub struct RestoreResult {
+    /// 還原前的資料放在哪，選錯檔案時還救得回來
+    pub safety_copy: String,
+    /// 備份裡不帶金鑰，這台電腦也沒有的，要請使用者重新輸入
+    pub keys_to_reenter: Vec<String>,
+}
+
+/// 舊備份可能帶著明文金鑰，還原後立刻搬進鑰匙圈
+fn settle_restored_secrets(conn: &rusqlite::Connection, store: &dyn SecretStore) -> Vec<String> {
+    match move_plaintext_secrets(conn, store, Prefer::Keychain) {
+        Ok(report) => report
+            .failed
+            .iter()
+            .for_each(|e| log::warn!("備份裡的金鑰還沒搬進鑰匙圈，下次啟動再試。{}", e)),
+        Err(e) => log::warn!("檢查備份裡的金鑰失敗: {}", e),
+    }
+    drop_missing_markers(conn, store).unwrap_or_else(|e| {
+        log::warn!("無法確認鑰匙圈裡有沒有金鑰: {}", e);
+        Vec::new()
+    })
+}
+
+/// 從備份還原
 #[tauri::command]
-pub async fn restore_database(path: String) -> Result<String, String> {
+pub async fn restore_database(path: String) -> Result<RestoreResult, String> {
     let db_path = get_db_path().map_err(|e| e.to_string())?;
     let db = crate::database::get_db().map_err(|e| e.to_string())?;
     let mut live = db
@@ -119,7 +145,10 @@ pub async fn restore_database(path: String) -> Result<String, String> {
     )?;
 
     log::info!("資料庫已從備份還原: {}，還原前的資料在 {}", path, safety.display());
-    Ok(safety.to_string_lossy().to_string())
+    Ok(RestoreResult {
+        safety_copy: safety.to_string_lossy().to_string(),
+        keys_to_reenter: settle_restored_secrets(&live, system_store()),
+    })
 }
 
 #[tauri::command]

@@ -1,215 +1,213 @@
-/// Pollinations API Token 管理命令
-/// 
-/// 提供用戶管理 Pollinations.ai API tokens 的功能
-/// 支援 Seed、Flower、Nectar 等不同層級的認證
+//! Pollinations 金鑰管理。金鑰在鑰匙圈，資料庫只記錄「有設定」與層級。
 
-use anyhow::Result;
-use serde_json::Value;
-use crate::database::connection::create_connection;
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
 
-/// API Token 資訊結構
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+use crate::database::connection::create_connection;
+use crate::services::illustration::pollinations_api::{
+    PollinationsApiService, PollinationsModel, PollinationsRequest,
+};
+use crate::services::key_store::{
+    system_store, SecretStore, IN_KEYCHAIN, POLLINATIONS_ACCOUNT,
+};
+
+/// 給畫面看的狀態，不含金鑰本身
+#[derive(Debug, Serialize, PartialEq)]
 pub struct PollinationsTokenInfo {
-    pub id: i64,
-    pub user_name: String,
-    pub api_token: String,
-    pub created_at: String,
-    pub updated_at: String,
-    pub is_active: bool,
     pub token_tier: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TokenTestResult {
+    pub valid: bool,
+    pub message: String,
+}
+
+fn save_token(
+    conn: &mut Connection,
+    store: &dyn SecretStore,
+    token: &str,
+    tier: &str,
+) -> Result<(), String> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("請先輸入 API token".to_string());
+    }
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM pollinations_tokens", []).map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO pollinations_tokens (user_name, api_token, token_tier, is_active)
+         VALUES ('default', ?1, ?2, TRUE)",
+        params![IN_KEYCHAIN, tier],
+    )
+    .map_err(|e| e.to_string())?;
+    store.set(POLLINATIONS_ACCOUNT, token)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn token_info(conn: &Connection) -> Result<Option<PollinationsTokenInfo>, String> {
+    conn.query_row(
+        "SELECT token_tier, updated_at FROM pollinations_tokens
+         WHERE is_active = TRUE ORDER BY updated_at DESC LIMIT 1",
+        [],
+        |row| Ok(PollinationsTokenInfo { token_tier: row.get(0)?, updated_at: row.get(1)? }),
+    )
+    .optional()
+    .map_err(|e| format!("查詢 token 資訊失敗: {}", e))
+}
+
+fn remove_token(conn: &mut Connection, store: &dyn SecretStore) -> Result<bool, String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let in_keychain: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM pollinations_tokens WHERE api_token = ?1",
+            [IN_KEYCHAIN],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let removed = tx
+        .execute("DELETE FROM pollinations_tokens", [])
+        .map_err(|e| format!("移除 token 失敗: {}", e))?;
+    if in_keychain > 0 {
+        store.delete(POLLINATIONS_ACCOUNT)?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(removed > 0)
+}
+
+fn active_token(conn: &Connection, store: &dyn SecretStore) -> Result<Option<String>, String> {
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT api_token FROM pollinations_tokens
+             WHERE is_active = TRUE ORDER BY updated_at DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("查詢 token 失敗: {}", e))?;
+    match stored.as_deref() {
+        Some(IN_KEYCHAIN) => store.get(POLLINATIONS_ACCOUNT)?.map(Some).ok_or_else(|| {
+            "這台電腦的鑰匙圈裡沒有 Pollinations token，請重新輸入或移除".to_string()
+        }),
+        // 還沒能搬進鑰匙圈的舊資料
+        _ => Ok(stored),
+    }
+}
+
+/// 後端產圖時使用
+pub fn get_active_pollinations_token() -> Result<Option<String>, String> {
+    let conn = create_connection().map_err(|e| e.to_string())?;
+    active_token(&conn, system_store())
 }
 
 /// 儲存 Pollinations API token
 #[tauri::command]
-pub async fn save_pollinations_token(
-    token: String,
-    user_name: Option<String>,
-    token_tier: Option<String>,
-) -> Result<String, String> {
-    log::info!("[PollinationsAuth] 儲存 API token");
-    
-    let conn = create_connection()
-        .map_err(|e| format!("資料庫連接失敗: {:?}", e))?;
-    
-    let user_name = user_name.unwrap_or_else(|| "default".to_string());
-    let token_tier = token_tier.unwrap_or_else(|| "seed".to_string());
-    
-    // 先停用所有現有的tokens（確保只有一個活躍token）
-    conn.execute(
-        "UPDATE pollinations_tokens SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP",
-        [],
-    ).map_err(|e| format!("停用現有tokens失敗: {:?}", e))?;
-    
-    // 插入新的token，或更新現有的
-    conn.execute(
-        "INSERT OR REPLACE INTO pollinations_tokens 
-         (user_name, api_token, token_tier, is_active, updated_at) 
-         VALUES (?, ?, ?, TRUE, CURRENT_TIMESTAMP)",
-        params![user_name, token, token_tier],
-    ).map_err(|e| format!("儲存token失敗: {:?}", e))?;
-    
-    log::info!("[PollinationsAuth] API token 已儲存，層級: {}", token_tier);
-    Ok(format!("API token 已成功儲存，層級: {}", token_tier))
+pub async fn save_pollinations_token(token: String, token_tier: Option<String>) -> Result<(), String> {
+    let mut conn = create_connection().map_err(|e| e.to_string())?;
+    save_token(&mut conn, system_store(), &token, token_tier.as_deref().unwrap_or("seed"))
 }
 
-/// 獲取當前活躍的 Pollinations API token
+/// 目前有沒有設定 token
 #[tauri::command]
-pub async fn get_pollinations_token() -> Result<Option<String>, String> {
-    log::info!("[PollinationsAuth] 獲取當前活躍的 API token");
-    
-    let conn = create_connection()
-        .map_err(|e| format!("資料庫連接失敗: {:?}", e))?;
-    
-    let token = get_active_token(&conn)?;
-    
-    match &token {
-        Some(t) => log::info!("[PollinationsAuth] 找到活躍token，長度: {}", t.len()),
-        None => log::info!("[PollinationsAuth] 未找到活躍token"),
-    }
-    
-    Ok(token)
-}
-
-/// 獲取 Pollinations API token 資訊
-#[tauri::command]
-pub async fn get_pollinations_token_info() -> Result<Option<Value>, String> {
-    log::info!("[PollinationsAuth] 獲取 API token 詳細資訊");
-    
-    let conn = create_connection()
-        .map_err(|e| format!("資料庫連接失敗: {:?}", e))?;
-    
-    let mut stmt = conn.prepare(
-        "SELECT id, user_name, api_token, created_at, updated_at, is_active, token_tier
-         FROM pollinations_tokens 
-         WHERE is_active = TRUE 
-         ORDER BY updated_at DESC 
-         LIMIT 1"
-    ).map_err(|e| format!("準備查詢失敗: {:?}", e))?;
-    
-    let token_info = stmt.query_row([], |row| {
-        Ok(PollinationsTokenInfo {
-            id: row.get(0)?,
-            user_name: row.get(1)?,
-            api_token: row.get(2)?,
-            created_at: row.get(3)?,
-            updated_at: row.get(4)?,
-            is_active: row.get(5)?,
-            token_tier: row.get(6)?,
-        })
-    }).optional()
-    .map_err(|e| format!("查詢token資訊失敗: {:?}", e))?;
-    
-    if let Some(info) = token_info {
-        let result = serde_json::to_value(&info)
-            .map_err(|e| format!("序列化失敗: {:?}", e))?;
-        Ok(Some(result))
-    } else {
-        Ok(None)
-    }
+pub async fn get_pollinations_token_info() -> Result<Option<PollinationsTokenInfo>, String> {
+    let conn = create_connection().map_err(|e| e.to_string())?;
+    token_info(&conn)
 }
 
 /// 移除 Pollinations API token
 #[tauri::command]
-pub async fn remove_pollinations_token() -> Result<String, String> {
-    log::info!("[PollinationsAuth] 移除 API token");
-    
-    let conn = create_connection()
-        .map_err(|e| format!("資料庫連接失敗: {:?}", e))?;
-    
-    let affected_rows = conn.execute(
-        "UPDATE pollinations_tokens SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP",
-        [],
-    ).map_err(|e| format!("移除token失敗: {:?}", e))?;
-    
-    if affected_rows > 0 {
-        log::info!("[PollinationsAuth] 已停用 {} 個token", affected_rows);
-        Ok("API token 已成功移除".to_string())
-    } else {
-        Ok("未找到活躍的 API token".to_string())
-    }
+pub async fn remove_pollinations_token() -> Result<bool, String> {
+    let mut conn = create_connection().map_err(|e| e.to_string())?;
+    remove_token(&mut conn, system_store())
 }
 
-/// 測試 Pollinations API token 有效性
+/// 實際產一張小圖來確認 token 能不能用。沒有傳 token 時測已經存好的那組。
 #[tauri::command]
-pub async fn test_pollinations_token(token: String) -> Result<Value, String> {
-    log::info!("[PollinationsAuth] 測試 API token 有效性");
-    
-    use crate::services::illustration::pollinations_api::PollinationsApiService;
-    use crate::services::illustration::pollinations_api::PollinationsRequest;
-    
-    // 使用提供的token創建服務實例
-    let service = PollinationsApiService::with_token(token)
-        .map_err(|e| format!("建立API服務失敗: {:?}", e))?;
-    
-    // 創建一個簡單的測試請求
-    let test_request = PollinationsRequest {
-        prompt: "test".to_string(),
-        width: Some(256),
-        height: Some(256),
-        model: Some(crate::services::illustration::pollinations_api::PollinationsModel::GptImage),
-        seed: Some(42),
-        enhance: Some(false),
-        transparent: Some(false),
-        negative_prompt: None,
-        nologo: Some(true),
-        reference_image: None,
+pub async fn test_pollinations_token(token: Option<String>) -> Result<TokenTestResult, String> {
+    let token = match token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        Some(token) => token,
+        None => get_active_pollinations_token()?.ok_or("請先輸入 API token")?,
     };
-    
-    match service.generate_image(test_request).await {
-        Ok(_) => {
-            log::info!("[PollinationsAuth] Token 測試成功");
-            let result = serde_json::json!({
-                "valid": true,
-                "message": "API token 有效，可以正常生成圖像",
-                "tier_access": "已驗證可存取高級模型"
-            });
-            Ok(result)
-        }
+    let service = PollinationsApiService::with_token(token).map_err(|e| e.to_string())?;
+    let outcome = service
+        .generate_image(PollinationsRequest {
+            prompt: "test".to_string(),
+            width: Some(256),
+            height: Some(256),
+            model: Some(PollinationsModel::GptImage),
+            seed: Some(42),
+            ..Default::default()
+        })
+        .await;
+
+    Ok(match outcome {
+        Ok(_) => TokenTestResult { valid: true, message: "token 可以使用".to_string() },
         Err(e) => {
-            let error_msg = format!("{:?}", e);
-            log::warn!("[PollinationsAuth] Token 測試失敗: {}", error_msg);
-            
-            // 分析錯誤類型
-            let (valid, message, tier_access) = if error_msg.contains("401") || error_msg.contains("Unauthorized") {
-                (false, "API token 無效或已過期", "無存取權限")
-            } else if error_msg.contains("403") || error_msg.contains("Forbidden") {
-                (false, "API token 有效但權限不足", "存取權限受限")
-            } else if error_msg.contains("429") || error_msg.contains("Too Many Requests") {
-                (true, "API token 有效但已達到速率限制", "需要等待或升級層級")
+            let detail = e.to_string();
+            let message = if detail.contains("401") {
+                "token 無效或已過期".to_string()
+            } else if detail.contains("403") {
+                "這組 token 沒有使用這個模型的權限".to_string()
             } else {
-                (true, "API token 可能有效，但遇到其他問題", "請檢查網路連接")
+                format!("沒有測出結果：{}", detail)
             };
-            
-            let result = serde_json::json!({
-                "valid": valid,
-                "message": message,
-                "tier_access": tier_access,
-                "error_details": error_msg
-            });
-            Ok(result)
+            TokenTestResult { valid: false, message }
         }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::migrations::run_migrations;
+    use crate::services::key_store::memory::MemoryStore;
+
+    const TOKEN: &str = "fake-pollinations-token";
+
+    fn database() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        conn
     }
-}
 
-/// 內部輔助函數：從資料庫獲取活躍的token
-pub fn get_active_token(conn: &Connection) -> Result<Option<String>, String> {
-    let mut stmt = conn.prepare(
-        "SELECT api_token FROM pollinations_tokens WHERE is_active = TRUE ORDER BY updated_at DESC LIMIT 1"
-    ).map_err(|e| format!("準備查詢失敗: {:?}", e))?;
-    
-    let token = stmt.query_row([], |row| {
-        Ok(row.get::<_, String>(0)?)
-    }).optional()
-    .map_err(|e| format!("查詢活躍token失敗: {:?}", e))?;
-    
-    Ok(token)
-}
+    fn rows(conn: &Connection) -> Vec<String> {
+        conn.prepare("SELECT api_token FROM pollinations_tokens")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
 
-/// 內部輔助函數：從資料庫獲取活躍的token（異步版本）
-pub async fn get_active_pollinations_token() -> Result<Option<String>, String> {
-    let conn = create_connection()
-        .map_err(|e| format!("資料庫連接失敗: {:?}", e))?;
-    
-    get_active_token(&conn)
+    #[test]
+    fn the_token_lives_in_the_keychain_and_never_reaches_the_screen() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        save_token(&mut conn, &store, &format!(" {} ", TOKEN), "flower").unwrap();
+
+        assert_eq!(rows(&conn), [IN_KEYCHAIN]);
+        assert_eq!(active_token(&conn, &store).unwrap().as_deref(), Some(TOKEN));
+        let shown = serde_json::to_string(&token_info(&conn).unwrap()).unwrap();
+        assert!(shown.contains("flower") && !shown.contains(TOKEN));
+    }
+
+    #[test]
+    fn removing_really_removes() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        save_token(&mut conn, &store, TOKEN, "seed").unwrap();
+        assert!(remove_token(&mut conn, &store).unwrap());
+        assert!(rows(&conn).is_empty());
+        assert_eq!(store.get(POLLINATIONS_ACCOUNT).unwrap(), None);
+        assert_eq!(active_token(&conn, &store).unwrap(), None);
+        assert!(!remove_token(&mut conn, &store).unwrap());
+    }
+
+    #[test]
+    fn a_locked_keychain_saves_nothing_and_says_so() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        store.lock_out(true);
+        assert!(save_token(&mut conn, &store, TOKEN, "seed").is_err());
+        assert!(rows(&conn).is_empty(), "不能退回去存明文");
+        assert!(save_token(&mut conn, &store, "  ", "seed").is_err());
+    }
 }

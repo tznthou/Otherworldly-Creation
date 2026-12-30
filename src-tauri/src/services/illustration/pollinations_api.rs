@@ -14,6 +14,7 @@ use reqwest::Client;
 use uuid::Uuid;
 
 use super::{Result, IllustrationError};
+use crate::services::http;
 
 /// Pollinations API 服務
 pub struct PollinationsApiService {
@@ -118,10 +119,7 @@ pub struct PollinationsParameters {
 impl PollinationsApiService {
     /// 建立新的Pollinations API服務實例（無認證）
     pub fn new() -> Result<Self> {
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(300)) // 5分鐘超時
-            .build()
-            .map_err(|e| IllustrationError::AIApi(format!("HTTP客戶端建立失敗: {}", e)))?;
+        let client = http::client(std::time::Duration::from_secs(300)).map_err(IllustrationError::AIApi)?;
 
         Ok(Self {
             client,
@@ -132,10 +130,7 @@ impl PollinationsApiService {
 
     /// 建立帶API token的Pollinations API服務實例（支援認證）
     pub fn with_token(token: String) -> Result<Self> {
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(300)) // 5分鐘超時
-            .build()
-            .map_err(|e| IllustrationError::AIApi(format!("HTTP客戶端建立失敗: {}", e)))?;
+        let client = http::client(std::time::Duration::from_secs(300)).map_err(IllustrationError::AIApi)?;
 
         Ok(Self {
             client,
@@ -152,8 +147,6 @@ impl PollinationsApiService {
         // 構建請求URL
         let url = self.build_request_url(&request)?;
         
-        log::info!("Pollinations生成請求: {}", url);
-
         // 發送請求 - 添加 referrer header 以符合新的 API 存取政策
         let mut request_builder = self.client
             .get(&url)
@@ -169,23 +162,16 @@ impl PollinationsApiService {
         let response = request_builder
             .send()
             .await
-            .map_err(|e| IllustrationError::AIApi(format!("API請求失敗: {}", e)))?;
+            .map_err(|e| IllustrationError::AIApi(http::describe(&e)))?;
 
-        // 檢查響應狀態
-        if !response.status().is_success() {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            return Err(IllustrationError::AIApi(format!(
-                "API響應錯誤 {}: {}", status, error_text
-            )));
-        }
-
-        // 取得圖像數據
-        let image_data = response
-            .bytes()
+        let status = response.status();
+        let image_data = http::read_bytes(response, http::MAX_IMAGE_BYTES)
             .await
-            .map_err(|e| IllustrationError::AIApi(format!("圖像數據讀取失敗: {}", e)))?
-            .to_vec();
+            .map_err(IllustrationError::AIApi)?;
+        if !status.is_success() {
+            let detail = http::error_excerpt(&String::from_utf8_lossy(&image_data), self.api_token.as_deref());
+            return Err(IllustrationError::AIApi(format!("API 響應錯誤 {}: {}", status, detail)));
+        }
 
         let generation_time_ms = start_time.elapsed().as_millis() as u64;
 

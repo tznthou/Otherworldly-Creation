@@ -8,6 +8,7 @@ use super::r#trait::{
     AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
 };
 use super::security::SecurityUtils;
+use crate::services::http;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct OpenAIRequest {
@@ -107,12 +108,8 @@ impl OpenAIProvider {
             .ok_or_else(|| anyhow!("OpenAI 需要 API 金鑰"))?
             .clone();
             
-        log::info!("[OpenAIProvider] 初始化提供者，API金鑰: {}", SecurityUtils::mask_api_key(&api_key));
 
-        let client = Client::builder()
-            .timeout(Duration::from_secs(300))
-            .build()
-            .map_err(|e| anyhow!("建立 HTTP 客戶端失敗: {}", e))?;
+        let client = http::client(Duration::from_secs(300)).map_err(|e| anyhow!(e))?;
 
         let endpoint = config.endpoint
             .clone()
@@ -175,7 +172,6 @@ impl OpenAIProvider {
         }
         
         log::warn!("[OpenAIProvider] ⚠️ 所有欄位檢查完畢，未找到有效內容");
-        log::warn!("[OpenAIProvider] 🔍 調試：message完整結構 = {}", serde_json::to_string_pretty(&choice.message).unwrap_or_default());
         String::new()
     }
 
@@ -186,24 +182,18 @@ impl OpenAIProvider {
     {
         let url = format!("{}{}", self.endpoint, endpoint);
         let auth_header = format!("Bearer {}", self.api_key);
-        log::debug!("[OpenAIProvider] 發送GET請求到: {}, 認證: {}", url, SecurityUtils::mask_api_key(&self.api_key));
         
-        let response = self.client
+        let request = self.client
             .get(&url)
             .header("Authorization", auth_header)
             .header("Content-Type", "application/json")
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            let sanitized_error = SecurityUtils::sanitize_error_message(&error_text, &self.api_key);
-            Err(anyhow!("OpenAI API 錯誤 {}: {}", status, sanitized_error))
+            Err(anyhow!("OpenAI API 錯誤 {}: {}", status, http::error_excerpt(&response_body, Some(&self.api_key))))
         }
     }
 
@@ -214,25 +204,19 @@ impl OpenAIProvider {
     {
         let url = format!("{}{}", self.endpoint, endpoint);
         let auth_header = format!("Bearer {}", self.api_key);
-        log::debug!("[OpenAIProvider] 發送POST請求到: {}, 認證: {}", url, SecurityUtils::mask_api_key(&self.api_key));
         
-        let response = self.client
+        let request = self.client
             .post(&url)
             .header("Authorization", auth_header)
             .header("Content-Type", "application/json")
             .json(body)
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            let sanitized_error = SecurityUtils::sanitize_error_message(&error_text, &self.api_key);
-            Err(anyhow!("OpenAI API 錯誤 {}: {}", status, sanitized_error))
+            Err(anyhow!("OpenAI API 錯誤 {}: {}", status, http::error_excerpt(&response_body, Some(&self.api_key))))
         }
     }
 
@@ -279,7 +263,7 @@ impl OpenAIProvider {
 impl AIProvider for OpenAIProvider {
     
     async fn check_availability(&self) -> Result<bool> {
-        log::info!("[OpenAIProvider] 檢查 OpenAI API 可用性，使用金鑰: {}...", SecurityUtils::mask_api_key(&self.api_key));
+        log::info!("[OpenAIProvider] 檢查 OpenAI API 可用性...");
         
         // 嘗試獲取模型列表來測試 API 金鑰
         match self.make_get_request::<OpenAIModelsResponse>("/models").await {
@@ -348,7 +332,7 @@ impl AIProvider for OpenAIProvider {
             return Err(anyhow!("無效的 OpenAI 模型 ID: {} (模型名稱不能為空)", request.model));
         }
         
-        log::info!("[OpenAIProvider] ✅ 開始生成文本，模型: {}, API金鑰: {}", request.model, SecurityUtils::mask_api_key(&self.api_key));
+        log::info!("[OpenAIProvider] ✅ 開始生成文本，模型: {}", request.model);
 
         // 構建訊息列表
         let mut messages = Vec::new();
@@ -411,11 +395,6 @@ impl AIProvider for OpenAIProvider {
 
         let response = self.make_post_request::<OpenAIResponse>("/chat/completions", &openai_request).await?;
         
-        // 🔥 診斷日志：記錄完整的API回應
-        log::debug!("[OpenAIProvider] 🔍 完整API回應: {}", serde_json::to_string_pretty(&response).unwrap_or_default());
-        if let Some(choice) = response.choices.first() {
-            log::debug!("[OpenAIProvider] 🔍 message結構: {}", serde_json::to_string_pretty(&choice.message).unwrap_or_default());
-        }
         
         // 🔥 使用階段一檢測邏輯處理響應格式差異
         let model_chars = detect_model_characteristics(&request.model);

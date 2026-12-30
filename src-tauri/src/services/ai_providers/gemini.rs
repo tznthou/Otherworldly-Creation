@@ -8,6 +8,7 @@ use super::r#trait::{
     AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
 };
 use super::security::SecurityUtils;
+use crate::services::http;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct GeminiRequest {
@@ -90,12 +91,8 @@ impl GeminiProvider {
             .ok_or_else(|| anyhow!("Gemini 需要 API 金鑰"))?
             .clone();
             
-        log::info!("[GeminiProvider] 初始化提供者，API金鑰: {}", SecurityUtils::mask_api_key(&api_key));
 
-        let client = Client::builder()
-            .timeout(Duration::from_secs(300))
-            .build()
-            .map_err(|e| anyhow!("建立 HTTP 客戶端失敗: {}", e))?;
+        let client = http::client(Duration::from_secs(300)).map_err(|e| anyhow!(e))?;
 
         let endpoint = config.endpoint
             .clone()
@@ -125,39 +122,21 @@ impl GeminiProvider {
         T: for<'de> Deserialize<'de>,
     {
         let url = format!("{}{}", self.endpoint, endpoint);
-        log::debug!("[GeminiProvider] 發送POST請求到: {}, API金鑰: {}", url, SecurityUtils::mask_api_key(&self.api_key));
         
-        let response = self.client
+        let request = self.client
             .post(&url)
             .header("Content-Type", "application/json")
             .header("x-goog-api-key", &self.api_key)
             .json(body)
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let response_text = response.text().await?;
-            log::info!("[GeminiProvider] ✅ API 回應成功，長度: {} 字符", response_text.len());
-            log::info!("[GeminiProvider] 🔍 回應內容（前500字符）: {}", 
-                     response_text.chars().take(500).collect::<String>());
-            
-            let data: T = serde_json::from_str(&response_text)
-                .map_err(|e| anyhow!("🚫 JSON 解析錯誤: {}
-📄 完整回應內容: {}", e, response_text))?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
+        } else if status.as_u16() == 429 {
+            Err(anyhow!("{}", Self::parse_rate_limit_error(&response_body)))
         } else {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            log::error!("[GeminiProvider] ❌ API 錯誤 {}: {}", status, error_text);
-            
-            // 🔥 智能錯誤處理：針對 429 錯誤解析重試信息
-            if status.as_u16() == 429 {
-                let user_friendly_error = Self::parse_rate_limit_error(&error_text);
-                Err(anyhow!("{}", user_friendly_error))
-            } else {
-                Err(anyhow!("🚫 Gemini API 錯誤 {} ({}): {}", status.as_u16(), status.canonical_reason().unwrap_or("Unknown"), error_text))
-            }
+            Err(anyhow!("Gemini API 錯誤 {}: {}", status, http::error_excerpt(&response_body, Some(&self.api_key))))
         }
     }
 
@@ -339,7 +318,7 @@ impl AIProvider for GeminiProvider {
         SecurityUtils::validate_generation_params(&request.params)?;
         SecurityUtils::validate_prompt_content(&request.prompt, request.system_prompt.as_deref())?;
         
-        log::info!("[GeminiProvider] 開始生成文本，模型: {}, API金鑰: {}", request.model, SecurityUtils::mask_api_key(&self.api_key));
+        log::info!("[GeminiProvider] 開始生成文本，模型: {}", request.model);
         
         // 🔍 檢查並推薦正確的模型名稱
         let recommended_models = vec![

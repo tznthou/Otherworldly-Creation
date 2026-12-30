@@ -118,7 +118,6 @@ const DraggableImageItem: React.FC<DraggableImageProps> = ({ image, index, onIma
       <div className="bg-white rounded-lg shadow-md overflow-hidden">
         <SafeImage
           key={`safe-image-${image.id}`}
-          imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
           localFilePath={image.local_file_path || image.image_path}
           alt={illustrationName(image)}
           className="w-full aspect-square object-cover pointer-events-none select-none"
@@ -219,7 +218,6 @@ const DroppableCategoryArea: React.FC<DroppableCategoryProps> = ({
               <div key={`${image.id}-${index}`} className="relative">
                 <SafeImage
                   key={`categorized-image-${image.id}`}
-                  imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
                   localFilePath={image.local_file_path || image.image_path}
                   alt={`${category.name} ${index + 1}`}
                   className="w-full aspect-square object-cover rounded shadow-sm"

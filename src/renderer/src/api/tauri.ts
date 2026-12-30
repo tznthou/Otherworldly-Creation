@@ -503,6 +503,9 @@ export const tauriAPI: API = {
     getAvailableModels: async (providerId) => {
       return await safeInvoke('get_available_models', { providerId });
     },
+    searchModels: async (request) => {
+      return await safeInvoke('search_ai_models', { request });
+    },
   },
 
   context: {
@@ -561,6 +564,7 @@ export const tauriAPI: API = {
       // 在 Tauri v2 中，shell 功能需要通過 invoke 調用後端
       await safeInvoke('open_external', { url });
     },
+    showInFolder: (path) => safeInvoke('show_in_folder', { path }),
     showSaveDialog: async (options) => {
       // 在 Tauri v2 中，對話框功能需要通過 invoke 調用後端
       return await safeInvoke('show_save_dialog', { options });
@@ -893,19 +897,6 @@ export const tauriAPI: API = {
   // 通用 Tauri 調用方法
   invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => {
     return safeInvoke<T>(cmd, args);
-  },
-
-  // 🔐 加密設定管理 (Keyring)
-  getSecureKey: async (key: string) => {
-    return safeInvoke<string | null>('get_secure_key', { key });
-  },
-
-  setSecureKey: async (key: string, value: string) => {
-    return safeInvoke<void>('set_secure_key', { key, value });
-  },
-
-  deleteSecureKey: async (key: string) => {
-    return safeInvoke<void>('delete_secure_key', { key });
   },
 };
 

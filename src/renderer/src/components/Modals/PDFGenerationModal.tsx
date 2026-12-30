@@ -220,8 +220,7 @@ const PDFGenerationModal: React.FC = () => {
       // 自動開啟檔案位置
       setTimeout(async () => {
         try {
-          const folderPath = result.file_path.substring(0, result.file_path.lastIndexOf('/'));
-          await api.system.openExternal(folderPath);
+          await api.system.showInFolder(result.file_path);
           
           dispatch(addNotification({
             type: 'info',

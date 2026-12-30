@@ -134,7 +134,6 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
                   <div className="w-16 h-16 bg-bg-dark/80 rounded overflow-hidden relative">
                     {image.image_url || image.image_path ? (
                       <SafeImage
-                        imageUrl={image.image_url}
                         localFilePath={image.full_path || image.image_path}
                         alt={illustrationName(image)}
                         className="w-full h-full object-cover"

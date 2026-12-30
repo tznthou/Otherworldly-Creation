@@ -18,7 +18,7 @@ pub async fn generate_free_illustration(
     projectId: Option<String>,
     characterId: Option<String>,
 ) -> Result<Value, String> {
-    log::info!("[FreeGeneration] 免費插畫生成請求: {}", prompt);
+    log::info!("[FreeGeneration] 免費插畫生成請求");
     
     if prompt.trim().is_empty() {
         return Err("提示詞不能為空".to_string());

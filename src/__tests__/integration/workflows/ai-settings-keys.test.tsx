@@ -1,0 +1,71 @@
+import React from 'react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '../utils/renderWithProviders';
+import { mockTauriCommand } from '../setup';
+import AISettingsModal from '../../../renderer/src/components/Modals/AISettingsModal';
+import { NotificationContainer } from '../../../renderer/src/components/UI/NotificationSystem';
+
+describe('AI 設定的金鑰', () => {
+  const provider = {
+    id: 'p1',
+    name: '我的 OpenAI',
+    provider_type: 'openai',
+    has_api_key: true,
+    key_needs_move: false,
+    model: 'gpt-x',
+    is_enabled: true,
+    created_at: '2025-08-15T15:20:00Z',
+    updated_at: '2025-08-15T15:20:00Z',
+  };
+
+  const open = async (overrides: Partial<typeof provider> = {}) => {
+    mockTauriCommand('get_ai_providers', () => ({ success: true, providers: [{ ...provider, ...overrides }] }));
+    mockTauriCommand('get_supported_ai_provider_types', () => ['ollama', 'openai']);
+    renderWithProviders(<><AISettingsModal /><NotificationContainer /></>);
+    await screen.findByText('我的 OpenAI');
+  };
+
+  it('搜尋模型時用已存的金鑰，不建立暫時的服務', async () => {
+    let request: unknown;
+    const create = jest.fn();
+    mockTauriCommand('create_ai_provider', create);
+    mockTauriCommand('search_ai_models', args => {
+      request = args?.request;
+      return { success: true, models: [{ id: 'gpt-y', name: 'gpt-y' }] };
+    });
+    await open();
+    fireEvent.click(screen.getByText('編輯'));
+    expect(screen.getByPlaceholderText(/留空保持原有金鑰/)).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: /搜尋模型/ }));
+
+    await screen.findByText(/找到 1 個可用模型/);
+    expect(request).toMatchObject({ provider_id: 'p1', provider_type: 'openai' });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('沒改金鑰就不送出金鑰欄位，後端拒絕時說出原因', async () => {
+    let request: Record<string, unknown> = {};
+    mockTauriCommand('update_ai_provider', args => {
+      request = args?.request as Record<string, unknown>;
+      throw '換了服務位址，請重新輸入金鑰';
+    });
+    await open();
+    fireEvent.click(screen.getByText('編輯'));
+    fireEvent.click(screen.getByText('更新'));
+
+    await screen.findByText(/換了服務位址，請重新輸入金鑰/);
+    expect(request.id).toBe('p1');
+    expect(request).not.toHaveProperty('api_key');
+  });
+
+  it('缺金鑰或沒搬成功的服務要看得出來', async () => {
+    await open({ has_api_key: false });
+    expect(screen.getByText(/還沒有金鑰/)).toBeInTheDocument();
+  });
+
+  it('金鑰還留在資料庫裡時提醒使用者', async () => {
+    await open({ key_needs_move: true });
+    await waitFor(() => expect(screen.getByText(/沒能搬進系統鑰匙圈/)).toBeInTheDocument());
+    expect(screen.queryByText(/還沒有金鑰/)).not.toBeInTheDocument();
+  });
+});

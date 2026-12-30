@@ -22,6 +22,7 @@ use std::time::Instant;
 use base64::{Engine as _, engine::general_purpose};
 
 use super::{Result, IllustrationError};
+use crate::services::http;
 
 /// 成本資訊
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,7 +142,6 @@ pub fn generate_user_friendly_message(error_type: ErrorType, provider: &str) -> 
 }
 
 /// Gemini Image API 服務配置
-#[derive(Debug, Clone)]
 pub enum GeminiImageConfig {
     /// 免費版：使用 Google AI Studio
     Free {
@@ -155,6 +155,7 @@ pub enum GeminiImageConfig {
 
 /// Gemini Image API 服務
 pub struct GeminiImageApiService {
+    google_url: String,
     client: Client,
     config: GeminiImageConfig,
 }
@@ -295,7 +296,6 @@ struct OpenRouterChoice {
 
 #[derive(Debug, Deserialize)]
 struct OpenRouterResponseMessage {
-    role: String,
     content: Option<String>,
     images: Option<Vec<OpenRouterImage>>, // 修正：使用正確的結構
 }
@@ -317,17 +317,46 @@ struct OpenRouterUsage {
     total_cost: Option<f64>,
 }
 
+/// 送出請求並解析。失敗時給使用者看分類過的說明，原始錯誤進日誌前先遮掉金鑰。
+async fn send<T: serde::de::DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+    service: &str,
+    friendly_name: &str,
+    api_key: &str,
+) -> Result<T> {
+    let failed = |detail: String| IllustrationError::AIApi(format!("{} {}", service, detail));
+    let response = request.send().await.map_err(|e| failed(http::describe(&e)))?;
+    let status = response.status();
+    let body = http::read_bytes(response, http::MAX_IMAGE_BYTES).await.map_err(failed)?;
+    if status.is_success() {
+        return serde_json::from_slice(&body).map_err(|e| failed(format!("回應看不懂: {}", e)));
+    }
+
+    let detail = http::error_excerpt(&String::from_utf8_lossy(&body), Some(api_key));
+    log::error!("[GeminiImageAPI] {} API 錯誤 {}: {}", service, status, detail);
+    let (title, subtitle, actions) = generate_user_friendly_message(
+        classify_gemini_error(&format!("{} {}", status, detail)),
+        friendly_name,
+    );
+    Err(IllustrationError::AIApi(format!(
+        "FRIENDLY_ERROR||{}||{}||{}",
+        title,
+        subtitle,
+        actions.join("||")
+    )))
+}
+
 impl GeminiImageApiService {
     /// 創建新的服務實例
     pub fn new(config: GeminiImageConfig) -> Result<Self> {
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(180)) // 3分鐘超時
-            .build()
-            .map_err(|e| IllustrationError::ServiceError {
-                message: format!("創建HTTP客戶端失敗: {}", e),
-            })?;
+        let client = http::client(std::time::Duration::from_secs(180))
+            .map_err(|message| IllustrationError::ServiceError { message })?;
 
-        Ok(Self { client, config })
+        Ok(Self {
+            google_url: "https://generativelanguage.googleapis.com".to_string(),
+            client,
+            config,
+        })
     }
 
     /// 生成圖像 - Gemini 特定介面
@@ -359,49 +388,15 @@ impl GeminiImageApiService {
         };
 
         // Google AI Studio 圖像生成端點 - 使用 gemini-2.5-flash-image-preview
-        let url = format!(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key={}",
-            api_key
-        );
+        let url = format!("{}/v1beta/models/gemini-2.5-flash-image-preview:generateContent", self.google_url);
 
         log::info!("[GeminiImageAPI] 發送請求到 Google AI Studio (gemini-2.5-flash-image-preview)");
 
-        let response = self.client
+        let http_request = self.client
             .post(&url)
-            .header("Content-Type", "application/json")
-            .json(&api_request)
-            .send()
-            .await
-            .map_err(|e| IllustrationError::AIApi(format!("Google AI Studio 請求失敗: {}", e)))?;
-
-        let status = response.status();
-        if !status.is_success() {
-            let error_text = response.text().await.unwrap_or_default();
-            let full_error_msg = format!("Google AI Studio API 錯誤 {}: {}", status, error_text);
-            
-            // 分類錯誤並生成使用者友善訊息
-            let error_type = classify_gemini_error(&full_error_msg);
-            let (title, subtitle, actions) = generate_user_friendly_message(error_type, "gemini");
-            
-            // 記錄詳細錯誤到 log，但返回友善訊息給前端
-            log::error!("[GeminiImageAPI] {}", full_error_msg);
-            log::info!("[GeminiImageAPI] 使用者友善錯誤訊息: {} | {}", title, subtitle);
-            
-            // 構建包含友善訊息的結構化錯誤
-            let user_friendly_error = format!(
-                "FRIENDLY_ERROR||{}||{}||{}", 
-                title, 
-                subtitle, 
-                actions.join("||")
-            );
-            
-            return Err(IllustrationError::AIApi(user_friendly_error));
-        }
-
-        let api_response: GoogleAIStudioResponse = response
-            .json()
-            .await
-            .map_err(|e| IllustrationError::AIApi(format!("解析 Google AI Studio 響應失敗: {}", e)))?;
+            .header("x-goog-api-key", api_key)
+            .json(&api_request);
+        let api_response: GoogleAIStudioResponse = send(http_request, "Google AI Studio", "gemini", api_key).await?;
 
         // 提取圖像數據
         let image_data = self.extract_image_from_google_response(&api_response)?;
@@ -447,43 +442,11 @@ impl GeminiImageApiService {
 
         log::info!("[GeminiImageAPI] 發送請求到 OpenRouter");
 
-        let response = self.client
+        let http_request = self.client
             .post(url)
-            .header("Authorization", &format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json")
-            .json(&api_request)
-            .send()
-            .await
-            .map_err(|e| IllustrationError::AIApi(format!("OpenRouter 請求失敗: {}", e)))?;
-
-        let status = response.status();
-        if !status.is_success() {
-            let error_text = response.text().await.unwrap_or_default();
-            let full_error_msg = format!("OpenRouter API 錯誤 {}: {}", status, error_text);
-            
-            // 分類錯誤並生成使用者友善訊息
-            let error_type = classify_gemini_error(&full_error_msg);
-            let (title, subtitle, actions) = generate_user_friendly_message(error_type, "gemini-paid");
-            
-            // 記錄詳細錯誤到 log，但返回友善訊息給前端
-            log::error!("[GeminiImageAPI] {}", full_error_msg);
-            log::info!("[GeminiImageAPI] 使用者友善錯誤訊息: {} | {}", title, subtitle);
-            
-            // 構建包含友善訊息的結構化錯誤
-            let user_friendly_error = format!(
-                "FRIENDLY_ERROR||{}||{}||{}", 
-                title, 
-                subtitle, 
-                actions.join("||")
-            );
-            
-            return Err(IllustrationError::AIApi(user_friendly_error));
-        }
-
-        let api_response: OpenRouterResponse = response
-            .json()
-            .await
-            .map_err(|e| IllustrationError::AIApi(format!("解析 OpenRouter 響應失敗: {}", e)))?;
+            .header("Authorization", format!("Bearer {}", api_key))
+            .json(&api_request);
+        let api_response: OpenRouterResponse = send(http_request, "OpenRouter", "gemini-paid", api_key).await?;
 
         // 提取圖像數據
         let image_data = self.extract_image_from_openrouter_response(&api_response).await?;
@@ -562,17 +525,9 @@ impl GeminiImageApiService {
     async fn extract_image_from_openrouter_response(&self, response: &OpenRouterResponse) -> Result<Vec<u8>> {
         // 添加詳細日誌以便調試
         log::info!("[GeminiImageAPI] OpenRouter 響應分析開始");
-        log::debug!("[GeminiImageAPI] 完整響應: {:?}", response);
         
         let choice = response.choices.first()
             .ok_or_else(|| IllustrationError::AIApi("OpenRouter 響應中沒有選擇項".to_string()))?;
-
-        log::debug!("[GeminiImageAPI] Choice 內容: {:?}", choice);
-        log::debug!("[GeminiImageAPI] Message 角色: {}", choice.message.role);
-        
-        if let Some(content) = &choice.message.content {
-            log::debug!("[GeminiImageAPI] Message content: {}", content);
-        }
 
         // 嘗試多種解析方式
         // 方式1: 檢查 images 字段（正確的 OpenRouter 格式）
@@ -605,9 +560,9 @@ impl GeminiImageApiService {
 
         // 如果都沒找到，提供詳細的錯誤信息
         let error_msg = format!(
-            "OpenRouter 響應中沒有找到圖像數據。響應結構: choices[0].message.images={:?}, content={:?}", 
+            "OpenRouter 響應中沒有找到圖像數據。響應結構: choices[0].message.images={:?}, content={:?}",
             choice.message.images.as_ref().map(|v| format!("{}張圖片", v.len())),
-            choice.message.content.as_ref().map(|s| if s.len() > 100 { format!("{}... ({}字符)", &s[..100], s.len()) } else { s.clone() })
+            choice.message.content.as_deref().map(|s| http::error_excerpt(s, None))
         );
         
         log::error!("[GeminiImageAPI] {}", error_msg);
@@ -631,14 +586,7 @@ impl GeminiImageApiService {
         // 解碼 base64 數據
         let image_bytes = general_purpose::STANDARD
             .decode(b64_data)
-            .map_err(|e| {
-                let preview = if b64_data.len() > 50 { 
-                    format!("{}...", &b64_data[..50]) 
-                } else { 
-                    b64_data.to_string() 
-                };
-                IllustrationError::AIApi(format!("解碼 base64 圖像失敗: {}, 數據預覽: {}", e, preview))
-            })?;
+            .map_err(|e| IllustrationError::AIApi(format!("解碼 base64 圖像失敗: {}", e)))?;
 
         log::info!("[GeminiImageAPI] 成功解碼圖像，大小: {} bytes", image_bytes.len());
         Ok(image_bytes)
@@ -646,3 +594,45 @@ impl GeminiImageApiService {
 
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::http::test_server::{reply, serve};
+    use tauri::async_runtime::block_on;
+
+    const KEY: &str = "fake-gemini-key";
+
+    fn service(google_url: String) -> GeminiImageApiService {
+        let mut service =
+            GeminiImageApiService::new(GeminiImageConfig::Free { api_key: KEY.to_string() }).unwrap();
+        service.google_url = google_url;
+        service
+    }
+
+    fn request() -> GeminiImageRequest {
+        GeminiImageRequest { prompt: "castle".to_string(), ..Default::default() }
+    }
+
+    #[test]
+    fn the_key_travels_in_a_header_and_not_in_the_address() {
+        let body = r#"{"candidates":[{"content":{"parts":[{"inlineData":{"data":"aW1n"}}]}}]}"#;
+        let (url, requests) = serve(vec![reply("200 OK", "", body)]);
+        let image = block_on(service(url).generate_image(request())).unwrap();
+
+        assert_eq!(image.image_data, b"img");
+        let sent = requests.recv().unwrap();
+        assert!(!sent.lines().next().unwrap().contains(KEY), "金鑰出現在網址裡");
+        assert!(sent.contains(&format!("x-goog-api-key: {}", KEY)));
+    }
+
+    #[test]
+    fn failures_never_show_the_key() {
+        let (url, _requests) = serve(vec![reply("400 Bad Request", "", &format!("bad {}", KEY))]);
+        let refused = block_on(service(url).generate_image(request())).unwrap_err();
+        let unreachable =
+            block_on(service("http://127.0.0.1:1".to_string()).generate_image(request())).unwrap_err();
+        for error in [refused, unreachable] {
+            assert!(!format!("{:?} {}", error, error).contains(KEY));
+        }
+    }
+}

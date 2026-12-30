@@ -19,6 +19,8 @@ import type {
   AIHistoryQueryParams,
   CreateAIProviderRequest,
   UpdateAIProviderRequest,
+  AIModelSearchRequest,
+  RestoreResult,
   AIProviderResponse,
   AIProviderTestResult,
   AIGenerationResult,
@@ -92,6 +94,8 @@ export interface API {
     generateText: (request: AIGenerationRequestData) => Promise<AIGenerationResult>;
     getSupportedTypes: () => Promise<string[]>;
     getAvailableModels: (providerId: string) => Promise<AIProviderTestResult>;
+    /** 用表單上還沒儲存的設定查模型。編輯既有服務時可以不填金鑰，後端會用存好的那組 */
+    searchModels: (request: AIModelSearchRequest) => Promise<AIProviderTestResult>;
   };
 
   // 上下文管理
@@ -110,7 +114,7 @@ export interface API {
   database: {
     backup: (path: string) => Promise<void>;
     /** 回傳還原前自動保留的副本路徑 */
-    restore: (path: string) => Promise<string>;
+    restore: (path: string) => Promise<RestoreResult>;
     /** 執行一次自動備份，回傳備份檔完整路徑；location 留空時落到預設目錄 */
     createAutoBackup: (location?: string, maxFiles?: number) => Promise<string>;
     getDefaultBackupDir: () => Promise<string>;
@@ -127,6 +131,8 @@ export interface API {
   system: {
     getAppVersion: () => Promise<string>;
     openExternal: (url: string) => Promise<void>;
+    /** 在 Finder 或檔案總管裡標出檔案 */
+    showInFolder: (path: string) => Promise<void>;
     showSaveDialog: (options: SaveDialogOptions) => Promise<DialogResult>;
     showOpenDialog: (options: OpenDialogOptions) => Promise<DialogResult>;
     selectDirectory: (title?: string) => Promise<string>;
@@ -284,11 +290,6 @@ export interface API {
 
   // 通用 Tauri 調用方法
   invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-
-  // 🔐 加密設定管理 (Keyring)
-  getSecureKey: (key: string) => Promise<string | null>;
-  setSecureKey: (key: string, value: string) => Promise<void>;
-  deleteSecureKey: (key: string) => Promise<void>;
 }
 
 // 超長上下文優化相關類型

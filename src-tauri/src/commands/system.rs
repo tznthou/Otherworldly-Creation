@@ -1,5 +1,6 @@
 use tauri::{AppHandle, Emitter, Manager};
 use serde::{Serialize, Deserialize};
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize, Debug)]
 pub struct UpdateCheckResult {
@@ -234,81 +235,56 @@ pub async fn show_open_dialog(
     }
 }
 
+/// 只有網頁能交給系統開啟。`file:`、`javascript:` 或其他程式的協定都可能執行東西。
+fn web_address(url: &str) -> Result<String, String> {
+    tauri::Url::parse(url)
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https") && url.host().is_some())
+        .map(String::from)
+        .ok_or_else(|| "只能開啟 http 或 https 的網址".to_string())
+}
+
 #[tauri::command]
 pub async fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    
+
     app.opener()
-        .open_url(url, None::<String>)
-        .map_err(|e| format!("Failed to open external URL: {}", e))
+        .open_url(web_address(&url)?, None::<String>)
+        .map_err(|e| format!("無法開啟網址: {}", e))
 }
+
+const LATEST_RELEASE_URL: &str =
+    "https://api.github.com/repos/tznthou/Otherworldly-Creation/releases/latest";
 
 #[tauri::command]
 pub async fn check_for_updates() -> Result<UpdateCheckResult, String> {
     let current_version = env!("CARGO_PKG_VERSION").to_string();
-    
-    // 模擬檢查更新過程
-    tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
-    
-    match fetch_latest_version().await {
-        Ok(latest_version) => {
-            let has_update = compare_versions(&current_version, &latest_version);
-            Ok(UpdateCheckResult {
-                has_update,
-                current_version,
-                latest_version: Some(latest_version),
-                error: None,
-            })
-        }
-        Err(error) => {
-            Ok(UpdateCheckResult {
-                has_update: false,
-                current_version,
-                latest_version: None,
-                error: Some(error),
-            })
-        }
-    }
+    let latest = fetch_latest_version(LATEST_RELEASE_URL).await;
+    Ok(UpdateCheckResult {
+        has_update: latest.as_ref().is_ok_and(|latest| compare_versions(&current_version, latest)),
+        current_version,
+        error: latest.as_ref().err().cloned(),
+        latest_version: latest.ok(),
+    })
 }
 
-// 輔助函數：獲取最新版本
-async fn fetch_latest_version() -> Result<String, String> {
-    use reqwest;
-    
-    let client = reqwest::Client::new();
-    
-    match client
-        .get("https://api.github.com/repos/genesis-chronicle/genesis-chronicle/releases/latest")
+async fn fetch_latest_version(url: &str) -> Result<String, String> {
+    use crate::services::http;
+
+    let request = http::client(std::time::Duration::from_secs(15))?
+        .get(url)
         .header("User-Agent", format!("genesis-chronicle/{}", env!("CARGO_PKG_VERSION")))
-        .send()
-        .await
-    {
-        Ok(response) => {
-            if response.status().is_success() {
-                match response.json::<serde_json::Value>().await {
-                    Ok(json) => {
-                        if let Some(tag_name) = json.get("tag_name").and_then(|v| v.as_str()) {
-                            // 移除 'v' 前綴（如果存在）
-                            let version = tag_name.strip_prefix('v').unwrap_or(tag_name);
-                            Ok(version.to_string())
-                        } else {
-                            Err("無法解析版本信息".to_string())
-                        }
-                    }
-                    Err(_) => Err("無法解析 GitHub API 響應".to_string()),
-                }
-            } else {
-                match response.status().as_u16() {
-                    404 => Err("此專案尚未在 GitHub 發佈正式版本".to_string()),
-                    403 => Err("GitHub API 請求頻率限制，請稍後再試".to_string()),
-                    _ => Err(format!("GitHub API 請求失敗: {}", response.status()))
-                }
-            }
-        }
-        Err(e) => {
-            log::warn!("檢查更新失敗: {}", e);
-            Err("無法連接到更新服務器".to_string())
-        }
+        .header("Accept", "application/vnd.github+json");
+    let (status, body) = http::exchange(request).await?;
+    match status.as_u16() {
+        200 => http::parse_json::<serde_json::Value>(&body)?
+            .get("tag_name")
+            .and_then(|tag| tag.as_str())
+            .map(|tag| tag.trim_start_matches('v').to_string())
+            .ok_or_else(|| "看不懂 GitHub 的版本資訊".to_string()),
+        404 => Err("GitHub 上還沒有發布版本".to_string()),
+        403 | 429 => Err("查詢次數太多，請稍後再試".to_string()),
+        _ => Err(format!("GitHub 沒有回應版本資訊（{}）", status)),
     }
 }
 
@@ -378,142 +354,80 @@ pub async fn get_image_path(filename: String) -> Result<String, String> {
     }
 }
 
-/// 🔐 取得加密設定
-#[tauri::command]
-pub async fn get_secure_key(key: String) -> Result<Option<String>, String> {
-    use crate::services::keyring_service::KeyringService;
-
-    log::info!("🔐 [get_secure_key] 讀取加密設定: {}", key);
-
-    match KeyringService::get_secure_key(&key) {
-        Ok(value) => {
-            log::info!("🔐 [get_secure_key] 成功讀取: {}", key);
-            Ok(value)
-        }
-        Err(e) => {
-            log::warn!("🔐 [get_secure_key] 讀取失敗 (將降級到 localStorage): {} - {}", key, e);
-            Ok(None)
-        }
+/// 匯出的內容一定要真的是圖片，副檔名也要一致
+fn image_matches_extension(bytes: &[u8], extension: &str) -> bool {
+    match extension {
+        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "jpg" | "jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
+        "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+        _ => false,
     }
 }
 
-/// 🔐 設定加密設定
-#[tauri::command]
-pub async fn set_secure_key(key: String, value: String) -> Result<(), String> {
-    use crate::services::keyring_service::KeyringService;
-
-    log::info!("🔐 [set_secure_key] 寫入加密設定: {}", key);
-
-    match KeyringService::set_secure_key(&key, &value) {
-        Ok(()) => {
-            log::info!("🔐 [set_secure_key] 成功寫入: {}", key);
-            Ok(())
-        }
-        Err(e) => {
-            log::error!("🔐 [set_secure_key] 寫入失敗: {} - {}", key, e);
-            Err(format!("無法寫入加密設定: {}", e))
+/// 建立一個還不存在的檔案。撞名就在檔名後面加編號，不覆蓋使用者原本的檔案。
+fn create_new_file(path: &Path) -> Result<(PathBuf, std::fs::File), String> {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = path.extension().unwrap_or_default().to_string_lossy();
+    for number in 1..=999 {
+        let candidate = match number {
+            1 => path.to_path_buf(),
+            n => path.with_file_name(format!("{} ({}).{}", stem, n, extension)),
+        };
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(file) => return Ok((candidate, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("無法寫入 {}: {}", candidate.display(), e)),
         }
     }
+    Err("同名的檔案太多了，請換一個資料夾".to_string())
 }
 
-/// 🔐 刪除加密設定
+/// 把插畫存到使用者選的資料夾
 #[tauri::command]
-pub async fn delete_secure_key(key: String) -> Result<(), String> {
-    use crate::services::keyring_service::KeyringService;
+pub async fn save_export_file(data_url: String, output_path: String) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use std::io::Write;
 
-    log::info!("🔐 [delete_secure_key] 刪除加密設定: {}", key);
-
-    match KeyringService::delete_secure_key(&key) {
-        Ok(()) => {
-            log::info!("🔐 [delete_secure_key] 成功刪除: {}", key);
-            Ok(())
-        }
-        Err(e) => {
-            log::warn!("🔐 [delete_secure_key] 刪除失敗 (可能不存在): {} - {}", key, e);
-            Ok(())
-        }
-    }
-}
-
-#[tauri::command]
-pub async fn save_export_file(
-    data_url: String,
-    output_path: String
-) -> Result<String, String> {
-    use std::fs;
-    use std::path::Path;
-    use base64::{Engine, engine::general_purpose};
-
-    // 展開路徑中的波浪號
-    let expanded_path = if output_path.starts_with("~/") {
-        match dirs::home_dir() {
-            Some(home) => output_path.replacen("~", &home.to_string_lossy(), 1),
-            None => {
-                let error_msg = "無法獲取用戶主目錄".to_string();
-                log::error!("[save_export_file] {}", error_msg);
-                return Err(error_msg);
-            }
-        }
-    } else {
-        output_path.clone()
+    let path = match output_path.strip_prefix("~/") {
+        Some(rest) => dirs::home_dir().ok_or("無法取得使用者的家目錄")?.join(rest),
+        None => PathBuf::from(&output_path),
     };
-
-    log::info!("[save_export_file] 原始路徑: {}", output_path);
-    log::info!("[save_export_file] 展開路徑: {}", expanded_path);
-
-    // 解析 data URL
-    if !data_url.starts_with("data:") {
-        let error_msg = "無效的 data URL 格式".to_string();
-        log::error!("[save_export_file] {}", error_msg);
-        return Err(error_msg);
+    let escapes = path.components().any(|part| part == std::path::Component::ParentDir);
+    if !path.is_absolute() || escapes {
+        return Err("匯出位置不正確，請重新選擇資料夾".to_string());
     }
+    let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let bytes = data_url
+        .strip_prefix("data:image/")
+        .and_then(|rest| rest.split_once(";base64,"))
+        .and_then(|(_, encoded)| STANDARD.decode(encoded).ok())
+        .filter(|bytes| image_matches_extension(bytes, &extension))
+        .ok_or("要匯出的內容不是圖片")?;
 
-    // 找到 base64 數據部分
-    let parts: Vec<&str> = data_url.split(',').collect();
-    if parts.len() != 2 {
-        let error_msg = "data URL 格式錯誤".to_string();
-        log::error!("[save_export_file] {}", error_msg);
-        return Err(error_msg);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("無法建立資料夾 {}: {}", parent.display(), e))?;
     }
-
-    let base64_data = parts[1];
-
-    // 解碼 base64 數據
-    let decoded_data = match general_purpose::STANDARD.decode(base64_data) {
-        Ok(data) => data,
-        Err(e) => {
-            let error_msg = format!("base64 解碼失敗: {}", e);
-            log::error!("[save_export_file] {}", error_msg);
-            return Err(error_msg);
-        }
-    };
-
-    log::info!("[save_export_file] base64 解碼成功，數據大小: {} bytes", decoded_data.len());
-
-    // 確保輸出目錄存在
-    let output_path_obj = Path::new(&expanded_path);
-    if let Some(parent) = output_path_obj.parent() {
-        log::info!("[save_export_file] 創建目錄: {}", parent.display());
-        if let Err(e) = fs::create_dir_all(parent) {
-            let error_msg = format!("無法創建目錄 {}: {}", parent.display(), e);
-            log::error!("[save_export_file] {}", error_msg);
-            return Err(error_msg);
-        }
-        log::info!("[save_export_file] 目錄已確保存在: {}", parent.display());
+    let (saved, mut file) = create_new_file(&path)?;
+    if let Err(e) = file.write_all(&bytes) {
+        let _ = std::fs::remove_file(&saved);
+        return Err(format!("無法寫入 {}: {}", saved.display(), e));
     }
+    Ok(saved.to_string_lossy().into_owned())
+}
 
-    // 寫入檔案
-    match fs::write(&expanded_path, &decoded_data) {
-        Ok(()) => {
-            log::info!("[save_export_file] ✅ 檔案儲存成功: {} ({} bytes)", expanded_path, decoded_data.len());
-            Ok(expanded_path)
-        },
-        Err(e) => {
-            let error_msg = format!("檔案寫入失敗: {} - {}", expanded_path, e);
-            log::error!("[save_export_file] ❌ {}", error_msg);
-            Err(error_msg)
-        }
+/// 在 Finder 或檔案總管裡標出檔案，不會打開它
+#[tauri::command]
+pub async fn show_in_folder(app: AppHandle, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+
+    let path = PathBuf::from(path);
+    if !path.is_absolute() || !path.exists() {
+        return Err("找不到這個檔案，可能已經被移走".to_string());
     }
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| format!("無法打開檔案所在的資料夾: {}", e))
 }
 
 // ============================================================================
@@ -713,4 +627,72 @@ pub async fn delete_old_logs(app: AppHandle) -> Result<String, String> {
     log::info!("[delete_old_logs] ✅ {}", result_msg);
 
     Ok(result_msg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::http::test_server::{reply, serve};
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use tauri::async_runtime::block_on;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest";
+
+    fn export(bytes: &[u8], path: &Path) -> Result<String, String> {
+        let url = format!("data:image/png;base64,{}", STANDARD.encode(bytes));
+        block_on(save_export_file(url, path.to_string_lossy().into_owned()))
+    }
+
+    #[test]
+    fn only_web_pages_are_handed_to_the_system() {
+        for bad in [
+            "file:///Applications/Calculator.app",
+            "/Applications/Calculator.app",
+            "javascript:alert(1)",
+            "smb://evil/share",
+            "vscode://open?x",
+            "-a Calculator",
+            "",
+        ] {
+            assert!(web_address(bad).is_err(), "{}", bad);
+        }
+        assert_eq!(web_address("https://openrouter.ai/").unwrap(), "https://openrouter.ai/");
+    }
+
+    #[test]
+    fn exporting_never_replaces_an_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new/castle.png");
+        assert_eq!(export(PNG, &path).unwrap(), path.to_string_lossy());
+        std::fs::write(&path, b"mine").unwrap();
+
+        let second = export(PNG, &path).unwrap();
+        assert!(second.ends_with("castle (2).png"), "{}", second);
+        assert_eq!(std::fs::read(&path).unwrap(), b"mine");
+        assert_eq!(std::fs::read(second).unwrap(), PNG);
+    }
+
+    #[test]
+    fn exporting_only_writes_images_to_a_plain_absolute_path() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(export(b"#!/bin/sh", &dir.path().join("a.png")).is_err());
+        assert!(export(PNG, &dir.path().join("a.sh")).is_err());
+        assert!(export(PNG, &dir.path().join("a.jpg")).is_err(), "內容和副檔名要一致");
+        assert!(export(PNG, &dir.path().join("sub/../a.png")).is_err());
+        assert!(export(PNG, Path::new("a.png")).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_latest_version_comes_from_github_and_failures_are_explained() {
+        let (url, _requests) = serve(vec![
+            reply("200 OK", "", r#"{"tag_name":"v9.1.0"}"#),
+            reply("404 Not Found", "", "{}"),
+            reply("200 OK", "", "<html>"),
+        ]);
+        assert_eq!(block_on(fetch_latest_version(&url)).unwrap(), "9.1.0");
+        assert!(block_on(fetch_latest_version(&url)).unwrap_err().contains("還沒有發布"));
+        assert!(block_on(fetch_latest_version(&url)).is_err());
+        assert!(compare_versions("2.0.1", "2.0.10") && !compare_versions("2.0.1", "2.0.1"));
+    }
 }

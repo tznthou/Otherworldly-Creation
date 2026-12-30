@@ -213,7 +213,9 @@ export interface AIProvider {
   id: string;
   name: string;
   provider_type: 'ollama' | 'openai' | 'gemini' | 'claude' | 'openrouter';
-  api_key_encrypted?: string;
+  has_api_key: boolean;
+  /** 舊版留在資料庫裡、還沒能搬進系統鑰匙圈 */
+  key_needs_move: boolean;
   endpoint?: string;
   model: string;
   is_enabled: boolean;
@@ -230,6 +232,20 @@ export interface CreateAIProviderRequest {
   model: string;
   is_enabled?: boolean;
   settings_json?: string;
+}
+
+export interface AIModelSearchRequest {
+  provider_id?: string;
+  provider_type: string;
+  api_key?: string;
+  endpoint?: string;
+}
+
+export interface RestoreResult {
+  /** 還原前的資料存放位置 */
+  safety_copy: string;
+  /** 這台電腦的鑰匙圈裡沒有金鑰的服務 */
+  keys_to_reenter: string[];
 }
 
 export interface UpdateAIProviderRequest {

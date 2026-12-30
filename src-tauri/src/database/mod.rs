@@ -5,6 +5,7 @@ pub mod models;
 
 use anyhow::Result;
 use rusqlite::Connection;
+use crate::services::key_store::{move_plaintext_secrets, system_store, Prefer};
 use std::sync::{Arc, Mutex};
 
 // 全域資料庫連接
@@ -13,6 +14,8 @@ static DB_INSTANCE: std::sync::OnceLock<Arc<Mutex<Connection>>> = std::sync::Onc
 /// 初始化資料庫連接
 pub fn init_database() -> Result<()> {
     let db = connection::create_connection()?;
+    // 要在留副本之前搬，不然金鑰會跟著副本留下來
+    move_secrets_to_keychain(&db);
     keep_copy_before_upgrade(&db);
     migrations::run_migrations(&db)?;
     
@@ -21,6 +24,21 @@ pub fn init_database() -> Result<()> {
     
     log::info!("資料庫初始化完成");
     Ok(())
+}
+
+/// 搬不動也繼續啟動：金鑰留在原處仍然能用，下次啟動再試
+fn move_secrets_to_keychain(db: &Connection) {
+    match move_plaintext_secrets(db, system_store(), Prefer::Database) {
+        Ok(report) => {
+            if report.moved > 0 {
+                log::info!("已把 {} 組金鑰從資料庫搬進系統鑰匙圈", report.moved);
+            }
+            for reason in report.failed {
+                log::warn!("金鑰還沒搬進鑰匙圈，下次啟動再試。{}", reason);
+            }
+        }
+        Err(e) => log::warn!("檢查舊金鑰失敗: {}", e),
+    }
 }
 
 /// 升級 schema 之前留一份舊資料。

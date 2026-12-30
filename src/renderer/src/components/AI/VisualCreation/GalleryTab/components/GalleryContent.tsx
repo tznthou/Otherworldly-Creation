@@ -87,7 +87,6 @@ export const GalleryContent: React.FC<GalleryContentProps> = ({
                   <>
                     <SafeImage
                       key={`safe-image-list-${item.id}`}
-                      imageUrl={item.image_url && item.image_url.startsWith('http') ? item.image_url : undefined}
                       localFilePath={item.full_path || item.image_path}
                       alt={illustrationName(item)}
                       className="w-full h-full object-cover rounded"

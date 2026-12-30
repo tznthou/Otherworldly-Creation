@@ -12,11 +12,6 @@ export type AuthTier = 'anonymous' | 'seed' | 'flower' | 'nectar';
 export interface AuthStatus {
   tier: AuthTier;
   hasToken: boolean;
-  tokenInfo?: {
-    user_name: string;
-    token_tier: string;
-    created_at: string;
-  };
 }
 
 // 層級配置
@@ -87,18 +82,13 @@ const PollinationsAuthStatus: React.FC<PollinationsAuthStatusProps> = ({
         setLoading(true);
         
         // 檢查是否有 token
-        const tokenInfo = await api.invoke('get_pollinations_token_info') as {
-          user_name: string;
-          token_tier: string;
-          created_at: string;
-        } | null;
+        const tokenInfo = await api.invoke('get_pollinations_token_info') as { token_tier: string } | null;
         
         if (tokenInfo) {
           const tier = tokenInfo.token_tier?.toLowerCase() as AuthTier || 'seed';
           setAuthStatus({
             tier,
-            hasToken: true,
-            tokenInfo: tokenInfo
+            hasToken: true
           });
         } else {
           setAuthStatus({

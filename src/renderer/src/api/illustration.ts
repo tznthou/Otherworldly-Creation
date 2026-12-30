@@ -48,14 +48,12 @@ export const illustrationAPI = {
    */
   generateGeminiIllustration: async (params: IllustrationGenerationParams & {
     provider: string;
-    apiKey: string;
   }) => {
     log.debug('🎨 [API] 生成 Gemini 圖片:', params);
     
     const result = await api.invoke('generate_gemini_illustration', {
       prompt: params.prompt,
       provider: params.provider,
-      apiKey: params.apiKey,
       width: params.width,
       height: params.height,
       projectId: params.projectId,

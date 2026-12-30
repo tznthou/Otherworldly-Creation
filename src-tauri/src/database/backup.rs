@@ -6,6 +6,7 @@
 //!    而且成功時還原前的資料也留有一份。
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -39,6 +40,9 @@ pub fn backup_db_file(source_path: &Path, dest_path: &Path) -> Result<(), String
     if is_same_file(source_path, dest_path) {
         return Err("不能把備份存到使用中的資料庫檔案上，請換一個檔名或資料夾".to_string());
     }
+    if dest_path.exists() && !looks_like_database(dest_path) {
+        return Err("那個位置已經有別的檔案，而且不是備份。請換一個檔名".to_string());
+    }
     if let Some(parent) = dest_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("無法建立目標目錄: {}", e))?;
     }
@@ -55,6 +59,16 @@ pub fn backup_db_file(source_path: &Path, dest_path: &Path) -> Result<(), String
         let _ = remove_wal_sidecars(&partial);
     }
     result
+}
+
+/// 只有舊備份可以被新備份取代。空檔案是系統存檔視窗預先建立的。
+fn looks_like_database(path: &Path) -> bool {
+    let mut header = [0u8; 16];
+    match fs::File::open(path).and_then(|mut file| file.read(&mut header)) {
+        Ok(0) => true,
+        Ok(_) => &header == b"SQLite format 3\0",
+        Err(_) => false,
+    }
 }
 
 fn write_verified_copy(source_path: &Path, partial: &Path) -> Result<(), String> {
@@ -308,6 +322,24 @@ mod backup_tests {
         let conn = Connection::open(db_path).expect("開啟資料庫失敗");
         conn.query_row("SELECT COUNT(*) FROM chapters", [], |row| row.get(0))
             .expect("查詢章節數失敗")
+    }
+
+    #[test]
+    fn backing_up_does_not_replace_a_file_that_is_not_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.db");
+        let _conn = open_db_with_uncheckpointed_rows(&source, 0);
+        let letter = dir.path().join("letter.txt");
+        fs::write(&letter, "重要的信，內容比十六個位元組還長").unwrap();
+
+        assert!(backup_db_file(&source, &letter).unwrap_err().contains("換一個檔名"));
+        assert_eq!(fs::read_to_string(&letter).unwrap(), "重要的信，內容比十六個位元組還長");
+
+        let backup = dir.path().join("old.db");
+        fs::write(&backup, "").unwrap();
+        backup_db_file(&source, &backup).unwrap();
+        backup_db_file(&source, &backup).unwrap();
+        assert_eq!(count_chapters(&backup), 1);
     }
 
     /// 這是整個備份功能的核心保證：app 執行中未 checkpoint 的內容也要進備份。

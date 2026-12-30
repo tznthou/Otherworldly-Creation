@@ -18,7 +18,7 @@ describe('備份還原', () => {
     jest.spyOn(api.system, 'showOpenDialog').mockResolvedValue({ canceled: false, filePaths: [BACKUP] });
     mockTauriCommand('restore_database', args => {
       restored.push(args?.path as string);
-      return '/backups/before-restore-1.db';
+      return { safety_copy: '/backups/before-restore-1.db', keys_to_reenter: ['我的 Gemini'] };
     });
   });
   afterEach(() => jest.restoreAllMocks());
@@ -34,6 +34,7 @@ describe('備份還原', () => {
     await screen.findByRole('alertdialog', { name: '還原完成' });
     expect(restored).toEqual([BACKUP]);
     expect(screen.getByText('/backups/before-restore-1.db')).toBeInTheDocument();
+    expect(screen.getByText(/重新輸入.*我的 Gemini/)).toBeInTheDocument();
     expect(screen.queryByText('立即備份')).not.toBeInTheDocument();
   });
 

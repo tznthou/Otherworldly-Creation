@@ -8,6 +8,7 @@ use super::r#trait::{
     AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
 };
 use super::security::SecurityUtils;
+use crate::services::http;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct ClaudeRequest {
@@ -81,12 +82,8 @@ impl ClaudeProvider {
             .ok_or_else(|| anyhow!("Claude 需要 API 金鑰"))?
             .clone();
             
-        log::info!("[ClaudeProvider] 初始化提供者，API金鑰: {}", SecurityUtils::mask_api_key(&api_key));
 
-        let client = Client::builder()
-            .timeout(Duration::from_secs(300))
-            .build()
-            .map_err(|e| anyhow!("建立 HTTP 客戶端失敗: {}", e))?;
+        let client = http::client(Duration::from_secs(300)).map_err(|e| anyhow!(e))?;
 
         let endpoint = config.endpoint
             .clone()
@@ -107,26 +104,20 @@ impl ClaudeProvider {
         T: for<'de> Deserialize<'de>,
     {
         let url = format!("{}{}", self.endpoint, endpoint);
-        log::debug!("[ClaudeProvider] 發送POST請求到: {}, API金鑰: {}", url, SecurityUtils::mask_api_key(&self.api_key));
         
-        let response = self.client
+        let request = self.client
             .post(&url)
             .header("x-api-key", &self.api_key)
             .header("anthropic-version", "2023-06-01")
             .header("Content-Type", "application/json")
             .json(body)
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            let sanitized_error = SecurityUtils::sanitize_error_message(&error_text, &self.api_key);
-            Err(anyhow!("Claude API 錯誤 {}: {}", status, sanitized_error))
+            Err(anyhow!("Claude API 錯誤 {}: {}", status, http::error_excerpt(&response_body, Some(&self.api_key))))
         }
     }
 
@@ -166,7 +157,7 @@ impl ClaudeProvider {
 impl AIProvider for ClaudeProvider {
     
     async fn check_availability(&self) -> Result<bool> {
-        log::info!("[ClaudeProvider] 檢查 Claude API 可用性，API金鑰: {}...", SecurityUtils::mask_api_key(&self.api_key));
+        log::info!("[ClaudeProvider] 檢查 Claude API 可用性...");
         
         // 發送簡單的測試請求（不帶 sampling 參數，新舊世代模型都接受）
         let test_request = ClaudeRequest {
@@ -208,7 +199,7 @@ impl AIProvider for ClaudeProvider {
         SecurityUtils::validate_generation_params(&request.params)?;
         SecurityUtils::validate_prompt_content(&request.prompt, request.system_prompt.as_deref())?;
         
-        log::info!("[ClaudeProvider] 開始生成文本，模型: {}, API金鑰: {}", request.model, SecurityUtils::mask_api_key(&self.api_key));
+        log::info!("[ClaudeProvider] 開始生成文本，模型: {}", request.model);
 
         // 構建消息列表
         let messages = vec![

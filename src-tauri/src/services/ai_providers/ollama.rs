@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+use crate::services::http;
 
 use super::r#trait::{
     AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo
@@ -64,7 +65,6 @@ fn filter_thinking_tags(text: &str) -> String {
     use regex::Regex;
     
     log::info!("[OllamaProvider] 🔍 開始過濾，原始文本長度: {} 字符", text.len());
-    log::debug!("[OllamaProvider] 🔍 原始文本（前500字符）: {}", text.chars().take(500).collect::<String>());
     
     let mut filtered_text = text.to_string();
     
@@ -159,7 +159,6 @@ fn filter_thinking_tags(text: &str) -> String {
     
     log::info!("[OllamaProvider] ✅ 過濾完成，返回文本長度: {} 字符", filtered_text.len());
     if filtered_text.len() < 50 {
-        log::debug!("[OllamaProvider] 🔍 最終文本內容: '{}'", filtered_text);
     }
     
     filtered_text
@@ -176,10 +175,7 @@ pub struct OllamaProvider {
 
 impl OllamaProvider {
     pub fn new(config: &ProviderConfig) -> Result<Self> {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(400))  // 增加到 6.5 分鐘，給 AI 生成足夠時間
-            .build()
-            .map_err(|e| anyhow!("建立 HTTP 客戶端失敗: {}", e))?;
+        let client = http::client(Duration::from_secs(400)).map_err(|e| anyhow!(e))?;
 
         // 自動將 localhost 轉換為 127.0.0.1 以避免 IPv6 解析問題
         let endpoint = config.endpoint
@@ -202,17 +198,15 @@ impl OllamaProvider {
         T: for<'de> Deserialize<'de>,
     {
         let url = format!("{}{}", self.endpoint, endpoint);
-        let response = self.client
+        let request = self.client
             .get(&url)
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            Err(anyhow!("HTTP {}: {}", response.status(), response.status().canonical_reason().unwrap_or("Unknown")))
+            Err(anyhow!("Ollama 錯誤 {}: {}", status, http::error_excerpt(&response_body, None)))
         }
     }
 
@@ -222,18 +216,16 @@ impl OllamaProvider {
         T: for<'de> Deserialize<'de>,
     {
         let url = format!("{}{}", self.endpoint, endpoint);
-        let response = self.client
+        let request = self.client
             .post(&url)
             .json(body)
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            Err(anyhow!("HTTP {}: {}", response.status(), response.status().canonical_reason().unwrap_or("Unknown")))
+            Err(anyhow!("Ollama 錯誤 {}: {}", status, http::error_excerpt(&response_body, None)))
         }
     }
 }
@@ -253,9 +245,9 @@ impl AIProvider for OllamaProvider {
                 let error_msg = e.to_string();
                 log::warn!("[OllamaProvider] 服務檢查失敗: {}", error_msg);
                 
-                if error_msg.contains("Connection refused") {
+                if error_msg.contains("連不上伺服器") {
                     Err(anyhow!("Ollama 服務未啟動，請執行 ollama serve"))
-                } else if error_msg.contains("timeout") {
+                } else if error_msg.contains("逾時") {
                     Err(anyhow!("Ollama 服務響應超時"))
                 } else {
                     Err(e)
@@ -330,7 +322,6 @@ impl AIProvider for OllamaProvider {
             match self.make_post_request::<OllamaGenerateResponse>("/api/generate", &request_body).await {
                 Ok(response) => {
                     log::info!("[OllamaProvider] 文本生成成功");
-                    log::info!("[OllamaProvider] 🔍 原始回應: response.response = '{}'", response.response);
                     log::info!("[OllamaProvider] 🔍 回應長度: {} 字符", response.response.len());
                     log::info!("[OllamaProvider] 🔍 done: {}", response.done);
                     log::info!("[OllamaProvider] 🔍 prompt_eval_count: {:?}", response.prompt_eval_count);

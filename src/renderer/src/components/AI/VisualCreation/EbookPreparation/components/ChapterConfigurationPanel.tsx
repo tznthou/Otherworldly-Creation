@@ -346,7 +346,6 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                     }`}
                   >
                     <SafeImage
-                      imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
                       localFilePath={image.local_file_path || image.image_path}
                       alt={`Image ${index + 1}`}
                       className="w-full aspect-video object-cover rounded mb-2"
@@ -441,7 +440,6 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                                     return (
                                       <div key={imgConfig.imageId} className="bg-bg-dark/80 rounded p-2 flex items-center space-x-2">
                                         <SafeImage
-                                          imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
                                           localFilePath={image.local_file_path || image.image_path}
                                           alt="Preview"
                                           className="w-12 h-12 object-cover rounded"

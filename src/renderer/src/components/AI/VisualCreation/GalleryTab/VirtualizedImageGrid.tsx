@@ -117,7 +117,6 @@ const GridItem: React.FC<GridChildComponentProps<ItemData>> = React.memo(({ colu
               return (
                 <SafeImage
                   key={`safe-image-${item.id}`}
-                  imageUrl={item.image_url && item.image_url.startsWith('http') ? item.image_url : undefined}
                   localFilePath={item.full_path || item.image_path}
                   alt={item.original_prompt}
                   className="w-full h-full object-cover"

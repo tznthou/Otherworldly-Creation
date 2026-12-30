@@ -7,7 +7,7 @@ mod end_to_end_tests;
 
 use commands::system::{
     get_app_version, reload_app, show_save_dialog, show_open_dialog, open_external, check_for_updates,
-    read_image_as_base64, save_export_file, get_image_path, get_secure_key, set_secure_key, delete_secure_key,
+    read_image_as_base64, save_export_file, get_image_path, show_in_folder,
     get_log_directory, open_log_directory, get_recent_logs, delete_old_logs,
 };
 use commands::project::{get_all_projects, get_project_by_id, create_project, update_project, delete_project};
@@ -22,7 +22,7 @@ use commands::ai::{
 };
 use commands::ai_providers::{
     get_ai_providers, create_ai_provider, update_ai_provider, delete_ai_provider,
-    test_ai_provider, generate_ai_text, get_supported_ai_provider_types, get_available_models
+    test_ai_provider, generate_ai_text, get_supported_ai_provider_types, get_available_models, search_ai_models
 };
 use commands::settings::{set_setting, get_all_settings, reset_settings};
 use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, get_database_stats, health_check, reindex_database, incremental_vacuum, get_wal_mode_status, set_wal_mode};
@@ -36,7 +36,7 @@ use commands::illustration::{
     get_deleted_illustrations, batch_rename_illustrations,
 };
 use commands::pollinations_auth::{
-    save_pollinations_token, get_pollinations_token, get_pollinations_token_info,
+    save_pollinations_token, get_pollinations_token_info,
     remove_pollinations_token, test_pollinations_token
 };
 use services::context::optimize_ultra_long_context_command;
@@ -46,10 +46,11 @@ use tauri_plugin_log::{Target, TargetKind, RotationStrategy, TimezoneStrategy};
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_dialog::init())
-    .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_store::Builder::default().build())
     .setup(|app| {
+      use tauri::Manager;
+
       // 🔧 日誌系統配置 - 所有環境都啟用（v1.3.3 修復）
       // 根據編譯模式設置不同的日誌級別
       let log_level = if cfg!(debug_assertions) {
@@ -86,6 +87,11 @@ pub fn run() {
         return Err(e.into());
       }
 
+      // 畫面只能讀到插畫與垃圾桶，讀不到電腦上的其他檔案
+      for dir in [utils::app_paths::images_dir()?, utils::app_paths::trash_dir()?] {
+        app.asset_protocol_scope().allow_directory(dir, true)?;
+      }
+
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![
@@ -99,9 +105,7 @@ pub fn run() {
       read_image_as_base64,
       save_export_file,
       get_image_path,
-      get_secure_key,
-      set_secure_key,
-      delete_secure_key,
+      show_in_folder,
       // Log Management commands (v1.3.3)
       get_log_directory,
       open_log_directory,
@@ -145,6 +149,7 @@ pub fn run() {
       generate_ai_text,
       get_supported_ai_provider_types,
       get_available_models,
+      search_ai_models,
       // Settings commands
       set_setting,
       get_all_settings,
@@ -193,7 +198,6 @@ pub fn run() {
       generate_gemini_illustration,
       // Pollinations Authentication commands
       save_pollinations_token,
-      get_pollinations_token,
       get_pollinations_token_info,
       remove_pollinations_token,
       test_pollinations_token,

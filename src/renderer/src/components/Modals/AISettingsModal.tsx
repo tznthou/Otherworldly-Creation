@@ -8,6 +8,7 @@ import { Icon } from '../UI/Icon';
 import { api } from '../../api';
 import { createLogger } from '../../utils/logger';
 import type {
+  AIModelSearchRequest,
   AIProvider,
   CreateAIProviderRequest,
   UpdateAIProviderRequest,
@@ -88,92 +89,31 @@ const AISettingsModal: React.FC = () => {
     loadSupportedTypes();
   }, []); // 🔥 修復無限循環：只在組件掛載時執行一次
 
-  const searchAvailableModels = async (providerType: string, apiKey?: string, endpoint?: string): Promise<Array<{id: string; name: string}>> => {
+  const searchAvailableModels = async (request: AIModelSearchRequest): Promise<Array<{id: string; name: string}>> => {
     try {
-      // 根據提供者類型設置預設端點
-      let finalEndpoint = endpoint;
-      if (!finalEndpoint) {
-        switch (providerType) {
-          case 'ollama':
-            finalEndpoint = 'http://127.0.0.1:11434';
-            break;
-          case 'openrouter':
-            finalEndpoint = 'https://openrouter.ai/api/v1';
-            break;
-          default:
-            finalEndpoint = undefined; // OpenAI, Gemini, Claude 不需要自定義端點
-            break;
-        }
+      const result = await api.aiProviders.searchModels(request);
+      if (!result.success || !result.models) {
+        throw new Error(result.error || '無法獲取模型列表');
       }
-      
-      // 創建臨時提供者配置來測試連接
-      // 為不同 provider 類型設置有效的預設模型名稱
-      const getDefaultModelName = (type: string): string => {
-        switch (type) {
-          case 'gemini': return 'gemini-2.5-flash';
-          case 'openai': return 'gpt-3.5-turbo';
-          case 'claude': return 'claude-3-sonnet-20240229';
-          case 'openrouter': return 'openai/gpt-3.5-turbo';
-          case 'ollama': return 'llama3.2'; // Ollama 使用常見模型名
-          default: return 'default-model';
-        }
-      };
-      
-      const tempProvider: CreateAIProviderRequest = {
-        name: `temp-${providerType}`,
-        provider_type: providerType,
-        model: getDefaultModelName(providerType),
-        api_key: apiKey,
-        endpoint: finalEndpoint,
-        is_enabled: true,
-      };
-      
-      // 先創建臨時提供者
-      const createResponse = await api.aiProviders.create(tempProvider);
-      
-      if (createResponse.success && createResponse.data) {
-        try {
-          // 測試連接並獲取模型列表
-          const testResult = await api.aiProviders.test(createResponse.data.id);
-          
-          if (testResult.success && testResult.models) {
-            // 轉換模型格式
-            const models = testResult.models.map((model: unknown) => {
-              const modelObj = model as Record<string, unknown>;
-              return {
-                id: String(modelObj.id || modelObj.name || model),
-                name: String(modelObj.name || modelObj.id || model)
-              };
-            });
-            
-            dispatch(addNotification({
-              type: 'success',
-              title: '模型搜尋成功',
-              message: `找到 ${models.length} 個可用模型`,
-              duration: 3000,
-            }));
-            
-            return models;
-          } else {
-            throw new Error(testResult.error || '無法獲取模型列表');
-          }
-        } finally {
-          // 刪除臨時提供者
-          await api.aiProviders.delete(createResponse.data.id);
-        }
-      } else {
-        throw new Error(createResponse.error || '無法創建臨時提供者');
-      }
-      
+      const models = result.models.map((model: unknown) => {
+        const { id, name } = model as { id?: string; name?: string };
+        return { id: String(id || name), name: String(name || id) };
+      });
+      dispatch(addNotification({
+        type: 'success',
+        title: '模型搜尋成功',
+        message: `找到 ${models.length} 個可用模型`,
+        duration: 3000,
+      }));
+      return models;
     } catch (error) {
       log.error('搜尋模型失敗:', error);
       dispatch(addNotification({
         type: 'error',
         title: '模型搜尋失敗',
         message: error instanceof Error ? error.message : '無法搜尋可用模型',
-        duration: 3000,
+        duration: 5000,
       }));
-      
       return [];
     }
   };
@@ -193,11 +133,11 @@ const AISettingsModal: React.FC = () => {
         message: result.success ? `${result.provider_type} 連接成功` : `連接失敗: ${result.error}`,
         duration: 3000,
       }));
-    } catch (_error) {
+    } catch (error) {
       dispatch(addNotification({
         type: 'error',
         title: '測試失敗',
-        message: '無法測試提供者連接',
+        message: error instanceof Error ? error.message : '無法測試提供者連接',
         duration: 3000,
       }));
     }
@@ -241,7 +181,7 @@ const AISettingsModal: React.FC = () => {
       dispatch(addNotification({
         type: 'error',
         title: '模型獲取失敗',
-        message: '獲取模型列表時發生錯誤',
+        message: error instanceof Error ? error.message : '獲取模型列表時發生錯誤',
         duration: 3000,
       }));
     }
@@ -287,7 +227,7 @@ const AISettingsModal: React.FC = () => {
         type: 'error',
         title: '新增失敗',
         message: error instanceof Error ? error.message : '新增 AI 提供者時發生錯誤',
-        duration: 3000,
+        duration: 6000,
       }));
     } finally {
       setIsSubmitting(false);
@@ -333,7 +273,7 @@ const AISettingsModal: React.FC = () => {
         type: 'error',
         title: '更新失敗',
         message: error instanceof Error ? error.message : '更新 AI 提供者時發生錯誤',
-        duration: 3000,
+        duration: 6000,
       }));
     } finally {
       setIsSubmitting(false);
@@ -399,11 +339,11 @@ const AISettingsModal: React.FC = () => {
           setSelectedProvider(remaining.length > 0 ? remaining[0] : null);
         }
       }
-    } catch (_error) {
+    } catch (error) {
       dispatch(addNotification({
         type: 'error',
         title: '刪除失敗',
-        message: '刪除 AI 提供者時發生錯誤',
+        message: error instanceof Error ? error.message : '刪除 AI 提供者時發生錯誤',
         duration: 3000,
       }));
     } finally {
@@ -414,12 +354,12 @@ const AISettingsModal: React.FC = () => {
 
   const getProviderIcon = (type: string): { name: string; variant: 'outline' | 'solid' } => {
     switch (type) {
-      case 'openai': return { name: 'Cpu', variant: 'outline' };
+      case 'openai': return { name: 'CpuChip', variant: 'outline' };
       case 'gemini': return { name: 'Sparkles', variant: 'solid' };
       case 'claude': return { name: 'AcademicCap', variant: 'outline' };
       case 'openrouter': return { name: 'ArrowPath', variant: 'outline' };
       case 'ollama': return { name: 'CommandLine', variant: 'outline' };
-      default: return { name: 'Cpu', variant: 'outline' };
+      default: return { name: 'CpuChip', variant: 'outline' };
     }
   };
 
@@ -447,16 +387,19 @@ const AISettingsModal: React.FC = () => {
       allLoadingStates: isLoadingModels
     });
 
+    const canSearchModels = formData.provider_type === 'ollama' || !!formData.api_key || !!provider?.has_api_key;
+
     const handleSearchModels = async () => {
-      if (formData.provider_type === 'ollama' || formData.api_key) {
+      if (canSearchModels) {
         setIsLoadingModels(prev => ({ ...prev, [formId]: true }));
         
         try {
-          const models = await searchAvailableModels(
-            formData.provider_type, 
-            formData.api_key, 
-            formData.endpoint
-          );
+          const models = await searchAvailableModels({
+            provider_id: provider?.id,
+            provider_type: formData.provider_type,
+            api_key: formData.api_key,
+            endpoint: formData.endpoint,
+          });
           
           log.debug(`獲取到模型列表:`, models);
           
@@ -513,9 +456,9 @@ const AISettingsModal: React.FC = () => {
           <div>
             <label className="block text-gray-300 mb-2">
               API 金鑰
-              {isEdit && !formData.api_key && (
+              {provider?.has_api_key && !formData.api_key && (
                 <span className="text-xs text-gray-400 ml-2">
-                  (已保存，留空保持原有金鑰)
+                  (已存在系統鑰匙圈，留空就不變)
                 </span>
               )}
             </label>
@@ -523,7 +466,7 @@ const AISettingsModal: React.FC = () => {
               type="password"
               value={formData.api_key || ''}
               onChange={(e) => setFormData({ api_key: e.target.value })}
-              placeholder={isEdit ? "留空保持原有金鑰，或輸入新金鑰" : "輸入您的 API 金鑰"}
+              placeholder={provider?.has_api_key ? "留空保持原有金鑰，或輸入新金鑰" : "輸入您的 API 金鑰"}
               className="w-full bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
             />
           </div>
@@ -552,7 +495,7 @@ const AISettingsModal: React.FC = () => {
             <button
               type="button"
               onClick={handleSearchModels}
-              disabled={isSearchingModels || (formData.provider_type !== 'ollama' && !formData.api_key)}
+              disabled={isSearchingModels || !canSearchModels}
               className="btn-secondary text-xs px-3 py-1 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSearchingModels ? (
@@ -734,6 +677,14 @@ const AISettingsModal: React.FC = () => {
                                     return modelName.length > 35 ? `${modelName.substring(0, 32)}...` : modelName;
                                   })()}
                                 </p>
+                                {provider.provider_type !== 'ollama' && !provider.has_api_key && (
+                                  <p className="text-sm text-yellow-400">還沒有金鑰，請按「編輯」輸入</p>
+                                )}
+                                {provider.key_needs_move && (
+                                  <p className="text-sm text-yellow-400">
+                                    金鑰還留在資料庫裡，沒能搬進系統鑰匙圈。下次啟動會再試，也可以按「編輯」重新輸入
+                                  </p>
+                                )}
                               </div>
                             </div>
 
@@ -798,7 +749,6 @@ const AISettingsModal: React.FC = () => {
                                   model: provider.model,
                                   is_enabled: provider.is_enabled,
                                   endpoint: provider.endpoint,
-                                  api_key: undefined, // API key is encrypted in the provider object
                                 })}
                                 className="text-warm-gold hover:text-warm-gold text-sm"
                               >

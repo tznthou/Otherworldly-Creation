@@ -102,9 +102,7 @@ const EPubGenerationModal: React.FC = () => {
       // 自動開啟檔案位置（避免權限問題）
       setTimeout(async () => {
         try {
-          // 獲取檔案所在目錄
-          const folderPath = result.file_path.substring(0, result.file_path.lastIndexOf('/'));
-          await api.system.openExternal(folderPath);
+          await api.system.showInFolder(result.file_path);
           
           dispatch(addNotification({
             type: 'info',

@@ -23,7 +23,7 @@ pub async fn generate_free_illustration_to_temp(
     projectId: Option<String>,
     characterId: Option<String>,
 ) -> Result<Value, String> {
-    log::info!("[TempImageManager] 🎨 免費插畫生成到臨時目錄: {}", prompt);
+    log::info!("[TempImageManager] 🎨 免費插畫生成到臨時目錄");
     
     // 建構 API 請求
     let api_request = ApiGenerationRequest {

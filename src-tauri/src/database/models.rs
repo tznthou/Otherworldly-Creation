@@ -172,7 +172,10 @@ pub struct AIProvider {
     pub id: String,
     pub name: String,
     pub provider_type: String, // ollama, openai, gemini, claude, openrouter
-    pub api_key_encrypted: Option<String>, // 加密後的 API 金鑰
+    /// 金鑰本身不離開後端，畫面只需要知道有沒有設定
+    pub has_api_key: bool,
+    /// 舊版留在資料庫裡、還沒能搬進鑰匙圈
+    pub key_needs_move: bool,
     pub endpoint: Option<String>,
     pub model: String,
     pub is_enabled: bool,
@@ -182,11 +185,11 @@ pub struct AIProvider {
 }
 
 // 新增 AI 提供者的請求結構
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct CreateAIProviderRequest {
     pub name: String,
     pub provider_type: String,
-    pub api_key: Option<String>, // 未加密的 API 金鑰
+    pub api_key: Option<String>,
     pub endpoint: Option<String>,
     pub model: String,
     pub is_enabled: Option<bool>,
@@ -194,11 +197,12 @@ pub struct CreateAIProviderRequest {
 }
 
 // 更新 AI 提供者的請求結構
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct UpdateAIProviderRequest {
     pub id: String,
     pub name: Option<String>,
-    pub api_key: Option<String>, // 未加密的 API 金鑰
+    /// None 表示不變，空字串表示清除
+    pub api_key: Option<String>,
     pub endpoint: Option<String>,
     pub model: Option<String>,
     pub is_enabled: Option<bool>,

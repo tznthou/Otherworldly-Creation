@@ -283,11 +283,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
   // 準備數據
   const selectedImageIdsArray = Array.from(selectedImages);
   const availableImages = filteredIllustrations.map(item => {
-    // 🔧 智能 URL 偵測：區分 HTTP URL 和本地路徑
-    const isValidHttpUrl = item.image_url && /^https?:\/\//.test(item.image_url);
-    const imageUrl = isValidHttpUrl
-      ? item.image_url
-      : (item.full_path ? convertFileSrc(item.full_path) : '');
+    const imageUrl = item.full_path ? convertFileSrc(item.full_path) : '';
 
     // 🔍 圖片路徑診斷 - 使用結構化日誌 (v1.3.3)
     logger.imageDebug('GalleryTab', '生成 availableImages', {
@@ -406,7 +402,6 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
               {/* 圖像區域 */}
               <div className="flex-1 p-6 pb-0">
                 <SafeImage
-                  imageUrl={previewImage.image_url}
                   localFilePath={previewImage.full_path || previewImage.image_path}
                   alt={previewImage.original_prompt}
                   className="w-full h-full object-contain max-h-[60vh] rounded"

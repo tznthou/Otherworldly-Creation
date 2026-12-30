@@ -19,14 +19,11 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'guide' | 'manage'>('guide');
   const [apiToken, setApiToken] = useState('');
-  const [userName, setUserName] = useState('');
   const [tokenTier, setTokenTier] = useState<'seed' | 'flower' | 'nectar'>('seed');
   const [loading, setLoading] = useState(false);
   const [testResult, setTestResult] = useState<{
     valid: boolean;
     message: string;
-    tier_access: string;
-    error_details?: string;
   } | null>(null);
 
   // 層級配置信息
@@ -81,8 +78,6 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
       const testResponse = await api.invoke('test_pollinations_token', { token: apiToken }) as {
         valid: boolean;
         message: string;
-        tier_access: string;
-        error_details?: string;
       };
       setTestResult(testResponse);
 
@@ -90,16 +85,14 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
         // 儲存 token
         await api.invoke('save_pollinations_token', {
           token: apiToken,
-          userName: userName || undefined,
           tokenTier
         });
 
         alert('API Token 已成功儲存！');
         setApiToken('');
-        setUserName('');
         onAuthUpdate?.();
       } else {
-        alert(`Token 無效: ${testResponse.message}`);
+        alert(`Token 沒有通過測試: ${testResponse.message}`);
       }
     } catch (error) {
       log.error('儲存 token 失敗:', error);
@@ -325,19 +318,6 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
 
                   <div>
                     <label className="block text-sm font-medium text-text-secondary mb-2">
-                      用戶名稱 (可選)
-                    </label>
-                    <input
-                      type="text"
-                      value={userName}
-                      onChange={(e) => setUserName(e.target.value)}
-                      placeholder="用於識別的名稱"
-                      className="w-full px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 rounded-lg text-white placeholder-cosmic-400 focus:ring-2 focus:ring-gold-500 focus:border-transparent"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-text-secondary mb-2">
                       Token 層級
                     </label>
                     <select
@@ -388,18 +368,7 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
                     <span className="mr-2">{testResult.valid ? '✅' : '❌'}</span>
                     Token 測試結果
                   </h4>
-                  <p className="text-text-secondary text-sm mb-2">{testResult.message}</p>
-                  <p className="text-text-secondary/80 text-xs">
-                    存取層級: {testResult.tier_access}
-                  </p>
-                  {testResult.error_details && (
-                    <details className="mt-2">
-                      <summary className="text-xs text-text-secondary/80 cursor-pointer">詳細錯誤信息</summary>
-                      <pre className="text-xs text-red-400 mt-1 bg-bg-light/50 backdrop-blur-sm/50 p-2 rounded overflow-x-auto">
-                        {testResult.error_details}
-                      </pre>
-                    </details>
-                  )}
+                  <p className="text-text-secondary text-sm">{testResult.message}</p>
                 </div>
               )}
 
@@ -410,7 +379,7 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
                   使用提示
                 </h4>
                 <ul className="text-text-secondary text-sm space-y-1">
-                  <li>• API Token 會被加密儲存在本機資料庫中</li>
+                  <li>• API Token 存在作業系統的鑰匙圈，不會寫進作品資料庫或備份</li>
                   <li>• 儲存前會自動測試 Token 的有效性</li>
                   <li>• 設定 Token 後，系統會自動啟用 Kontext 等高級模型</li>
                   <li>• 如需更換 Token，直接輸入新的即可覆蓋舊的</li>

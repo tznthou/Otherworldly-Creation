@@ -8,6 +8,7 @@ use super::r#trait::{
     AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
 };
 use super::security::SecurityUtils;
+use crate::services::http;
 
 /// 檢測是否為 GPT-5 系列模型（需要特殊參數處理）
 fn is_gpt5_model(model: &str) -> bool {
@@ -106,10 +107,7 @@ impl OpenRouterProvider {
             .ok_or_else(|| anyhow!("OpenRouter 需要 API 金鑰"))?
             .clone();
 
-        let client = Client::builder()
-            .timeout(Duration::from_secs(300))
-            .build()
-            .map_err(|e| anyhow!("建立 HTTP 客戶端失敗: {}", e))?;
+        let client = http::client(Duration::from_secs(300)).map_err(|e| anyhow!(e))?;
 
         let endpoint = config.endpoint
             .clone()
@@ -129,23 +127,18 @@ impl OpenRouterProvider {
         T: for<'de> Deserialize<'de>,
     {
         let url = format!("{}{}", self.endpoint, endpoint);
-        log::debug!("[OpenRouterProvider] 發送GET請求到: {}, API金鑰: {}", url, SecurityUtils::mask_api_key(&self.api_key));
         
-        let response = self.client
+        let request = self.client
             .get(&url)
             .header("Authorization", format!("Bearer {}", self.api_key))
             .header("Content-Type", "application/json")
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            Err(anyhow!("OpenRouter API 錯誤 {}: {}", status, error_text))
+            Err(anyhow!("OpenRouter API 錯誤 {}: {}", status, http::error_excerpt(&response_body, Some(&self.api_key))))
         }
     }
 
@@ -155,26 +148,21 @@ impl OpenRouterProvider {
         T: for<'de> Deserialize<'de>,
     {
         let url = format!("{}{}", self.endpoint, endpoint);
-        log::debug!("[OpenRouterProvider] 發送POST請求到: {}, API金鑰: {}", url, SecurityUtils::mask_api_key(&self.api_key));
         
-        let response = self.client
+        let request = self.client
             .post(&url)
             .header("Authorization", format!("Bearer {}", self.api_key))
             .header("Content-Type", "application/json")
             .header("HTTP-Referer", "https://genesis-chronicle.app") // OpenRouter 要求
             .header("X-Title", "Genesis Chronicle") // OpenRouter 要求
             .json(body)
-            .timeout(self.timeout)
-            .send()
-            .await?;
+            .timeout(self.timeout);
+        let (status, response_body) = http::exchange(request).await.map_err(|e| anyhow!(e))?;
 
-        if response.status().is_success() {
-            let data = response.json::<T>().await?;
-            Ok(data)
+        if status.is_success() {
+            http::parse_json(&response_body).map_err(|e| anyhow!(e))
         } else {
-            let status = response.status();
-            let error_text = response.text().await.unwrap_or_default();
-            Err(anyhow!("OpenRouter API 錯誤 {}: {}", status, error_text))
+            Err(anyhow!("OpenRouter API 錯誤 {}: {}", status, http::error_excerpt(&response_body, Some(&self.api_key))))
         }
     }
 
@@ -314,7 +302,7 @@ impl AIProvider for OpenRouterProvider {
         SecurityUtils::validate_generation_params(&request.params)?;
         SecurityUtils::validate_prompt_content(&request.prompt, request.system_prompt.as_deref())?;
         
-        log::info!("[OpenRouterProvider] 🚀 開始生成文本，模型: {}, API金鑰: {}", request.model, SecurityUtils::mask_api_key(&self.api_key));
+        log::info!("[OpenRouterProvider] 🚀 開始生成文本，模型: {}", request.model);
         log::info!("[OpenRouterProvider] 🔍 請求參數: temperature={}, max_tokens={}, prompt長度={}", 
             request.params.temperature, request.params.max_tokens, request.prompt.len());
         
@@ -436,7 +424,6 @@ impl AIProvider for OpenRouterProvider {
         };
 
         // 🔥 新增：記錄完整請求以便調試
-        log::debug!("[OpenRouterProvider] 📤 發送請求: {}", serde_json::to_string(&openrouter_request).unwrap_or_default());
 
         let response = self.make_post_request::<OpenRouterResponse>("/chat/completions", &openrouter_request).await?;
         
@@ -448,7 +435,7 @@ impl AIProvider for OpenRouterProvider {
                 choice.message.content.len(), choice.finish_reason);
             // 🔥 新增：如果內容為空，記錄詳細信息
             if choice.message.content.trim().is_empty() {
-                log::error!("[OpenRouterProvider] ❌ 模型 {} 返回空內容！choice 詳情: {:?}", formatted_model, choice);
+                log::error!("[OpenRouterProvider] ❌ 模型 {} 返回空內容", formatted_model);
             }
         }
         

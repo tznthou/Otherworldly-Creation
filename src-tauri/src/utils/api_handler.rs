@@ -100,18 +100,19 @@ impl PollinationsApiHandler {
     pub async fn initialize_service() -> Result<PollinationsApiService, String> {
         // 嘗試獲取 API token 以支援高級模型
         let api_token = crate::commands::pollinations_auth::get_active_pollinations_token()
-            .await
-            .ok()
-            .flatten();
+            .unwrap_or_else(|e| {
+                log::warn!("[ApiHandler] 讀不到 Pollinations token，改用匿名存取: {}", e);
+                None
+            });
         
         if let Some(token) = api_token {
             log::info!("[ApiHandler] 🔐 使用認證token，可存取Seed/Flower/Nectar層級模型");
             PollinationsApiService::with_token(token)
-                .map_err(|e| format!("認證API服務初始化失敗: {:?}", e))
+                .map_err(|e| format!("認證API服務初始化失敗: {}", e))
         } else {
             log::info!("[ApiHandler] 🌐 使用匿名存取，僅限基礎模型");
             PollinationsApiService::new()
-                .map_err(|e| format!("基礎API服務初始化失敗: {:?}", e))
+                .map_err(|e| format!("基礎API服務初始化失敗: {}", e))
         }
     }
 
@@ -161,9 +162,10 @@ impl PollinationsApiHandler {
     pub async fn get_fallback_models(primary_model: PollinationsModel) -> Vec<PollinationsModel> {
         // 檢查是否有認證 token
         let has_token = crate::commands::pollinations_auth::get_active_pollinations_token()
-            .await
-            .ok()
-            .flatten()
+            .unwrap_or_else(|e| {
+                log::warn!("[ApiHandler] 讀不到 Pollinations token，改用匿名存取: {}", e);
+                None
+            })
             .is_some();
 
         if has_token {
@@ -187,7 +189,7 @@ impl PollinationsApiHandler {
 
     /// 生成圖片（帶備用機制）
     pub async fn generate_with_fallback(request: ApiGenerationRequest) -> ApiGenerationResult {
-        log::info!("[ApiHandler] 🎨 開始生成圖片: {}", request.prompt);
+        log::info!("[ApiHandler] 🎨 開始生成圖片");
         
         // 基本驗證
         if request.prompt.trim().is_empty() {
@@ -250,7 +252,7 @@ impl PollinationsApiHandler {
                     );
                 },
                 Err(e) => {
-                    let error_msg = format!("{:?} 模型失敗: {:?}", model, e);
+                    let error_msg = format!("{:?} 模型失敗: {}", model, e);
                     errors.push(error_msg.clone());
                     log::warn!("[ApiHandler] ⚠️ {}", error_msg);
                     continue;
@@ -299,9 +301,9 @@ impl PollinationsApiHandler {
                 );
             },
             Err(e) => {
-                let error_msg = format!("API預設模型也失敗: {:?}", e);
+                let error_msg = format!("API預設模型也失敗: {}", e);
                 errors.push(error_msg);
-                log::error!("[ApiHandler] ❌ API預設模型也失敗: {:?}", e);
+                log::error!("[ApiHandler] ❌ API預設模型也失敗: {}", e);
             }
         }
 

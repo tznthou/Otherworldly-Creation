@@ -57,7 +57,6 @@ const CreateTab: React.FC<CreateTabProps> = ({ className = '' }) => {
   // 插畫服務配置
   const {
     illustrationProvider,
-    apiKey,
     serviceDisplayName,
     globalColorMode,
   } = useIllustrationService();
@@ -302,7 +301,6 @@ const CreateTab: React.FC<CreateTabProps> = ({ className = '' }) => {
           result = await illustrationAPI.generateGeminiIllustration({
             prompt: enhancedPrompt,
             provider: illustrationProvider,
-            apiKey: apiKey,
             width: 1024,
             height: 1024,
             style: artStyle,
@@ -314,7 +312,6 @@ const CreateTab: React.FC<CreateTabProps> = ({ className = '' }) => {
           result = await illustrationAPI.generateGeminiIllustration({
             prompt: enhancedPrompt,
             provider: 'gemini-flash', // 🔧 修復：OpenRouter 對應到 gemini-flash 配置
-            apiKey: apiKey,
             width: 1024,
             height: 1024,
             style: artStyle,
@@ -467,7 +464,7 @@ const CreateTab: React.FC<CreateTabProps> = ({ className = '' }) => {
       dispatch(setError(friendlyError));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchRequests, currentProject, dispatch, artStyle, illustrationProvider, apiKey, serviceDisplayName, globalColorMode, generateSmartSeed]);
+  }, [batchRequests, currentProject, dispatch, artStyle, illustrationProvider, serviceDisplayName, globalColorMode, generateSmartSeed]);
 
   // 移除批次請求
   const handleRemoveBatchRequest = useCallback((requestId: string) => {
@@ -1044,7 +1041,6 @@ const CreateTab: React.FC<CreateTabProps> = ({ className = '' }) => {
                       <div key={image.id} className="aspect-square bg-bg-dark/80/50 rounded border border-warm-gold/10 p-2 overflow-hidden">
                         <div className="w-full h-full relative rounded">
                           <SafeImage
-                            imageUrl={image.image_url}
                             localFilePath={image.temp_path}
                             alt={`生成的插畫 - ${image.prompt?.slice(0, 50) || 'AI插畫'}`}
                             className="w-full h-full object-cover rounded"

@@ -22,7 +22,6 @@ interface ServiceConfigurationPanelProps {
     colorMode: ColorMode;
     pollinationsModel?: PollinationsModel;
     pollinationsStyle?: PollinationsStyle;
-    apiKey: string;
     isValid: boolean;
   }) => void;
   showBillingWarning?: boolean;
@@ -60,9 +59,7 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
     globalColorMode,
     setGlobalColorMode,
 
-    // API Key 狀態檢查
-    isApiKeyLoaded,
-    apiKeySource,
+    hasApiKey,
 
     // 功能
     validateConfiguration,
@@ -90,24 +87,12 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
 
   // 移除功能開關相關代碼，簡化邏輯
 
-  // 簡化的 Pollinations Token 檢查 - 只在需要時載入，避免無限迴圈
   useEffect(() => {
-    if (illustrationProvider === 'pollinations') {
-      const checkPollinationsToken = async () => {
-        try {
-          const response = await api.invoke('get_pollinations_token') as string | null;
-          setHasPollinationsToken(!!response);
-          if (response && !pollinationsTokenInput) {
-            setPollinationsTokenInput(response);
-          }
-        } catch (error) {
-          log.warn('無法檢查 Pollinations Token:', error);
-          setHasPollinationsToken(false);
-        }
-      };
-      checkPollinationsToken();
-    }
-  }, [illustrationProvider, pollinationsTokenInput]); // 只在選擇 Pollinations 時檢查
+    if (illustrationProvider !== 'pollinations') return;
+    api.invoke('get_pollinations_token_info')
+      .then(info => setHasPollinationsToken(!!info))
+      .catch(error => log.warn('無法檢查 Pollinations Token:', error));
+  }, [illustrationProvider]);
 
   // 配置變更回調
   React.useEffect(() => {
@@ -118,7 +103,6 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
         colorMode: globalColorMode,
         pollinationsModel: illustrationProvider === 'pollinations' ? pollinationsModel : undefined,
         pollinationsStyle: illustrationProvider === 'pollinations' ? pollinationsStyle : undefined,
-        apiKey: '', // 不在此處管理 API Key
         isValid: validation.isValid
       });
     }
@@ -164,28 +148,6 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
     dispatch(openModal('aiSettings'));
   };
 
-  // 簡化的 Pollinations Token 操作
-  const handleLoadPollinationsToken = async () => {
-    setIsPollinationsLoading(true);
-    try {
-      const response = await api.invoke('get_pollinations_token') as string | null;
-      if (response) {
-        setPollinationsTokenInput(response);
-        setHasPollinationsToken(true);
-        debugLog('✅ 載入 Pollinations API Token 成功');
-      } else {
-        setPollinationsTokenInput('');
-        setHasPollinationsToken(false);
-        debugLog('ℹ️ 未找到已儲存的 Pollinations API Token');
-      }
-    } catch (error) {
-      log.error('❌ 載入 Pollinations Token 失敗:', error);
-      setHasPollinationsToken(false);
-    } finally {
-      setIsPollinationsLoading(false);
-    }
-  };
-
   const handleSavePollinationsToken = async () => {
     if (!pollinationsTokenInput.trim()) {
       alert('請輸入 API Token');
@@ -196,10 +158,10 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
     try {
       await api.invoke('save_pollinations_token', {
         token: pollinationsTokenInput.trim(),
-        userName: 'user',
         tokenTier: 'seed'
       });
       setHasPollinationsToken(true);
+      setPollinationsTokenInput('');
       debugLog('✅ Pollinations API Token 儲存成功');
       alert('API Token 已成功儲存！');
     } catch (error) {
@@ -450,16 +412,16 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
                   type="password"
                   value={pollinationsTokenInput}
                   onChange={(e) => setPollinationsTokenInput(e.target.value)}
-                  placeholder="輸入 Pollinations API Token"
+                  placeholder={hasPollinationsToken ? '已存在系統鑰匙圈，輸入新的可以取代' : '輸入 Pollinations API Token'}
                   disabled={isPollinationsLoading}
                   className="flex-1 p-2 bg-gray-800 border border-gray-600 rounded text-white text-sm focus:outline-none focus:ring-2 focus:ring-green-500 disabled:opacity-50"
                 />
                 <button
-                  onClick={pollinationsTokenInput.trim() ? handleSavePollinationsToken : handleLoadPollinationsToken}
-                  disabled={isPollinationsLoading}
+                  onClick={handleSavePollinationsToken}
+                  disabled={isPollinationsLoading || !pollinationsTokenInput.trim()}
                   className="px-3 py-2 bg-green-600 hover:bg-green-500 disabled:opacity-50 text-white text-sm rounded transition-colors"
                 >
-                  {pollinationsTokenInput.trim() ? '儲存' : '載入'}
+                  儲存
                 </button>
                 <button
                   onClick={handleClearPollinationsToken}
@@ -491,9 +453,9 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
               <span className="text-warm-gold font-medium">🔑 API 配置</span>
-              {isApiKeyLoaded && apiKeySource !== 'manual' ? (
+              {hasApiKey ? (
                 <span className="text-green-400 text-sm">
-                  ✅ 已從 {apiKeySource === 'gemini' ? 'Gemini' : 'OpenRouter'} 載入
+                  ✅ 金鑰已設定
                 </span>
               ) : (
                 <span className="text-yellow-400 text-sm">⚠️ 需要配置</span>

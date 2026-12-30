@@ -1,7 +1,6 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// AI 生成參數
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,17 +99,14 @@ pub enum ResponseFormat {
     CandidatesArray, // Gemini風格: candidates[0].content.parts[0].text
 }
 
-/// AI 提供者配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// AI 提供者配置。帶著金鑰，所以不能印出來也不能序列化。
+#[derive(Clone)]
 pub struct ProviderConfig {
-    pub id: String,
-    pub name: String,
     pub provider_type: String,
     pub api_key: Option<String>,
     pub endpoint: Option<String>,
     pub model: String,
     pub is_enabled: bool,
-    pub settings: HashMap<String, serde_json::Value>,
 }
 
 /// AI 提供者統一介面

@@ -13,49 +13,13 @@ impl SecurityConstants {
     pub const MAX_TOP_P: f64 = 1.0;
     pub const MIN_PENALTY: f64 = -2.0;
     pub const MAX_PENALTY: f64 = 2.0;
-    
-    // API 金鑰顯示配置
-    pub const API_KEY_VISIBLE_PREFIX: usize = 4;
-    pub const API_KEY_VISIBLE_SUFFIX: usize = 4;
-    pub const API_KEY_MIN_LENGTH_TO_MASK: usize = 10;
+
 }
 
 /// 安全工具集合
 pub struct SecurityUtils;
 
 impl SecurityUtils {
-    /// 遮蔽 API 金鑰，用於安全日誌記錄
-    /// 
-    /// # Examples
-    ///
-    /// 這段標成 text 而不是可執行的 doctest —— doctest 以外部 crate 的身分編譯，
-    /// 而 `lib.rs` 的 `mod services` 是私有的，範例裡的型別根本進不了 scope。
-    /// 實際行為由 `tests::test_api_key_masking` 驗證，斷言與這裡一致。
-    ///
-    /// ```text
-    /// let masked = SecurityUtils::mask_api_key("sk-1234567890abcdef");
-    /// assert_eq!(masked, "sk-1...cdef");
-    /// ```
-    pub fn mask_api_key(api_key: &str) -> String {
-        if api_key.len() < SecurityConstants::API_KEY_MIN_LENGTH_TO_MASK {
-            // 太短的金鑰完全遮蔽
-            return "*".repeat(api_key.len());
-        }
-        
-        let prefix_len = SecurityConstants::API_KEY_VISIBLE_PREFIX.min(api_key.len() / 3);
-        let suffix_len = SecurityConstants::API_KEY_VISIBLE_SUFFIX.min(api_key.len() / 3);
-        
-        if prefix_len + suffix_len >= api_key.len() {
-            return "*".repeat(api_key.len());
-        }
-        
-        format!(
-            "{}...{}",
-            &api_key[..prefix_len],
-            &api_key[api_key.len() - suffix_len..]
-        )
-    }
-    
     /// 驗證 AI 生成參數的安全性和合法性
     pub fn validate_generation_params(params: &super::r#trait::AIGenerationParams) -> Result<()> {
         // 驗證 temperature
@@ -149,42 +113,11 @@ impl SecurityUtils {
         Ok(())
     }
     
-    /// 清理錯誤訊息中的敏感資訊
-    pub fn sanitize_error_message(error_msg: &str, api_key: &str) -> String {
-        let mut sanitized = error_msg.to_string();
-        
-        // 移除完整的 API 金鑰
-        sanitized = sanitized.replace(api_key, &Self::mask_api_key(api_key));
-        
-        // 移除其他可能的敏感模式
-        let sensitive_patterns = [
-            (r"Bearer [A-Za-z0-9_-]+", "Bearer [MASKED]"),
-            (r#"api[_-]?key['"]?\s*[:=]\s*['"]?[A-Za-z0-9_-]+"#, "api_key: [MASKED]"),
-            (r"sk-[A-Za-z0-9_-]+", "[API_KEY_MASKED]"),
-            (r#"password['"]?\s*[:=]\s*['"]?[^\s'"]+"#, "password: [MASKED]"),
-        ];
-        
-        for (pattern, replacement) in sensitive_patterns {
-            if let Ok(regex) = regex::Regex::new(pattern) {
-                sanitized = regex.replace_all(&sanitized, replacement).to_string();
-            }
-        }
-        
-        sanitized
-    }
-    
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
-    #[test]
-    fn test_api_key_masking() {
-        assert_eq!(SecurityUtils::mask_api_key("sk-1234567890abcdef"), "sk-1...cdef");
-        assert_eq!(SecurityUtils::mask_api_key("short"), "*****");
-        assert_eq!(SecurityUtils::mask_api_key(""), "");
-    }
     
     #[test]
     fn test_parameter_validation() {

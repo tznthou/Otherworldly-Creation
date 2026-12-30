@@ -16,12 +16,6 @@ export type IllustrationProvider =
 export type PollinationsModel = 'flux' | 'gptimage' | 'kontext' | 'sdxl';
 export type PollinationsStyle = 'anime' | 'realistic' | 'fantasy' | 'watercolor' | 'digital_art';
 export type ColorMode = 'color' | 'manga' | 'sketch';
-export type ApiKeySource = 'manual' | 'gemini' | 'openrouter';
-
-export interface UseIllustrationServiceOptions {
-  defaultProvider?: IllustrationProvider;
-  autoLoadApiKey?: boolean;
-}
 
 export interface UseIllustrationServiceReturn {
   // 服務配置
@@ -38,16 +32,10 @@ export interface UseIllustrationServiceReturn {
   globalColorMode: ColorMode;
   setGlobalColorMode: (mode: ColorMode) => void;
   
-  // API Key 管理
-  apiKey: string;
-  setApiKey: (key: string) => void;
-  apiKeySource: ApiKeySource;
-  setApiKeySource: (source: ApiKeySource) => void;
-  isApiKeyLoaded: boolean;
+  /** 目前選的服務有沒有設定金鑰。金鑰本身留在後端 */
+  hasApiKey: boolean;
   
   // 功能函數
-  loadApiKeyFromProviders: () => Promise<void>;
-  clearApiKey: () => void;
   validateConfiguration: () => { isValid: boolean; errors: string[] };
   detectAvailableServices: () => Promise<{
     availableServices: IllustrationProvider[];
@@ -68,19 +56,12 @@ export interface UseIllustrationServiceReturn {
  * 功能：
  * - 管理插畫服務提供商選擇
  * - 配置 Pollinations 和 Imagen 參數
- * - 自動載入和管理 API Key
+ * - 檢查需要的金鑰設定了沒
  * - 服務配置驗證
  * 
- * @param options 配置選項
  * @returns 插畫服務相關狀態和函數
  */
-export const useIllustrationService = (
-  options: UseIllustrationServiceOptions = {}
-): UseIllustrationServiceReturn => {
-  const { 
-    autoLoadApiKey = true 
-  } = options;
-
+export const useIllustrationService = (): UseIllustrationServiceReturn => {
   const dispatch = useDispatch<AppDispatch>();
   const currentProject = useSelector((state: RootState) => state.projects.currentProject);
   
@@ -99,100 +80,9 @@ export const useIllustrationService = (
   // 通用配置
   const [globalColorMode, setGlobalColorMode] = useState<ColorMode>('color');
   
-  // API Key 狀態
-  const [apiKey, setApiKeyState] = useState<string>('');
-  const [apiKeySource, setApiKeySource] = useState<ApiKeySource>('manual');
-  const [isApiKeyLoaded, setIsApiKeyLoaded] = useState(false);
-
-  // API Key 設定（帶來源追蹤）
-  const setApiKey = useCallback((key: string) => {
-    setApiKeyState(key);
-    if (key && apiKeySource === 'manual') {
-      // 如果手動設定，更新來源
-      setApiKeySource('manual');
-    }
-  }, [apiKeySource]);
-
-  // 從 AI Providers 載入 API Key（修復閉包陷阱問題）
-  const loadApiKeyFromProviders = useCallback(async (targetProvider?: IllustrationProvider) => {
-    if (!currentProject) {
-      log.debug('⚠️ 沒有當前專案，跳過 API Key 載入');
-      return;
-    }
-
-    const providerToUse = targetProvider || illustrationProvider;
-    log.debug(`🔑 開始為 ${providerToUse} 載入 API Key...`);
-
-    try {
-      const response = await api.aiProviders.getAll();
-
-      if (!response.success || !response.providers) {
-        log.debug('❌ 無法獲取 AI Providers');
-        return;
-      }
-
-      // 根據當前選擇的服務載入對應的 API key
-      if (providerToUse === 'gemini') {
-        // Gemini：使用 Gemini API key
-        const geminiProvider = response.providers.find((p) =>
-          p.provider_type === 'gemini' && p.is_enabled && p.api_key_encrypted
-        );
-
-        if (geminiProvider?.api_key_encrypted) {
-          try {
-            const decodedApiKey = atob(geminiProvider.api_key_encrypted);
-            setApiKeyState(decodedApiKey);
-            setApiKeySource('gemini');
-            setIsApiKeyLoaded(true);
-            log.debug('✅ 成功載入 Gemini API Key');
-            return;
-          } catch (error) {
-            log.error('❌ 解碼 Gemini API Key 失敗:', error);
-          }
-        }
-      } else if (providerToUse === 'openrouter') {
-        // OpenRouter：使用 OpenRouter API key
-        const openrouterProvider = response.providers.find((p) =>
-          p.provider_type === 'openrouter' && p.is_enabled && p.api_key_encrypted
-        );
-
-        if (openrouterProvider?.api_key_encrypted) {
-          try {
-            const decodedApiKey = atob(openrouterProvider.api_key_encrypted);
-            setApiKeyState(decodedApiKey);
-            setApiKeySource('openrouter');
-            setIsApiKeyLoaded(true);
-            log.debug('✅ 成功載入 OpenRouter API Key (用於 Gemini 2.5 Flash Image Preview)');
-            return;
-          } catch (error) {
-            log.error('❌ 解碼 OpenRouter API Key 失敗:', error);
-          }
-        }
-      } else {
-        // Pollinations：無需 API key，嘗試載入 Gemini API key 作為預設
-        const geminiProvider = response.providers.find((p) =>
-          p.provider_type === 'gemini' && p.is_enabled && p.api_key_encrypted
-        );
-
-        if (geminiProvider?.api_key_encrypted) {
-          try {
-            const decodedApiKey = atob(geminiProvider.api_key_encrypted);
-            setApiKeyState(decodedApiKey);
-            setApiKeySource('gemini');
-            setIsApiKeyLoaded(true);
-            log.debug('✅ 成功載入 Gemini API Key');
-            return;
-          } catch (error) {
-            log.error('❌ 解碼 Gemini API Key 失敗:', error);
-          }
-        }
-      }
-
-      log.debug('⚠️ 沒有找到可用的 API Key');
-    } catch (error) {
-      log.error('❌ 載入 API Key 失敗:', error);
-    }
-  }, [currentProject, illustrationProvider]); // 保持 illustrationProvider 依賴，但通過參數傳遞避免閉包陷阱
+  const [hasApiKey, setHasApiKey] = useState(false);
+  // 使用者可能在 AI 設定視窗裡新增或刪除金鑰，關掉視窗後要重新檢查
+  const isEditingProviders = useSelector((state: RootState) => state.ui.modals.aiSettings);
 
   // 智能API檢測 - 分析可用的插畫服務
   const detectAvailableServices = useCallback(async () => {
@@ -227,10 +117,10 @@ export const useIllustrationService = (
 
       // 檢查 Gemini 提供者
       const geminiProvider = response.providers.find((p) =>
-        p.provider_type === 'gemini' && p.is_enabled && p.api_key_encrypted
+        p.provider_type === 'gemini' && p.is_enabled && p.has_api_key
       );
 
-      if (geminiProvider?.api_key_encrypted) {
+      if (geminiProvider) {
         availableServices.push('gemini');
         serviceCapabilities.gemini = {
           isFree: true,
@@ -243,10 +133,10 @@ export const useIllustrationService = (
 
       // 檢查 OpenRouter 提供者
       const openrouterProvider = response.providers.find((p) =>
-        p.provider_type === 'openrouter' && p.is_enabled && p.api_key_encrypted
+        p.provider_type === 'openrouter' && p.is_enabled && p.has_api_key
       );
 
-      if (openrouterProvider?.api_key_encrypted) {
+      if (openrouterProvider) {
         availableServices.push('openrouter');
         serviceCapabilities.openrouter = {
           isFree: false,
@@ -274,15 +164,7 @@ export const useIllustrationService = (
         }
       };
     }
-  }, [currentProject]);
-
-  // 清空 API Key
-  const clearApiKey = useCallback(() => {
-    setApiKeyState('');
-    setApiKeySource('manual');
-    setIsApiKeyLoaded(false);
-    log.debug('🗑️ 已清空 API Key');
-  }, []);
+  }, [currentProject, isEditingProviders]);
 
   // 配置驗證
   const validateConfiguration = useCallback(() => {
@@ -290,7 +172,7 @@ export const useIllustrationService = (
 
     // 檢查需要 API Key 的服務
     const needsApiKey = ['gemini', 'openrouter'].includes(illustrationProvider);
-    if (needsApiKey && !apiKey.trim()) {
+    if (needsApiKey && !hasApiKey) {
       const displayName = illustrationProvider === 'gemini' ? 'Gemini Flash' : 'OpenRouter';
       errors.push(`${displayName} 需要 API Key`);
     }
@@ -299,7 +181,7 @@ export const useIllustrationService = (
       isValid: errors.length === 0,
       errors
     };
-  }, [illustrationProvider, apiKey]);
+  }, [illustrationProvider, hasApiKey]);
 
   // 計算值
   const isPollinationsFree = illustrationProvider === 'pollinations';
@@ -353,33 +235,25 @@ export const useIllustrationService = (
     }
     
     if (requiresApiKey) {
-      parts.push(`API Key: ${apiKey ? '已設定' : '未設定'}`);
+      parts.push(`API Key: ${hasApiKey ? '已設定' : '未設定'}`);
     }
     
     return parts.join(' | ');
-  }, [serviceDisplayName, globalColorMode, illustrationProvider, pollinationsModel, pollinationsStyle, requiresApiKey, apiKey]);
+  }, [serviceDisplayName, globalColorMode, illustrationProvider, pollinationsModel, pollinationsStyle, requiresApiKey, hasApiKey]);
 
-  // 專案或服務改變時載入一次。結果不能當成觸發條件：
-  // 找不到金鑰時狀態會回到「未載入」，那會讓它無止盡地重試。
   useEffect(() => {
-    if (!autoLoadApiKey || !currentProject) return;
-    setIsApiKeyLoaded(false);
-    loadApiKeyFromProviders(illustrationProvider);
-  }, [autoLoadApiKey, currentProject, illustrationProvider, loadApiKeyFromProviders]);
-
-  // 調試資訊
-  useEffect(() => {
-    if (process.env.NODE_ENV === 'development') {
-      log.debug('🐛 [useIllustrationService] Debug Info:');
-      log.debug('   🎨 Provider:', illustrationProvider);
-      log.debug('   🤖 Model:', pollinationsModel);
-      log.debug('   🎭 Style:', pollinationsStyle);
-      log.debug('   🌈 Color Mode:', globalColorMode);
-      log.debug('   🔑 API Key Source:', apiKeySource);
-      log.debug('   ✅ API Key Loaded:', isApiKeyLoaded);
-      log.debug('   🔐 Has API Key:', !!apiKey);
-    }
-  }, [illustrationProvider, pollinationsModel, pollinationsStyle, globalColorMode, apiKeySource, isApiKeyLoaded, apiKey]);
+    if (isEditingProviders) return;
+    let isCurrent = true;
+    api.aiProviders.getAll()
+      .then(({ providers = [] }) => {
+        if (!isCurrent) return;
+        setHasApiKey(providers.some(p =>
+          p.provider_type === illustrationProvider && p.is_enabled && p.has_api_key
+        ));
+      })
+      .catch(error => log.warn('無法檢查金鑰設定:', error));
+    return () => { isCurrent = false; };
+  }, [illustrationProvider, isEditingProviders]);
 
   return {
     // 服務配置
@@ -396,16 +270,9 @@ export const useIllustrationService = (
     globalColorMode,
     setGlobalColorMode,
     
-    // API Key 管理
-    apiKey,
-    setApiKey,
-    apiKeySource,
-    setApiKeySource,
-    isApiKeyLoaded,
+    hasApiKey,
     
     // 功能函數
-    loadApiKeyFromProviders,
-    clearApiKey,
     validateConfiguration,
     detectAvailableServices,
     

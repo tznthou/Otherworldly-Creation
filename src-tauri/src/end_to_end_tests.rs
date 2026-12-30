@@ -10,6 +10,8 @@ use rusqlite::Connection;
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
+use crate::commands::ai_providers::{delete_ai_provider, get_ai_providers};
+use crate::commands::epub::delete_epub_export;
 use crate::commands::chapter::get_chapters_by_project_id;
 use crate::commands::database::{backup_database, incremental_vacuum, restore_database};
 use crate::commands::illustration::free_generation::get_illustration_history;
@@ -24,7 +26,12 @@ use crate::commands::illustration::temp_image_manager::{add_to_collection_with_d
 use crate::commands::pdf_chrome::{create_html_content, PdfOptionsChrome};
 use crate::commands::system::{get_image_path, read_image_as_base64};
 use crate::database::{connection, get_db, init_database, migrations};
+use crate::services::key_store::{provider_account, system_store};
 use crate::utils::{app_paths, path_utils};
+
+const KEY: &str = "fake-key-kept-1111";
+const OTHER_KEY: &str = "fake-key-deleted-2222";
+const ANCIENT_KEY: &str = "fake-key-ancient";
 
 fn titles(conn: &Connection) -> Vec<String> {
     conn.prepare("SELECT title FROM chapters ORDER BY order_index")
@@ -66,6 +73,19 @@ fn leave_previous_version_database() {
         content = r#"[{"type":"paragraph","children":[{"text":"很久以前"}]}]"#
     ))
     .unwrap();
+    // 舊版把金鑰用 base64 放在資料庫裡
+    for (id, key) in [("kept", KEY), ("deleted", OTHER_KEY)] {
+        conn.execute(
+            "INSERT INTO ai_providers (id, name, provider_type, api_key_encrypted, model)
+             VALUES (?1, ?1, 'openai', ?2, 'm')",
+            [id, &STANDARD.encode(key)],
+        )
+        .unwrap();
+    }
+}
+
+fn contains(path: &Path, text: &str) -> bool {
+    std::fs::read(path).unwrap().windows(text.len()).any(|window| window == text.as_bytes())
 }
 
 #[test]
@@ -85,14 +105,54 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(migrations::get_current_version(&old).unwrap(), migrations::DB_VERSION - 1);
     assert_eq!(titles(&old), ["第一章", "第二章"]);
 
+    // 金鑰已經搬走，升級前的副本裡也不能有
+    let account = provider_account("kept");
+    assert_eq!(system_store().get(&account).unwrap().as_deref(), Some(KEY));
+    for key in [KEY, OTHER_KEY] {
+        assert!(!contains(&before_upgrade[0], &STANDARD.encode(key)));
+        assert!(!contains(&app_paths::database_path().unwrap(), &STANDARD.encode(key)));
+    }
+
     // 備份之後改壞，再還原
     let backup = data_dir.join("手動備份.db");
     block_on(backup_database(backup.to_string_lossy().into())).unwrap();
     assert_eq!(titles_in(&backup), ["第一章", "第二章"]);
     db.lock().unwrap().execute_batch("DELETE FROM chapters WHERE id = 'c1'").unwrap();
-    let safety = block_on(restore_database(backup.to_string_lossy().into())).unwrap();
+    block_on(delete_ai_provider("deleted".into())).unwrap();
+    let restored = block_on(restore_database(backup.to_string_lossy().into())).unwrap();
     assert_eq!(titles(&db.lock().unwrap()), ["第一章", "第二章"]);
-    assert_eq!(titles_in(Path::new(&safety)), ["第二章"]);
+    assert_eq!(titles_in(Path::new(&restored.safety_copy)), ["第二章"]);
+    assert_eq!(restored.keys_to_reenter, ["deleted"], "鑰匙圈裡沒有的要請使用者重新輸入");
+    let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
+    let with_key: Vec<_> = providers.iter().filter(|p| p.has_api_key).map(|p| p.id.as_str()).collect();
+    assert_eq!(with_key, ["kept"]);
+
+    // 還原很久以前的備份：裡面的明文金鑰要立刻清掉，現在用的那組不變
+    let ancient = data_dir.join("舊版備份.db");
+    std::fs::copy(&backup, &ancient).unwrap();
+    Connection::open(&ancient)
+        .unwrap()
+        .execute("UPDATE ai_providers SET api_key_encrypted = ?1", [STANDARD.encode(ANCIENT_KEY)])
+        .unwrap();
+    block_on(restore_database(ancient.to_string_lossy().into())).unwrap();
+    assert_eq!(system_store().get(&account).unwrap().as_deref(), Some(KEY));
+    assert!(!contains(&app_paths::database_path().unwrap(), &STANDARD.encode(ANCIENT_KEY)));
+
+    // 匯出紀錄的路徑可能被備份檔動過手腳，只能刪掉自己放進下載資料夾的 EPUB
+    let downloads = app_paths::downloads_dir().unwrap();
+    let (exported, precious) = (downloads.join("書.epub"), data_dir.join("precious.epub"));
+    for (id, path) in [("mine", &exported), ("planted", &precious)] {
+        std::fs::write(path, "x").unwrap();
+        db.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO epub_exports (id, project_id, title, file_path, file_size, chapter_count, format_settings) VALUES (?1, 'p1', '書', ?2, 1, 1, '{}')",
+                [id, &path.to_string_lossy()],
+            )
+            .unwrap();
+        block_on(delete_epub_export(id.into())).unwrap();
+    }
+    assert!(!exported.exists() && precious.exists());
 
     // 清理：第一次會切換模式並清光，之後可以指定頁數；0 與負數等於全部
     block_on(incremental_vacuum(None)).unwrap();

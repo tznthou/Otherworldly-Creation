@@ -2,10 +2,27 @@ use serde_json::Value;
 use crate::services::illustration::gemini_image_api::{
     GeminiImageApiService, GeminiImageRequest, GeminiImageConfig
 };
-// use crate::database::connection::create_connection; // 暫時不使用
+use crate::commands::ai_providers::key_for_type;
+use crate::database::connection::create_connection;
+use crate::services::key_store::system_store;
 use crate::utils::storage_handler::StorageHandler;
 use crate::utils::db_operations::{IllustrationDbHandler, IllustrationRecord};
-// use crate::utils::path_utils::to_relative_path; // 🔧 移除：不再需要，StorageHandler直接返回正確路徑
+
+/// 免費版用 Gemini 的金鑰，付費版走 OpenRouter
+fn image_config(provider: &str) -> Result<GeminiImageConfig, String> {
+    let (provider_type, label) = match provider {
+        "gemini" => ("gemini", "Gemini"),
+        "gemini-flash" => ("openrouter", "OpenRouter"),
+        _ => return Err(format!("不支援的 provider: {}", provider)),
+    };
+    let conn = create_connection().map_err(|e| e.to_string())?;
+    let api_key = key_for_type(&conn, system_store(), provider_type)?
+        .ok_or_else(|| format!("還沒有設定 {} 的金鑰，請先到 AI 設定新增", label))?;
+    Ok(match provider {
+        "gemini" => GeminiImageConfig::Free { api_key },
+        _ => GeminiImageConfig::Paid { api_key },
+    })
+}
 
 /// Gemini 插畫生成命令
 #[tauri::command]
@@ -13,43 +30,20 @@ use crate::utils::db_operations::{IllustrationDbHandler, IllustrationRecord};
 pub async fn generate_gemini_illustration(
     prompt: String,
     provider: String, // "gemini" 或 "gemini-flash"
-    apiKey: String,
     width: Option<u32>,
     height: Option<u32>,
     projectId: Option<String>,
     characterId: Option<String>,
     style: Option<String>,
 ) -> Result<Value, String> {
-    log::info!("[GeminiGeneration] 🎨 Gemini 插畫生成: {} (provider: {})", prompt, provider);
-    
     if prompt.trim().is_empty() {
         return Err("提示詞不能為空".to_string());
     }
-
-    if apiKey.trim().is_empty() {
-        return Err("需要提供 Gemini API Key".to_string());
-    }
-
-    // 根據 provider 選擇配置和正確的 API key
-    let config = match provider.as_str() {
-        "gemini" => {
-            // 免費版使用 Gemini API key
-            GeminiImageConfig::Free { api_key: apiKey.clone() }
-        },
-        "gemini-flash" => {
-            // 付費版需要使用 OpenRouter API key，不是 Gemini API key
-            // 這裡傳入的 apiKey 應該是從 OpenRouter provider 載入的
-            if apiKey.trim().is_empty() {
-                return Err("Gemini Flash Image 付費版需要 OpenRouter API Key".to_string());
-            }
-            GeminiImageConfig::Paid { api_key: apiKey.clone() }
-        },
-        _ => return Err(format!("不支援的 provider: {}", provider)),
-    };
+    let config = image_config(&provider)?;
 
     // 建立 Gemini API 服務
     let service = GeminiImageApiService::new(config)
-        .map_err(|e| format!("Gemini API 服務初始化失敗: {:?}", e))?;
+        .map_err(|e| format!("Gemini API 服務初始化失敗: {}", e))?;
 
     // 應用風格增強
     let enhanced_prompt = if let Some(ref style_name) = style {
@@ -139,8 +133,8 @@ pub async fn generate_gemini_illustration(
             }))
         },
         Err(e) => {
-            log::error!("[GeminiGeneration] Gemini 插畫生成失敗: {:?}", e);
-            Err(format!("Gemini 插畫生成失敗: {:?}", e))
+            log::error!("[GeminiGeneration] Gemini 插畫生成失敗: {}", e);
+            Err(format!("Gemini 插畫生成失敗: {}", e))
         }
     }
 }
