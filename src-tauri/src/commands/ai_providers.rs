@@ -642,6 +642,23 @@ mod tests {
     }
 
     #[test]
+    fn a_service_stays_listed_until_its_key_is_really_gone() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), None)).unwrap().id;
+        let cleared = || UpdateAIProviderRequest { api_key: Some(String::new()), ..update(&id) };
+        store.keep_what_it_deletes(true);
+        assert!(change_provider(&mut conn, &store, cleared()).is_err());
+        assert!(remove_provider(&mut conn, &store, &id).is_err());
+        assert_eq!(key_of(&conn, &store, &id).as_deref(), Some(KEY), "刪不掉時要看得到這個服務，才能再刪一次");
+
+        store.keep_what_it_deletes(false);
+        change_provider(&mut conn, &store, cleared()).unwrap();
+        assert!(store.is_empty());
+        remove_provider(&mut conn, &store, &id).unwrap();
+        assert!(list_providers(&conn).unwrap().is_empty());
+    }
+
+    #[test]
     fn a_key_still_in_the_database_works_and_is_flagged() {
         let (mut conn, store) = (database(), MemoryStore::default());
         let id = insert_provider(&mut conn, &store, new_request("openrouter", None, None)).unwrap().id;

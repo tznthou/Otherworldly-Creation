@@ -182,6 +182,18 @@ mod tests {
     }
 
     #[test]
+    fn a_token_that_is_still_in_the_keychain_is_not_reported_as_removed() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        save_token(&mut conn, &store, TOKEN, "seed").unwrap();
+        store.keep_what_it_deletes(true);
+        assert!(remove_token(&mut conn, &store).is_err());
+        assert_eq!(rows(&conn), [IN_KEYCHAIN], "紀錄要留著，才能再移除一次");
+        store.keep_what_it_deletes(false);
+        assert!(remove_token(&mut conn, &store).unwrap());
+        assert!(store.is_empty() && rows(&conn).is_empty());
+    }
+
+    #[test]
     fn a_token_never_moved_to_the_keychain_can_be_removed_while_it_is_locked() {
         let (mut conn, store) = (database(), MemoryStore::default());
         save_token(&mut conn, &store, TOKEN, "seed").unwrap();

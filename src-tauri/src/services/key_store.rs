@@ -19,8 +19,19 @@ pub fn provider_account(provider_id: &str) -> String {
 pub trait SecretStore: Send + Sync {
     fn get(&self, account: &str) -> Result<Option<String>, String>;
     fn set(&self, account: &str, secret: &str) -> Result<(), String>;
-    /// 本來就沒有也算成功
-    fn delete(&self, account: &str) -> Result<(), String>;
+    /// 只負責送出刪除。要刪金鑰請用 `delete`，它會確認真的刪掉了
+    fn erase(&self, account: &str) -> Result<(), String>;
+
+    /// 本來就沒有也算成功。
+    ///
+    /// macOS 的鑰匙圈寫不進去時，套件照樣回報刪除成功，所以要再查一次。
+    fn delete(&self, account: &str) -> Result<(), String> {
+        self.erase(account)?;
+        match self.get(account)? {
+            None => Ok(()),
+            Some(_) => Err("系統鑰匙圈沒有刪掉這組金鑰，它還在裡面。請再試一次".to_string()),
+        }
+    }
 }
 
 /// 先把金鑰放進鑰匙圈，再寫資料庫；資料庫寫不進去就把金鑰拿掉。
@@ -164,7 +175,7 @@ mod keychain {
             self.with_entry(account, |entry| entry.set_password(secret))
         }
 
-        fn delete(&self, account: &str) -> Result<(), String> {
+        fn erase(&self, account: &str) -> Result<(), String> {
             self.with_entry(account, |entry| match entry.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
                 Err(e) => Err(e),
@@ -448,6 +459,7 @@ pub mod memory {
         entries: Mutex<HashMap<String, String>>,
         locked: AtomicBool,
         garbles: AtomicBool,
+        keeps_deleted: AtomicBool,
         dialog: Mutex<Option<Box<dyn Fn() + Send>>>,
     }
 
@@ -460,6 +472,11 @@ pub mod memory {
         /// 模擬寫入看似成功、讀回來卻不對
         pub fn garble(&self) {
             self.garbles.store(true, Ordering::SeqCst);
+        }
+
+        /// 模擬鑰匙圈說刪掉了，其實還在
+        pub fn keep_what_it_deletes(&self, keeps: bool) {
+            self.keeps_deleted.store(keeps, Ordering::SeqCst);
         }
 
         pub fn is_empty(&self) -> bool {
@@ -495,9 +512,11 @@ pub mod memory {
             Ok(())
         }
 
-        fn delete(&self, account: &str) -> Result<(), String> {
+        fn erase(&self, account: &str) -> Result<(), String> {
             self.check()?;
-            self.entries.lock().unwrap().remove(account);
+            if !self.keeps_deleted.load(Ordering::SeqCst) {
+                self.entries.lock().unwrap().remove(account);
+            }
             Ok(())
         }
     }
@@ -639,6 +658,36 @@ mod tests {
         let report = move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap();
         assert_eq!((report.moved, report.failed.len()), (0, 1));
         assert_eq!(stored(&conn, "a"), Some(STANDARD.encode(KEY)));
+    }
+
+    #[test]
+    fn a_delete_that_leaves_the_key_behind_is_not_trusted() {
+        let store = MemoryStore::default();
+        store.set("ai-provider:a", KEY).unwrap();
+        store.keep_what_it_deletes(true);
+        let said = store.delete("ai-provider:a").unwrap_err();
+        assert!(said.contains("還在") && !said.contains(KEY), "{}", said);
+        store.delete("ai-provider:never-saved").expect("本來就沒有的，刪除算成功");
+
+        store.keep_what_it_deletes(false);
+        store.delete("ai-provider:a").unwrap();
+        assert!(store.is_empty());
+    }
+
+    #[test]
+    fn a_pollinations_token_alone_leaves_no_trace_either() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("app.db")).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        run_migrations(&conn).unwrap();
+        add_token(&conn, "default", TOKEN, true);
+        assert!(files_contain(dir.path(), TOKEN), "測試資料要先真的含有金鑰");
+
+        let store = MemoryStore::default();
+        assert_eq!(move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap().moved, 1);
+
+        assert_eq!(store.get(POLLINATIONS_ACCOUNT).unwrap().as_deref(), Some(TOKEN));
+        assert!(!files_contain(dir.path(), TOKEN));
     }
 
     #[test]
