@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::fs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use crate::database::get_db;
+use crate::database::{get_db, models::Chapter};
 use html_escape;
 
 // PDF生成選項 (保持與現有V2選項兼容)
@@ -158,7 +158,7 @@ fn build_illustration_html(file_path: &Path) -> String {
 }
 
 /// 創建HTML模板
-fn create_html_content(title: &str, chapters: &[Chapter], options: &PdfOptionsChrome, project_id: &str) -> Result<String, String> {
+pub(crate) fn create_html_content(title: &str, chapters: &[Chapter], options: &PdfOptionsChrome, project_id: &str) -> Result<String, String> {
     let font_size = options.font_size.unwrap_or(12.0);
     let margins = options.margins.as_deref().unwrap_or("20mm");
     
@@ -172,11 +172,10 @@ fn create_html_content(title: &str, chapters: &[Chapter], options: &PdfOptionsCh
         let chapter_html = convert_slate_to_html(content_str)?;
         
         // 為每章添加一張AI插畫 (如果有的話)
-        let chapter_illustration = if !illustrations.is_empty() && index < illustrations.len() {
-            build_illustration_html(&illustrations[index].file_path)
-        } else {
-            String::new()
-        };
+        let chapter_illustration = illustrations
+            .get(index)
+            .map(|illustration| build_illustration_html(&illustration.file_path))
+            .unwrap_or_default();
         
         chapters_html.push_str(&format!(
             r#"
@@ -307,21 +306,6 @@ fn create_html_content(title: &str, chapters: &[Chapter], options: &PdfOptionsCh
     );
 
     Ok(html_content)
-}
-
-// 章節結構 (與資料庫一致)
-#[derive(Debug)]
-#[allow(dead_code)]
-struct Chapter {
-    pub id: String,
-    pub project_id: String,
-    pub title: String,
-    pub content: Option<String>,
-    pub order_index: i32,
-    pub chapter_number: Option<i32>,
-    pub metadata: Option<String>,
-    pub created_at: String,
-    pub updated_at: String,
 }
 
 // 專案結構

@@ -10,6 +10,7 @@ use rusqlite::Connection;
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
+use crate::commands::chapter::get_chapters_by_project_id;
 use crate::commands::database::{backup_database, incremental_vacuum, restore_database};
 use crate::commands::illustration::free_generation::get_illustration_history;
 use crate::commands::illustration::image_deletion::{
@@ -20,6 +21,7 @@ use crate::commands::illustration::image_rename::{
     batch_rename_illustrations, rename_illustration, RenameRequest,
 };
 use crate::commands::illustration::temp_image_manager::{add_to_collection_with_data, delete_temp_image};
+use crate::commands::pdf_chrome::{create_html_content, PdfOptionsChrome};
 use crate::commands::system::{get_image_path, read_image_as_base64};
 use crate::database::{connection, get_db, init_database, migrations};
 use crate::utils::{app_paths, path_utils};
@@ -59,8 +61,9 @@ fn leave_previous_version_database() {
          DELETE FROM db_version WHERE version = {};
          INSERT INTO projects (id, name) VALUES ('p1', '第一本'), ('p2', '第二本');
          INSERT INTO chapters (id, project_id, title, content, order_index)
-         VALUES ('c1', 'p1', '第一章', '內容', 0), ('c2', 'p1', '第二章', '內容', 1);",
-        migrations::DB_VERSION
+         VALUES ('c1', 'p1', '第一章', '{content}', 0), ('c2', 'p1', '第二章', '{content}', 1);",
+        migrations::DB_VERSION,
+        content = r#"[{"type":"paragraph","children":[{"text":"很久以前"}]}]"#
     ))
     .unwrap();
 }
@@ -134,6 +137,12 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(again["success"], true);
 
     insert_image(&db.lock().unwrap(), ImageTable::Pollinations, "other", "p2", Some("other.jpg"));
+    std::fs::write(app_paths::images_dir().unwrap().join("other.jpg"), "other").unwrap();
+    std::fs::write(temp.join("fresh.jpg"), "fresh").unwrap();
+    let fresh = json!({ "id": "fresh", "project_id": "p2", "original_prompt": "海", "model": "flux" });
+    let mixed = block_on(add_to_collection_with_data(vec![fresh, image("other")])).unwrap();
+    assert_eq!(mixed["message"], "已收藏 2 張圖片");
+
     let history = block_on(get_illustration_history(Some("p1".into()), None, None, None)).unwrap();
     let mut listed: Vec<_> = history["illustrations"]
         .as_array()
@@ -150,6 +159,16 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     let not_there = PathBuf::from(block_on(get_image_path("gone.jpg".into())).unwrap());
     assert_eq!(not_there.file_name().unwrap(), "gone.jpg");
     assert!(not_there.starts_with(app_paths::images_dir().unwrap()));
+
+    // PDF 只放這本書的內文與插畫
+    let chapters = block_on(get_chapters_by_project_id("p1".into())).unwrap();
+    let html = create_html_content("第一本", &chapters, &PdfOptionsChrome::default(), "p1").unwrap();
+    for expected in ["第一章", "第二章", "很久以前", "new.jpg", "old.jpg"] {
+        assert!(html.contains(expected), "PDF 少了 {}", expected);
+    }
+    for foreign in ["other.jpg", "fresh.jpg"] {
+        assert!(!html.contains(foreign), "PDF 混進別本書的 {}", foreign);
+    }
 
     std::fs::write(temp.join("draft.jpg"), "x").unwrap();
     let deleted = block_on(delete_temp_image("draft.jpg".into())).unwrap();
