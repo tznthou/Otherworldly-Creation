@@ -1,6 +1,8 @@
 import React, { memo, useState, useEffect } from 'react';
 import { useDispatch } from 'react-redux';
 import { openModal } from '../../../../store/slices/uiSlice';
+import { addNotification } from '../../../../store/slices/notificationSlice';
+import { confirmAction } from '../../../../utils/confirmAction';
 import { useIllustrationService } from '../../../../hooks/illustration';
 import type {
   IllustrationProvider,
@@ -150,7 +152,7 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
 
   const handleSavePollinationsToken = async () => {
     if (!pollinationsTokenInput.trim()) {
-      alert('請輸入 API Token');
+      dispatch(addNotification({ type: 'warning', title: '還沒輸入', message: '請輸入 API Token' }));
       return;
     }
 
@@ -163,17 +165,17 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
       setHasPollinationsToken(true);
       setPollinationsTokenInput('');
       debugLog('✅ Pollinations API Token 儲存成功');
-      alert('API Token 已成功儲存！');
+      dispatch(addNotification({ type: 'success', title: '已儲存', message: 'API Token 已存進系統鑰匙圈' }));
     } catch (error) {
       log.error('❌ 儲存 Pollinations Token 失敗:', error);
-      alert(`儲存失敗: ${error}`);
+      dispatch(addNotification({ type: 'error', title: '儲存失敗', message: error instanceof Error ? error.message : String(error) }));
     } finally {
       setIsPollinationsLoading(false);
     }
   };
 
   const handleClearPollinationsToken = async () => {
-    if (!confirm('確定要清除 API Token 嗎？')) return;
+    if (!(await confirmAction('確定要清除 API Token 嗎？', '清除'))) return;
 
     setIsPollinationsLoading(true);
     try {
@@ -181,10 +183,10 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
       setPollinationsTokenInput('');
       setHasPollinationsToken(false);
       debugLog('✅ Pollinations API Token 已清除');
-      alert('API Token 已清除');
+      dispatch(addNotification({ type: 'success', title: '已清除', message: 'API Token 已從系統鑰匙圈移除' }));
     } catch (error) {
       log.error('❌ 清除 Pollinations Token 失敗:', error);
-      alert(`清除失敗: ${error}`);
+      dispatch(addNotification({ type: 'error', title: '清除失敗', message: error instanceof Error ? error.message : String(error) }));
     } finally {
       setIsPollinationsLoading(false);
     }

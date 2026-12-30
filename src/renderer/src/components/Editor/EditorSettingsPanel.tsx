@@ -24,6 +24,7 @@ import {
 import { FONT_OPTIONS, THEME_OPTIONS } from '../../types/editor';
 import CosmicButton from '../UI/CosmicButton';
 import { Icon } from '../UI/Icon';
+import { confirmAction } from '../../utils/confirmAction';
 
 interface EditorSettingsPanelProps {
   className?: string;
@@ -41,8 +42,8 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
     dispatch(toggleSettings());
   };
 
-  const handleReset = () => {
-    if (confirm('確定要重置所有編輯器設定嗎？')) {
+  const handleReset = async () => {
+    if (await confirmAction('確定要重置所有編輯器設定嗎？', '重置')) {
       dispatch(resetSettings());
     }
   };

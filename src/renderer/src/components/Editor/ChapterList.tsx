@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
 import { Chapter, updateChapter, setCurrentChapter, deleteChapter } from '../../store/slices/chaptersSlice';
 import { openModal } from '../../store/slices/uiSlice';
@@ -29,6 +29,8 @@ const ChapterList: React.FC<ChapterListProps> = ({
   const dispatch = useAppDispatch();
   const [draggedChapterId, setDraggedChapterId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const renameCancelled = useRef(false);
   const [deleteConfirm, setDeleteConfirm] = useState<{show: boolean; chapter: Chapter | null}>({
     show: false,
     chapter: null
@@ -88,13 +90,15 @@ const ChapterList: React.FC<ChapterListProps> = ({
     dispatch(openModal('chapterManage'));
   };
 
-  const handleRenameChapter = (chapter: Chapter) => {
-    const newTitle = prompt('請輸入新的章節標題：', chapter.title);
-    if (newTitle && newTitle !== chapter.title) {
-      dispatch(updateChapter({
-        ...chapter,
-        title: newTitle,
-      }));
+  const saveTitle = async (chapter: Chapter) => {
+    const title = renaming?.title.trim();
+    setRenaming(null);
+    if (renameCancelled.current || !title || title === chapter.title) return;
+    try {
+      await dispatch(updateChapter({ ...chapter, title })).unwrap();
+    } catch (error) {
+      log.error('章節改名失敗:', error);
+      dispatch(addNotification({ type: 'error', title: '改名失敗', message: `「${chapter.title}」沒有變動，請再試一次` }));
     }
   };
 
@@ -207,7 +211,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
               .map((chapter) => (
                 <div
                   key={chapter.id}
-                  draggable
+                  draggable={renaming?.id !== chapter.id}
                   onDragStart={(e) => handleDragStart(e, chapter.id)}
                   onDragOver={handleDragOver}
                   onDrop={(e) => handleDrop(e, chapter.id)}
@@ -224,9 +228,30 @@ const ChapterList: React.FC<ChapterListProps> = ({
                       <span className="w-6 h-6 flex items-center justify-center rounded-full bg-bg-dark/80 text-xs text-warm-gold mr-2">
                         {chapter.chapterNumber || chapter.order}
                       </span>
-                      <h3 className="font-medium text-white truncate pr-6">
-                        {chapter.title}
-                      </h3>
+                      {renaming?.id === chapter.id ? (
+                        <input
+                          autoFocus
+                          aria-label="章節標題"
+                          value={renaming.title}
+                          onChange={(e) => setRenaming({ id: chapter.id, title: e.target.value })}
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={() => saveTitle(chapter)}
+                          onKeyDown={(e) => {
+                            // 注音選字的 Enter 不算送出
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                            if (e.key === 'Escape') {
+                              renameCancelled.current = true;
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className="min-w-0 flex-1 bg-bg-dark border border-warm-gold/30 rounded px-2 py-1 text-white"
+                        />
+                      ) : (
+                        <h3 className="font-medium text-white truncate pr-6">
+                          {chapter.title}
+                        </h3>
+                      )}
                     </div>
                     {(chapter.wordCount && chapter.wordCount > 0) && (
                       <span className="text-xs text-gray-400 bg-bg-dark/80 px-2 py-1 rounded-full">
@@ -268,7 +293,10 @@ const ChapterList: React.FC<ChapterListProps> = ({
                     }
                     position="bottom-right"
                   >
-                    <MenuItem icon="✏️" onClick={() => handleRenameChapter(chapter)}>重命名</MenuItem>
+                    <MenuItem icon="✏️" onClick={() => {
+                      renameCancelled.current = false;
+                      setRenaming({ id: chapter.id, title: chapter.title });
+                    }}>重命名</MenuItem>
                     <MenuItem icon="⚙️" onClick={() => handleEditChapter(chapter)}>管理章節</MenuItem>
                     <MenuItem icon="📋" onClick={() => navigator.clipboard.writeText(chapter.title)}>複製標題</MenuItem>
                     <MenuItem 

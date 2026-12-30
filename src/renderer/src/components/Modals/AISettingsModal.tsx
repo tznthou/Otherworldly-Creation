@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
-import { setCurrentModel, setCurrentProvider, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { setActiveProvider, setCurrentModel, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
 import ConfirmDialog from '../UI/ConfirmDialog';
 import { Icon } from '../UI/Icon';
 import { api } from '../../api';
@@ -292,9 +292,9 @@ const AISettingsModal: React.FC = () => {
   };
   
   // 設為當前模型
-  const handleSetCurrentModel = (provider: AIProvider) => {
-    // 先設定當前提供者，再設定模型
-    dispatch(setCurrentProvider(provider.id));
+  const handleSetCurrentModel = async (provider: AIProvider) => {
+    // 一起讀回模型清單，側邊欄靠它判斷有沒有連上
+    await dispatch(setActiveProvider(provider.id));
     dispatch(setCurrentModel(provider.model));
     dispatch(addNotification({
       type: 'success',

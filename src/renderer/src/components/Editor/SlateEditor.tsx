@@ -609,7 +609,7 @@ const InlineToolbar: React.FC<InlineToolbarProps> = ({
   const isFocusWritingMode = useAppSelector(selectIsFocusWritingMode);
 
   return (
-    <div className="border-b border-warm-gold/10 p-4 flex items-center justify-between bg-bg-dark">
+    <div className="border-b border-warm-gold/10 p-4 flex flex-wrap items-center justify-between gap-2 bg-bg-dark whitespace-nowrap">
       {/* 格式化工具 */}
       <div className="flex items-center space-x-2">
         {/* 文本格式 */}
@@ -688,7 +688,7 @@ const InlineToolbar: React.FC<InlineToolbarProps> = ({
       </div>
 
       {/* 操作按鈕 */}
-      <div className="flex items-center space-x-2">
+      <div className="flex flex-wrap items-center gap-2">
         {/* 閱讀模式按鈕 */}
         <button
           onClick={() => dispatch(toggleReadingMode())}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAppDispatch } from '../../../hooks/redux';
 import { openModal } from '../../../store/slices/uiSlice';
+import { confirmAction } from '../../../utils/confirmAction';
 import { addNotification } from '../../../store/slices/notificationSlice';
 import { updateSettings, updateAISettings } from '../../../store/slices/settingsSlice';
 import { SettingsComponentProps } from '../types';
@@ -39,7 +40,7 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
       logger.info('Settings', '打開日誌目錄');
     } catch (error) {
       logger.error('Settings', '打開日誌目錄失敗', error);
-      alert('無法打開日誌目錄');
+      appDispatch(addNotification({ type: 'error', title: '無法打開日誌目錄', message: error instanceof Error ? error.message : String(error) }));
     }
   };
 
@@ -49,14 +50,14 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
     try {
       const success = await logsApi.copyLogsToClipboard(2000);
       if (success) {
-        alert('✅ 日誌已複製到剪貼板！\n\n請貼到 GitHub Issue 或提供給開發者。');
+        appDispatch(addNotification({ type: 'success', title: '日誌已複製', message: '可以貼到 GitHub Issue 或提供給開發者' }));
         logger.info('Settings', '日誌已複製到剪貼板');
       } else {
         throw new Error('複製失敗');
       }
     } catch (error) {
       logger.error('Settings', '複製日誌失敗', error);
-      alert('❌ 複製日誌失敗，請手動打開日誌目錄');
+      appDispatch(addNotification({ type: 'error', title: '複製日誌失敗', message: '請改用「打開日誌目錄」' }));
     } finally {
       setIsExportingLogs(false);
     }
@@ -64,11 +65,12 @@ const GeneralSettings: React.FC<SettingsComponentProps> = ({ settings, dispatch 
 
   // 處理刪除舊日誌
   const handleDeleteOldLogs = async () => {
-    const confirmed = confirm(
-      '⚠️ 確定要刪除舊日誌嗎？\n\n' +
+    const confirmed = await confirmAction(
+      '確定要刪除舊日誌嗎？\n\n' +
       '此操作將刪除 2 天前的所有日誌檔案，\n' +
       '保留最近兩天的日誌。\n\n' +
-      '刪除後無法恢復！'
+      '刪除後無法恢復！',
+      '刪除'
     );
 
     if (!confirmed) {

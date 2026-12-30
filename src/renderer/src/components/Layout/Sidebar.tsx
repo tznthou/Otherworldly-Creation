@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { toggleSidebar, openModal } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { Icon } from '../UI/Icon';
 import { createLogger } from '../../utils/logger';
 
@@ -216,7 +217,7 @@ const Sidebar: React.FC = () => {
                         // 額外驗證路徑格式
                         if (item.path.includes('undefined') || item.path.includes('null')) {
                           log.error('Sidebar: 路徑包含無效值:', item.path);
-                          alert('路徑錯誤：專案 ID 無效，請先選擇一個有效的專案');
+                          dispatch(addNotification({ type: 'error', title: '無法打開', message: '請先選擇一個專案' }));
                           return;
                         }
                         handleNavigation(item.path);

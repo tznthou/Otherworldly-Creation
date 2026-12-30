@@ -9,6 +9,7 @@ import {
 import { addNotification } from '../../../store/slices/notificationSlice';
 import { AppSettings } from '../../../store/slices/settingsSlice';
 import { tSync } from '../../../i18n';
+import { confirmAction } from '../../../utils/confirmAction';
 import { createLogger } from '../../../utils/logger';
 
 // 創建模組專用 logger
@@ -85,7 +86,7 @@ export const useSettingsActions = () => {
   };
 
   const resetAllSettings = async () => {
-    if (confirm(tSync('settings.messages.resetConfirm'))) {
+    if (await confirmAction(tSync('settings.messages.resetConfirm'))) {
       try {
         await SettingsService.resetSettings();
         dispatch(resetSettings());

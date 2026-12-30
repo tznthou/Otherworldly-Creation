@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { api } from '../../api/tauri';
 import LoadingSpinner from '../UI/LoadingSpinner';
+import { useAppDispatch } from '../../hooks/redux';
+import { addNotification } from '../../store/slices/notificationSlice';
+import { confirmAction } from '../../utils/confirmAction';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -18,6 +21,7 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
   onAuthUpdate
 }) => {
   const [activeTab, setActiveTab] = useState<'guide' | 'manage'>('guide');
+  const dispatch = useAppDispatch();
   const [apiToken, setApiToken] = useState('');
   const [tokenTier, setTokenTier] = useState<'seed' | 'flower' | 'nectar'>('seed');
   const [loading, setLoading] = useState(false);
@@ -68,7 +72,7 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
 
   const handleSaveToken = async () => {
     if (!apiToken.trim()) {
-      alert('請輸入有效的 API Token');
+      dispatch(addNotification({ type: 'warning', title: '還沒輸入', message: '請輸入有效的 API Token' }));
       return;
     }
 
@@ -88,32 +92,32 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
           tokenTier
         });
 
-        alert('API Token 已成功儲存！');
+        dispatch(addNotification({ type: 'success', title: '已儲存', message: 'API Token 已存進系統鑰匙圈' }));
         setApiToken('');
         onAuthUpdate?.();
       } else {
-        alert(`Token 沒有通過測試: ${testResponse.message}`);
+        dispatch(addNotification({ type: 'error', title: 'Token 沒有通過測試', message: testResponse.message }));
       }
     } catch (error) {
       log.error('儲存 token 失敗:', error);
-      alert(`儲存失敗: ${error}`);
+      dispatch(addNotification({ type: 'error', title: '儲存失敗', message: error instanceof Error ? error.message : String(error) }));
     } finally {
       setLoading(false);
     }
   };
 
   const handleRemoveToken = async () => {
-    if (!confirm('確定要移除當前的 API Token 嗎？')) return;
+    if (!(await confirmAction('確定要移除當前的 API Token 嗎？', '移除'))) return;
 
     setLoading(true);
     try {
       await api.invoke('remove_pollinations_token');
-      alert('API Token 已移除');
+      dispatch(addNotification({ type: 'success', title: '已移除', message: 'API Token 已從系統鑰匙圈移除' }));
       setTestResult(null);
       onAuthUpdate?.();
     } catch (error) {
       log.error('移除 token 失敗:', error);
-      alert(`移除失敗: ${error}`);
+      dispatch(addNotification({ type: 'error', title: '移除失敗', message: error instanceof Error ? error.message : String(error) }));
     } finally {
       setLoading(false);
     }

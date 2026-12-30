@@ -407,7 +407,7 @@ const ProjectEditorContent: React.FC = () => {
       {/* 編輯器區域 */}
       <div className="flex-1 flex relative" style={{ minWidth: '800px' }}>
         {/* 主編輯區 */}
-        <div className="flex-1 flex flex-col">
+        <div className="flex-1 min-w-0 flex flex-col">
           {(() => {
             // 調試：記錄當前要渲染的章節
             if (currentChapter) {
@@ -441,7 +441,7 @@ const ProjectEditorContent: React.FC = () => {
                     </h3>
                   </div>
                 </div>
-                <div className="flex items-center space-x-4">
+                <div className="flex items-center space-x-4 flex-shrink-0 whitespace-nowrap">
                   <div className="text-xs text-gray-400">
                     {currentChapter?.wordCount ? `${currentChapter.wordCount} 字` : '未統計'}
                   </div>
@@ -501,7 +501,7 @@ const ProjectEditorContent: React.FC = () => {
               {/* 編輯器區域 */}
               <div className="flex-1 flex overflow-hidden" style={{ maxHeight: '60vh' }} data-tutorial="writing-area">
                 {/* 主編輯器 */}
-                <div className="flex-1 overflow-auto">
+                <div className="flex-1 min-w-0 overflow-auto">
                   {(() => {
                     log.debug('🔍 [ProjectEditor] 準備傳遞給 SlateEditor 的數據:', {
                       chapterId: currentChapter.id,

@@ -69,3 +69,23 @@ describe('AI 設定的金鑰', () => {
     expect(screen.queryByText(/還沒有金鑰/)).not.toBeInTheDocument();
   });
 });
+
+describe('把服務設為當前', () => {
+  it('會讀回模型清單，狀態不會變成未連接', async () => {
+    const providers = [{
+      id: 'p1', name: '我的 OpenAI', provider_type: 'openai', has_api_key: true, key_needs_move: false,
+      model: 'gpt-x', is_enabled: true, created_at: '', updated_at: '',
+    }];
+    mockTauriCommand('get_ai_providers', () => ({ success: true, providers }));
+    mockTauriCommand('get_supported_ai_provider_types', () => ['openai']);
+    mockTauriCommand('get_available_models', () => ({
+      success: true, provider_type: 'openai', models: [{ id: 'gpt-x' }, { id: 'gpt-y' }],
+    }));
+    const { store } = renderWithProviders(<AISettingsModal />);
+    fireEvent.click(await screen.findByText('設為當前'));
+
+    await waitFor(() => expect(store.getState().ai).toMatchObject({
+      currentProviderId: 'p1', currentModel: 'gpt-x', availableModels: ['gpt-x', 'gpt-y'],
+    }));
+  });
+});

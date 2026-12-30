@@ -11,6 +11,8 @@ import {
 } from '../../store/slices/aiHistorySlice';
 import { AIGenerationHistory } from '../../api/models';
 import { useI18n } from '../../hooks/useI18n';
+import { addNotification } from '../../store/slices/notificationSlice';
+import { confirmAction } from '../../utils/confirmAction';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -86,21 +88,22 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
 
   // 處理刪除
   const handleDelete = async (historyId: string) => {
-    if (window.confirm(t('確定要刪除這個 AI 生成記錄嗎？'))) {
+    if (await confirmAction(t('確定要刪除這個 AI 生成記錄嗎？'), '刪除')) {
       try {
-        await dispatch(deleteAIHistory(historyId));
+        await dispatch(deleteAIHistory(historyId)).unwrap();
       } catch (error) {
         log.error('刪除歷史記錄失敗:', error);
+        dispatch(addNotification({ type: 'error', title: '刪除失敗', message: '記錄還在，請稍後再試' }));
       }
     }
   };
 
   // 處理清理舊記錄
   const handleCleanup = async () => {
-    const keepCount = parseInt(prompt(t('保留多少條最新記錄？'), '50') || '50');
-    if (keepCount > 0) {
+    const keepCount = 50;
+    if (await confirmAction(`只保留最新的 ${keepCount} 筆生成記錄，其他的會永久刪除。`, '清理')) {
       try {
-        await dispatch(cleanupAIHistory({ projectId, keepCount }));
+        await dispatch(cleanupAIHistory({ projectId, keepCount })).unwrap();
         // 重新載入歷史記錄
         dispatch(queryAIHistory({
           projectId,
@@ -111,6 +114,7 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
         }));
       } catch (error) {
         log.error('清理歷史記錄失敗:', error);
+        dispatch(addNotification({ type: 'error', title: '清理失敗', message: '記錄沒有變動，請稍後再試' }));
       }
     }
   };
