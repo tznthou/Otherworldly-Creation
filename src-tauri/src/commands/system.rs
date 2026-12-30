@@ -360,44 +360,19 @@ fn compare_versions(current: &str, latest: &str) -> bool {
 
 #[tauri::command]
 pub async fn read_image_as_base64(image_path: String) -> Result<String, String> {
-    use std::fs;
     use base64::{Engine, engine::general_purpose};
-    use crate::utils::path_utils::get_final_image_path;
 
-    log::info!("[read_image_as_base64] 讀取圖片文件: {}", image_path);
+    let path = crate::utils::path_utils::find_image(&image_path).map_err(|e| {
+        log::error!("[read_image_as_base64] {}", e);
+        e.to_string()
+    })?;
 
-    // 獲取完整路徑
-    let full_path = match get_final_image_path(&image_path) {
-        Ok(path) => path,
-        Err(e) => {
-            let error_msg = format!("無法解析圖片路徑: {} - {}", image_path, e);
-            log::error!("[read_image_as_base64] {}", error_msg);
-            return Err(error_msg);
-        }
-    };
-    log::info!("[read_image_as_base64] 完整路徑: {}", full_path.display());
-
-    // 檢查文件是否存在
-    if !full_path.exists() {
-        let error_msg = format!("圖片文件不存在: {}", full_path.display());
-        log::error!("[read_image_as_base64] {}", error_msg);
-        return Err(error_msg);
-    }
-
-    // 讀取文件為字節
-    match fs::read(&full_path) {
-        Ok(bytes) => {
-            // 轉換為 base64
-            let base64_string = general_purpose::STANDARD.encode(&bytes);
-            log::info!("[read_image_as_base64] 文件讀取成功，大小: {} bytes, base64 長度: {}", bytes.len(), base64_string.len());
-            Ok(base64_string)
-        },
-        Err(e) => {
-            let error_msg = format!("無法讀取圖片文件: {} - {}", full_path.display(), e);
-            log::error!("[read_image_as_base64] {}", error_msg);
-            Err(error_msg)
-        }
-    }
+    std::fs::read(&path)
+        .map(|bytes| general_purpose::STANDARD.encode(bytes))
+        .map_err(|e| {
+            log::error!("[read_image_as_base64] {}: {}", path.display(), e);
+            format!("無法讀取圖片文件: {}", e)
+        })
 }
 
 #[tauri::command]
@@ -406,7 +381,7 @@ pub async fn get_image_path(filename: String) -> Result<String, String> {
 
     log::info!("[get_image_path] 請求圖片路徑: {}", filename);
 
-    match path_utils::from_relative_path(&filename) {
+    match path_utils::find_image(&filename).or_else(|_| path_utils::from_relative_path(&filename)) {
         Ok(path) => {
             // 🔧 Windows兼容性修復：統一路徑分隔符為正斜線
             let path_str = path.to_string_lossy()

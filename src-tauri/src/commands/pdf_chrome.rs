@@ -121,56 +121,6 @@ fn extract_text_from_slate(slate_content: &Value) -> Result<String, String> {
     }
 }
 
-// AI插畫結構
-#[derive(Debug)]
-#[allow(dead_code)]
-struct AIIllustration {
-    pub file_name: String,
-    pub file_path: String,
-    pub character_names: Vec<String>,
-}
-
-/// 掃描專案AI插畫
-fn scan_project_illustrations(_project_id: &str) -> Result<Vec<AIIllustration>, String> {
-    // === 舊邏輯（註解保留）===
-    // let illustrations_dir = dirs::data_local_dir()
-    //     .ok_or("無法獲取本地數據目錄")?
-    //     .join("genesis-chronicle")
-    //     .join("generated-images");
-    
-    // === 新邏輯：使用 path_utils 統一路徑管理 ===
-    let illustrations_dir = crate::utils::path_utils::get_images_base_dir()
-        .map_err(|e| format!("無法獲取圖片目錄: {}", e))?;
-    
-    let mut illustrations = Vec::new();
-    
-    if illustrations_dir.exists() {
-        // 掃描目錄中的圖片檔案
-        let entries = std::fs::read_dir(&illustrations_dir)
-            .map_err(|e| format!("讀取插畫目錄失敗: {}", e))?;
-        
-        for entry in entries {
-            if let Ok(entry) = entry {
-                let path = entry.path();
-                if let Some(extension) = path.extension() {
-                    if ["jpg", "jpeg", "png", "webp"].contains(&extension.to_str().unwrap_or("").to_lowercase().as_str()) {
-                        if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-                            illustrations.push(AIIllustration {
-                                file_name: file_name.to_string(),
-                                file_path: path.to_string_lossy().to_string(),
-                                character_names: vec![], // TODO: 從檔案名或metadata解析角色名
-                            });
-                        }
-                    }
-                }
-            }
-        }
-    }
-    
-    println!("🎨 掃描到 {} 個AI插畫檔案", illustrations.len());
-    Ok(illustrations)
-}
-
 fn file_url(path: &Path) -> String {
     url::Url::from_file_path(path)
         .map(|u| u.to_string())
@@ -198,8 +148,8 @@ fn chrome_headless_args(pdf_path: &Path, html_path: &Path) -> Vec<String> {
     args
 }
 
-fn build_illustration_html(file_path: &str) -> String {
-    let src = file_url(Path::new(file_path));
+fn build_illustration_html(file_path: &Path) -> String {
+    let src = file_url(file_path);
     format!(r#"
             <div class="chapter-illustration">
                 <img src="{}" alt="章節插畫" style="max-width: 80%; height: auto; margin: 20px auto; display: block; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);">
@@ -213,7 +163,7 @@ fn create_html_content(title: &str, chapters: &[Chapter], options: &PdfOptionsCh
     let margins = options.margins.as_deref().unwrap_or("20mm");
     
     // 掃描AI插畫
-    let illustrations = scan_project_illustrations(project_id).unwrap_or_default();
+    let illustrations = crate::commands::epub::scan_project_illustrations(project_id)?;
     
     let mut chapters_html = String::new();
     for (index, chapter) in chapters.iter().enumerate() {
@@ -601,7 +551,7 @@ pub async fn generate_pdf_chrome(
     //     .unwrap_or_else(|| std::env::current_dir().unwrap());
     
     // === 新邏輯：使用 PathManager 統一路徑管理 ===
-    let downloads_dir = crate::utils::PathManager::get_downloads_dir()
+    let downloads_dir = crate::utils::app_paths::downloads_dir()
         .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
     
     let safe_title = project.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
@@ -649,7 +599,7 @@ mod tests {
 
     #[test]
     fn illustration_html_neutralizes_quotes_in_path() {
-        let html = build_illustration_html(&abs(r#"a" onerror="alert(1)"#));
+        let html = build_illustration_html(Path::new(&abs(r#"a" onerror="alert(1)"#)));
         assert!(!html.contains(r#"" onerror"#), "屬性被跳脫: {}", html);
         assert!(html.contains("%22"), "雙引號應被編碼: {}", html);
         assert!(!src_attr(&html).contains('"'), "src 屬性值內不得有裸引號: {}", html);
@@ -657,20 +607,20 @@ mod tests {
 
     #[test]
     fn illustration_url_encodes_fragment_and_query_chars() {
-        let html = build_illustration_html(&abs("scene #1?x.png"));
+        let html = build_illustration_html(Path::new(&abs("scene #1?x.png")));
         assert!(html.contains("%23"), "# 未編碼會被當成 fragment: {}", html);
         assert!(html.contains("%3F"), "? 未編碼會被當成 query: {}", html);
     }
 
     #[test]
     fn illustration_html_escapes_ampersand_left_literal_by_url() {
-        let html = build_illustration_html(&abs("a&b.png"));
+        let html = build_illustration_html(Path::new(&abs("a&b.png")));
         assert!(html.contains("a&amp;b.png"), "& 會被當成實體參照起始: {}", html);
     }
 
     #[test]
     fn illustration_html_keeps_normal_path_usable() {
-        let html = build_illustration_html(&abs("genesis/img_01.png"));
+        let html = build_illustration_html(Path::new(&abs("genesis/img_01.png")));
         let src = src_attr(&html);
         assert!(src.starts_with("file:///"), "{}", src);
         assert!(src.ends_with("/genesis/img_01.png"), "{}", src);
@@ -679,14 +629,14 @@ mod tests {
 
     #[test]
     fn illustration_html_falls_back_on_relative_path() {
-        let html = build_illustration_html("relative/img.png");
+        let html = build_illustration_html(Path::new("relative/img.png"));
         assert!(html.contains("chapter-illustration"), "{}", html);
         assert!(!html.contains(r#"" onerror"#), "{}", html);
     }
 
     #[test]
     fn relative_path_fallback_still_blocks_attribute_injection() {
-        let html = build_illustration_html(r#"relative/a" onerror="alert(1)"#);
+        let html = build_illustration_html(Path::new(r#"relative/a" onerror="alert(1)"#));
         assert!(!html.contains(r#"" onerror"#), "fallback 仍須擋住屬性跳脫: {}", html);
         assert!(!src_attr(&html).contains('"'), "{}", html);
     }

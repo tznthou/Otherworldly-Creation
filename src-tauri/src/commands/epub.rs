@@ -147,60 +147,20 @@ fn image_media_type(filename: &str) -> &'static str {
     }
 }
 
-/// 取得指定專案的插畫檔名集合
-///
-/// 插畫分散在兩張表：Gemini / OpenAI 等寫入 `illustration_generations`，
-/// Pollinations 免費生成寫入 `pollinations_generations`。兩者的檔名欄位不同
-/// （`image_url` 與 `local_file_path`），但實體檔案共用同一個扁平目錄，
-/// 因此必須靠資料庫記錄做專案隔離，且兩張表都要查。
-///
-/// 篩選條件刻意與畫廊的查詢（`free_generation.rs` 的 `get_illustration_history`）
-/// 對齊，確保「畫廊看得到的圖，匯出就收得到」。軟刪除是寫入 `deleted_at`，
-/// 不是 `is_deleted`——後者在整個 codebase 中從未被設值。
+/// 本專案的插畫檔名清單
 fn project_illustration_filenames(project_id: &str) -> Result<std::collections::HashSet<String>, String> {
     let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
     let conn = db
         .lock()
         .map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
-
-    let mut stmt = conn
-        .prepare(
-            "SELECT image_url AS filename FROM illustration_generations \
-             WHERE project_id = ?1 AND deleted_at IS NULL AND is_permanently_deleted = 0 \
-               AND image_url IS NOT NULL \
-             UNION \
-             SELECT local_file_path AS filename FROM pollinations_generations \
-             WHERE project_id = ?1 AND deleted_at IS NULL \
-               AND local_file_path IS NOT NULL",
-        )
-        .map_err(|e| format!("查詢專案插畫失敗: {}", e))?;
-
-    let rows = stmt
-        .query_map([project_id], |row| row.get::<_, String>(0))
-        .map_err(|e| format!("查詢專案插畫失敗: {}", e))?;
-
-    let mut filenames = std::collections::HashSet::new();
-    for row in rows {
-        let image_url = row.map_err(|e| format!("讀取插畫記錄失敗: {}", e))?;
-        // 只取最後一段，同時相容於歷史資料可能存成完整路徑的情況
-        let name = image_url
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(&image_url)
-            .to_string();
-        if !name.is_empty() {
-            filenames.insert(name);
-        }
-    }
-
-    Ok(filenames)
+    crate::commands::illustration::image_record::project_image_filenames(&conn, project_id)
 }
 
 /// 判斷目錄中的一個檔案是否應該收進本專案的 EPUB，是的話回傳它的檔名
 ///
 /// 所有專案的圖片共用一個扁平目錄，這裡是「不夾帶別人作品插畫」的唯一守門點，
 /// 因此與檔案系統掃描分離成純函式，讓過濾規則本身能被測試涵蓋。
-fn illustration_export_name(
+pub(crate) fn illustration_export_name(
     path: &std::path::Path,
     allowed: &std::collections::HashSet<String>,
 ) -> Option<String> {
@@ -218,7 +178,7 @@ fn illustration_export_name(
 }
 
 /// 掃描專案相關的 AI 插畫檔案
-fn scan_project_illustrations(project_id: &str) -> Result<Vec<IllustrationFile>, String> {
+pub(crate) fn scan_project_illustrations(project_id: &str) -> Result<Vec<IllustrationFile>, String> {
     // === 新邏輯：使用 path_utils 統一路徑管理 ===
     let illustrations_dir = crate::utils::path_utils::get_images_base_dir()
         .map_err(|e| format!("無法取得圖片目錄: {}", e))?;
@@ -775,7 +735,7 @@ async fn generate_epub_file(
     log::info!("開始生成 EPUB 檔案: {}", title);
 
     // === 新邏輯：使用 PathManager 統一路徑管理 ===
-    let downloads_dir = crate::utils::PathManager::get_downloads_dir()
+    let downloads_dir = crate::utils::app_paths::downloads_dir()
         .map_err(|e| format!("無法取得下載目錄: {}", e))?;
 
     let safe_title = title.replace(&['/', '\\', ':', '*', '?', '"', '<', '>', '|'][..], "_");

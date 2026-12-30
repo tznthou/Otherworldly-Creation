@@ -1,7 +1,6 @@
-use std::path::PathBuf;
 use std::error::Error;
 use crate::utils::path_utils::{
-    get_temp_image_path, get_final_image_path, to_relative_path, move_file_safe
+    get_temp_image_path, get_final_image_path, has_image_extension, to_relative_path, move_file_safe
 };
 
 /// 統一的圖片儲存管理器
@@ -163,7 +162,8 @@ impl StorageHandler {
     pub fn move_temp_to_final(temp_path: &str, image_id: &str) -> Result<ImageStorageResult, Box<dyn Error>> {
         log::info!("[StorageHandler] 🔄 執行真實檔案移動: {} -> {}", temp_path, image_id);
         
-        let temp_pathbuf = PathBuf::from(temp_path);
+        // 前端拿到的只有檔名，直接當路徑用會變成相對於工作目錄，永遠找不到檔案
+        let temp_pathbuf = get_temp_image_path(temp_path)?;
         let final_path = get_final_image_path(image_id)?;
         
         // 驗證臨時檔案存在
@@ -195,48 +195,17 @@ impl StorageHandler {
         Ok(ImageStorageResult::success(filename, relative_path, file_size))
     }
     
-    /// 刪除臨時檔案
-    /// 
-    /// 安全地刪除臨時檔案，包含錯誤處理
+    /// 刪除臨時檔案。只取檔名，指不到暫存目錄以外的檔案。
     pub fn delete_temp_file(temp_path: &str) -> Result<bool, Box<dyn Error>> {
-        log::info!("[StorageHandler] 🗑️ 刪除臨時檔案: {}", temp_path);
-        
-        let temp_pathbuf = PathBuf::from(temp_path);
-        
-        if !temp_pathbuf.exists() {
-            log::warn!("[StorageHandler] ⚠️ 臨時檔案不存在，無需刪除: {:?}", temp_pathbuf);
-            return Ok(true);
+        let path = get_temp_image_path(temp_path)?;
+        if !path.exists() {
+            return Ok(false);
         }
-        
-        match std::fs::remove_file(&temp_pathbuf) {
-            Ok(_) => {
-                log::info!("[StorageHandler] ✅ 臨時檔案刪除成功");
-                Ok(true)
-            },
-            Err(e) => {
-                let error = format!("刪除臨時檔案失敗: {:?} - {}", temp_pathbuf, e);
-                log::error!("[StorageHandler] ❌ {}", error);
-                Err(error.into())
-            }
-        }
+        std::fs::remove_file(&path)
+            .map_err(|e| format!("刪除臨時檔案失敗: {:?} - {}", path, e))?;
+        Ok(true)
     }
-    
-    /// 檢查圖片是否存在
-    /// 
-    /// 檢查指定ID的圖片是否存在於臨時或最終位置
-    pub fn check_image_exists(image_id: &str) -> Result<(bool, bool), Box<dyn Error>> {
-        let temp_path = get_temp_image_path(image_id)?;
-        let final_path = get_final_image_path(image_id)?;
-        
-        let temp_exists = temp_path.exists();
-        let final_exists = final_path.exists();
-        
-        log::debug!("[StorageHandler] 🔍 圖片存在檢查 {}: 臨時={}, 最終={}", 
-            image_id, temp_exists, final_exists);
-        
-        Ok((temp_exists, final_exists))
-    }
-    
+
     /// 清理過期的臨時檔案
     /// 
     /// 根據時間清理舊的臨時檔案
@@ -252,6 +221,9 @@ impl StorageHandler {
         
         if let Ok(entries) = std::fs::read_dir(&temp_dir) {
             for entry in entries.flatten() {
+                if !has_image_extension(&entry.file_name().to_string_lossy()) {
+                    continue;
+                }
                 if let Ok(metadata) = entry.metadata() {
                     // 🔥 修復：使用修改時間而不是建立時間，避免誤刪今天的圖片
                     if let Ok(modified) = metadata.modified() {
@@ -317,5 +289,48 @@ mod tests {
         let storage_result = result.unwrap();
         assert!(!storage_result.success);
         assert!(storage_result.message.contains("圖片ID不能為空"));
+    }
+
+    #[test]
+    fn confirmed_image_moves_out_of_temp() {
+        let saved = StorageHandler::save_to_temp(b"image", "confirm-me").unwrap();
+        let moved = StorageHandler::move_temp_to_final(&saved.file_path, "confirm-me").unwrap();
+
+        assert!(moved.success, "{}", moved.message);
+        assert_eq!(std::fs::read(get_final_image_path("confirm-me").unwrap()).unwrap(), b"image");
+        assert!(!get_temp_image_path("confirm-me").unwrap().exists());
+    }
+
+    #[test]
+    fn deleting_temp_file_cannot_reach_other_directories() {
+        let outside = tempfile::tempdir().unwrap();
+        let victim = outside.path().join("手稿.jpg");
+        std::fs::write(&victim, b"precious").unwrap();
+
+        let deleted = StorageHandler::delete_temp_file(victim.to_str().unwrap()).unwrap();
+
+        assert!(!deleted);
+        assert!(victim.exists(), "刪除暫存圖片的功能刪到了別處的檔案");
+    }
+
+    #[test]
+    fn cleanup_only_removes_old_images() {
+        let dir = crate::utils::path_utils::get_temp_images_dir().unwrap();
+        let old_image = dir.join("cleanup-old.jpg");
+        let new_image = dir.join("cleanup-new.jpg");
+        let old_other = dir.join("cleanup-notes.txt");
+        for f in [&old_image, &new_image, &old_other] {
+            std::fs::write(f, b"x").unwrap();
+        }
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 3600);
+        for f in [&old_image, &old_other] {
+            std::fs::File::options().write(true).open(f).unwrap().set_modified(long_ago).unwrap();
+        }
+
+        StorageHandler::cleanup_expired_temp_files(24).unwrap();
+
+        assert!(!old_image.exists());
+        assert!(new_image.exists(), "未滿 24 小時的圖片不該被清掉");
+        assert!(old_other.exists(), "不是圖片的檔案不歸這裡管");
     }
 }

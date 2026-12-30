@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod connection;
 pub mod migrations;
 pub mod models;
@@ -12,6 +13,7 @@ static DB_INSTANCE: std::sync::OnceLock<Arc<Mutex<Connection>>> = std::sync::Onc
 /// 初始化資料庫連接
 pub fn init_database() -> Result<()> {
     let db = connection::create_connection()?;
+    keep_copy_before_upgrade(&db);
     migrations::run_migrations(&db)?;
     
     DB_INSTANCE.set(Arc::new(Mutex::new(db)))
@@ -19,6 +21,27 @@ pub fn init_database() -> Result<()> {
     
     log::info!("資料庫初始化完成");
     Ok(())
+}
+
+/// 升級 schema 之前留一份舊資料。
+///
+/// 留不下來也繼續：升級本身是交易，失敗會自己退回，不該因此讓使用者打不開程式。
+fn keep_copy_before_upgrade(db: &Connection) {
+    let upgrading = matches!(
+        migrations::get_current_version(db),
+        Ok(v) if v > 0 && v < migrations::DB_VERSION
+    );
+    if !upgrading {
+        return;
+    }
+    let result = connection::get_db_path().map_err(|e| e.to_string()).and_then(|path| {
+        let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        backup::create_safety_copy(&path, &backup::backup_dir_for_db(&path), "upgrade", &timestamp)
+    });
+    match result {
+        Ok(path) => log::info!("升級前的資料已備份到 {}", path.display()),
+        Err(e) => log::warn!("升級前備份失敗，繼續升級: {}", e),
+    }
 }
 
 /// 獲取資料庫連接
