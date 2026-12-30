@@ -203,6 +203,16 @@ mod tests {
     }
 
     #[test]
+    fn a_token_never_moved_to_the_keychain_can_be_removed_while_it_is_locked() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        save_token(&mut conn, &store, TOKEN, "seed").unwrap();
+        conn.execute("UPDATE pollinations_tokens SET api_token = ?1", [TOKEN]).unwrap();
+        store.lock_out(true);
+        assert!(remove_token(&mut conn, &store).unwrap());
+        assert!(rows(&conn).is_empty());
+    }
+
+    #[test]
     fn a_locked_keychain_saves_nothing_and_says_so() {
         let (mut conn, store) = (database(), MemoryStore::default());
         store.lock_out(true);

@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use serde_json::json;
 use tauri::async_runtime::block_on;
 
-use crate::commands::ai_providers::{delete_ai_provider, get_ai_providers};
+use crate::commands::ai_providers::{delete_ai_provider, generate_ai_text, get_ai_providers};
 use crate::commands::epub::delete_epub_export;
 use crate::commands::chapter::get_chapters_by_project_id;
 use crate::commands::database::{backup_database, incremental_vacuum, restore_database};
@@ -23,6 +23,10 @@ use crate::commands::illustration::image_rename::{
     batch_rename_illustrations, RenameRequest,
 };
 use crate::commands::illustration::temp_image_manager::{add_to_collection_with_data, delete_temp_image};
+use crate::commands::pollinations_auth::{
+    get_active_pollinations_token, get_pollinations_token_info, remove_pollinations_token,
+    save_pollinations_token,
+};
 use crate::commands::pdf_chrome::{create_html_content, PdfOptionsChrome};
 use crate::commands::system::{get_image_path, read_image_as_base64};
 use crate::database::{connection, get_db, init_database, migrations};
@@ -31,6 +35,7 @@ use crate::utils::{app_paths, path_utils};
 
 const KEY: &str = "fake-key-kept-1111";
 const OTHER_KEY: &str = "fake-key-deleted-2222";
+const POLLINATIONS_TOKEN: &str = "fake-pollinations-token";
 const ANCIENT_KEY: &str = "fake-key-ancient";
 
 fn titles(conn: &Connection) -> Vec<String> {
@@ -151,6 +156,24 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
     assert!(!providers.iter().any(|p| p.id == "kept" && p.has_api_key));
     assert_eq!(system_store().get(&account).unwrap().as_deref(), Some(KEY));
+
+    // 停用的服務不會送出任何內容
+    db.lock()
+        .unwrap()
+        .execute("UPDATE ai_providers SET is_enabled = 0 WHERE id = 'kept'", [])
+        .unwrap();
+    let request = json!({ "provider_id": "kept", "model": "m", "prompt": "續寫", "project_id": "p1", "chapter_id": "c1" });
+    let refused = block_on(generate_ai_text(serde_json::from_value(request).unwrap()));
+    assert!(refused.err().unwrap().contains("已停用"));
+
+    // Pollinations token：存、查、用、移除
+    block_on(save_pollinations_token(POLLINATIONS_TOKEN.into(), Some("flower".into()))).unwrap();
+    assert!(!contains(&app_paths::database_path().unwrap(), POLLINATIONS_TOKEN));
+    assert!(block_on(get_pollinations_token_info()).unwrap().is_some());
+    assert_eq!(get_active_pollinations_token().unwrap().as_deref(), Some(POLLINATIONS_TOKEN));
+    assert!(block_on(remove_pollinations_token()).unwrap());
+    assert!(!block_on(remove_pollinations_token()).unwrap());
+    assert_eq!(get_active_pollinations_token().unwrap(), None);
 
     // 匯出紀錄的路徑可能被備份檔動過手腳，只能刪掉自己放進下載資料夾的 EPUB
     let downloads = app_paths::downloads_dir().unwrap();

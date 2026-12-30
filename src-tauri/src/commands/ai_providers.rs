@@ -738,6 +738,41 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_key_field_means_use_the_saved_one() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), None)).unwrap().id;
+        let config = search_config(&conn, &store, search(Some(&id), Some("  "), None)).unwrap();
+        assert_eq!(config.api_key.as_deref(), Some(KEY));
+    }
+
+    #[test]
+    fn only_services_without_a_key_may_use_plain_http_elsewhere() {
+        let (conn, store) = (database(), MemoryStore::default());
+        let at = |provider_type: &str| {
+            let request = ModelSearchRequest {
+                provider_type: provider_type.to_string(),
+                ..search(None, None, Some("http://ollama.example:11434"))
+            };
+            search_config(&conn, &store, request)
+        };
+        assert!(at("ollama").is_ok());
+        assert!(at("openai").is_err());
+    }
+
+    #[test]
+    fn services_checked_by_generating_get_a_model_to_generate_with() {
+        let (conn, store) = (database(), MemoryStore::default());
+        for provider_type in ["claude", "gemini"] {
+            let request = ModelSearchRequest {
+                provider_type: provider_type.to_string(),
+                ..search(None, Some(KEY), None)
+            };
+            let model = search_config(&conn, &store, request).unwrap().model;
+            assert!(model.starts_with(provider_type), "{}", model);
+        }
+    }
+
+    #[test]
     fn a_refused_connection_is_explained_without_the_key() {
         let (url, _requests) = serve(vec![reply("401 Unauthorized", "", &format!("bad key {}", KEY)); 4]);
         for provider_type in ["openai", "claude", "gemini", "openrouter"] {

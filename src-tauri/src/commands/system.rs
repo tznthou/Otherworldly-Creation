@@ -416,17 +416,19 @@ pub async fn save_export_file(data_url: String, output_path: String) -> Result<S
     Ok(saved.to_string_lossy().into_owned())
 }
 
+fn existing_file(path: &str) -> Result<PathBuf, String> {
+    Some(PathBuf::from(path))
+        .filter(|path| path.is_absolute() && path.exists())
+        .ok_or_else(|| "找不到這個檔案，可能已經被移走".to_string())
+}
+
 /// 在 Finder 或檔案總管裡標出檔案，不會打開它
 #[tauri::command]
 pub async fn show_in_folder(app: AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
 
-    let path = PathBuf::from(path);
-    if !path.is_absolute() || !path.exists() {
-        return Err("找不到這個檔案，可能已經被移走".to_string());
-    }
     app.opener()
-        .reveal_item_in_dir(path)
+        .reveal_item_in_dir(existing_file(&path)?)
         .map_err(|e| format!("無法打開檔案所在的資料夾: {}", e))
 }
 
@@ -673,6 +675,36 @@ mod tests {
     }
 
     #[test]
+    fn every_supported_image_type_can_be_exported() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes) in [
+            ("a.jpg", &b"\xff\xd8\xff\xe0"[..]),
+            ("a.jpeg", b"\xff\xd8\xff\xe0"),
+            ("a.webp", b"RIFF\0\0\0\0WEBPVP8 "),
+        ] {
+            let saved = export(bytes, &dir.path().join(name)).unwrap();
+            assert_eq!(std::fs::read(saved).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_written_is_reported_as_such() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = create_new_file(&dir.path().join("missing/a.png")).unwrap_err();
+        assert!(error.contains("無法寫入"), "{}", error);
+    }
+
+    #[test]
+    fn only_files_that_exist_can_be_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.epub");
+        std::fs::write(&file, "x").unwrap();
+        assert_eq!(existing_file(&file.to_string_lossy()).unwrap(), file);
+        assert!(existing_file(&dir.path().join("gone.epub").to_string_lossy()).is_err());
+        assert!(existing_file("Cargo.toml").is_err(), "相對路徑不收");
+    }
+
+    #[test]
     fn exporting_only_writes_images_to_a_plain_absolute_path() {
         let dir = tempfile::tempdir().unwrap();
         assert!(export(b"#!/bin/sh", &dir.path().join("a.png")).is_err());
@@ -691,10 +723,12 @@ mod tests {
             reply("200 OK", "", r#"{"tag_name":"v9.1.0"}"#),
             reply("404 Not Found", "", "{}"),
             reply("200 OK", "", "<html>"),
+            reply("403 Forbidden", "", "{}"),
         ]);
         assert_eq!(block_on(fetch_latest_version(&url)).unwrap(), "9.1.0");
         assert!(block_on(fetch_latest_version(&url)).unwrap_err().contains("還沒有發布"));
         assert!(block_on(fetch_latest_version(&url)).is_err());
+        assert!(block_on(fetch_latest_version(&url)).unwrap_err().contains("次數太多"));
         assert!(compare_versions("2.0.1", "2.0.10") && !compare_versions("2.0.1", "2.0.1"));
     }
 }

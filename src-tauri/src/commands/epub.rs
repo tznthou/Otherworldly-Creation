@@ -1454,6 +1454,31 @@ mod tests {
     }
 
     #[test]
+    fn illustrations_are_written_into_the_book_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let files: Vec<IllustrationFile> = ["城.png", "海.webp"]
+            .iter()
+            .map(|name| {
+                let file_path = dir.path().join(name);
+                std::fs::write(&file_path, name).unwrap();
+                IllustrationFile { file_path, filename: name.to_string() }
+            })
+            .collect();
+
+        let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let names = add_illustrations_to_epub(&mut zip, &files).unwrap();
+        assert_eq!(names, ["illustration_001.png", "illustration_002.webp"]);
+
+        let mut book = zip::ZipArchive::new(zip.finish().unwrap()).unwrap();
+        for (name, original) in names.iter().zip(&files) {
+            let mut written = String::new();
+            let mut entry = book.by_name(&format!("OEBPS/images/{}", name)).unwrap();
+            std::io::Read::read_to_string(&mut entry, &mut written).unwrap();
+            assert_eq!(written, original.filename);
+        }
+    }
+
+    #[test]
     fn manifest_href_matches_the_filename_written_into_the_zip() {
         // manifest 的 href 與實際寫入 ZIP 的名稱由同一個函式產生，
         // 這裡把兩邊都跑一次確認沒有分岔——分岔的 EPUB 會開起來缺圖

@@ -200,6 +200,18 @@ mod tests {
     }
 
     #[test]
+    fn a_server_that_never_answers_does_not_hang_the_app() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", silent.local_addr().unwrap());
+        let started = std::time::Instant::now();
+        let outcome = tauri::async_runtime::block_on(async {
+            exchange(client(Duration::from_millis(300)).unwrap().get(&url)).await
+        });
+        assert!(outcome.is_err());
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
     fn endless_redirects_stop() {
         let (site, _) = serve(vec![reply("302 Found", "Location: /again\r\n", ""); 20]);
         assert!(fetch(&site).is_err());
