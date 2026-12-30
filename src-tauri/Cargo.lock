@@ -1456,6 +1456,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rusqlite",
+ "security-framework 3.5.1",
  "serde",
  "serde_json",
  "tauri",

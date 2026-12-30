@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::database::connection::create_connection;
 use crate::services::image_ai::{ImageClient, ImageService};
 use crate::services::key_store::{
-    system_store, SecretStore, IN_KEYCHAIN, POLLINATIONS_ACCOUNT,
+    keep_key_if_saved, system_store, SecretStore, IN_KEYCHAIN, POLLINATIONS_ACCOUNT,
 };
 
 /// 給畫面看的狀態，不含金鑰本身
@@ -32,16 +32,17 @@ fn save_token(
     if token.is_empty() {
         return Err("請先輸入 API token".to_string());
     }
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute("DELETE FROM pollinations_tokens", []).map_err(|e| e.to_string())?;
-    tx.execute(
-        "INSERT INTO pollinations_tokens (user_name, api_token, token_tier, is_active)
-         VALUES ('default', ?1, ?2, TRUE)",
-        params![IN_KEYCHAIN, tier],
-    )
-    .map_err(|e| e.to_string())?;
-    store.set(POLLINATIONS_ACCOUNT, token)?;
-    tx.commit().map_err(|e| e.to_string())
+    keep_key_if_saved(store, POLLINATIONS_ACCOUNT, token, || {
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM pollinations_tokens", []).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO pollinations_tokens (user_name, api_token, token_tier, is_active)
+             VALUES ('default', ?1, ?2, TRUE)",
+            params![IN_KEYCHAIN, tier],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    })
 }
 
 fn token_info(conn: &Connection) -> Result<Option<PollinationsTokenInfo>, String> {
@@ -55,22 +56,20 @@ fn token_info(conn: &Connection) -> Result<Option<PollinationsTokenInfo>, String
     .map_err(|e| format!("查詢 token 資訊失敗: {}", e))
 }
 
-fn remove_token(conn: &mut Connection, store: &dyn SecretStore) -> Result<bool, String> {
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    let in_keychain: i64 = tx
+fn remove_token(conn: &Connection, store: &dyn SecretStore) -> Result<bool, String> {
+    let in_keychain: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM pollinations_tokens WHERE api_token = ?1",
             [IN_KEYCHAIN],
             |row| row.get(0),
         )
         .map_err(|e| e.to_string())?;
-    let removed = tx
-        .execute("DELETE FROM pollinations_tokens", [])
-        .map_err(|e| format!("移除 token 失敗: {}", e))?;
     if in_keychain > 0 {
         store.delete(POLLINATIONS_ACCOUNT)?;
     }
-    tx.commit().map_err(|e| e.to_string())?;
+    let removed = conn
+        .execute("DELETE FROM pollinations_tokens", [])
+        .map_err(|e| format!("移除 token 失敗: {}", e))?;
     Ok(removed > 0)
 }
 
@@ -111,8 +110,8 @@ pub async fn get_pollinations_token_info() -> Result<Option<PollinationsTokenInf
 /// 移除 Pollinations API token
 #[tauri::command]
 pub async fn remove_pollinations_token() -> Result<bool, String> {
-    let mut conn = create_connection().map_err(|e| e.to_string())?;
-    remove_token(&mut conn, system_store())
+    let conn = create_connection().map_err(|e| e.to_string())?;
+    remove_token(&conn, system_store())
 }
 
 async fn check(client: ImageClient) -> TokenTestResult {
@@ -199,5 +198,35 @@ mod tests {
         assert!(save_token(&mut conn, &store, TOKEN, "seed").is_err());
         assert!(rows(&conn).is_empty(), "不能退回去存明文");
         assert!(save_token(&mut conn, &store, "  ", "seed").is_err());
+    }
+
+    #[test]
+    fn the_database_is_free_while_a_keychain_dialog_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.db");
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        run_migrations(&conn).unwrap();
+        let store = MemoryStore::default();
+        store.while_dialog_is_open(move || {
+            let other = Connection::open(&path).unwrap();
+            other.busy_timeout(std::time::Duration::ZERO).unwrap();
+            other.execute("UPDATE projects SET name = name", []).unwrap();
+            other.execute_batch("BEGIN IMMEDIATE; COMMIT").expect("授權視窗開著時稿子要存得進去");
+        });
+        save_token(&mut conn, &store, TOKEN, "seed").unwrap();
+        assert!(remove_token(&mut conn, &store).unwrap());
+        assert!(store.is_empty() && rows(&conn).is_empty());
+    }
+
+    #[test]
+    fn a_token_does_not_stay_behind_when_it_cannot_be_recorded() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        conn.execute_batch(
+            "CREATE TRIGGER no_insert BEFORE INSERT ON pollinations_tokens BEGIN SELECT RAISE(ABORT, '磁碟滿了'); END;",
+        )
+        .unwrap();
+        assert!(save_token(&mut conn, &store, TOKEN, "seed").is_err());
+        assert!(store.is_empty());
     }
 }

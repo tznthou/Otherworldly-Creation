@@ -199,6 +199,8 @@ Three ways fake green happens here — all three have already bitten this repo:
 2. Render something the test itself wrote inline (`<div onKeyDown={...}>`) and assert your own handler fired — that tests React, not the product
 3. Placeholder tests in helper files, re-registered once per importing suite
 
+**Never interrupt the person using this computer.** Unattended tests must not raise a dialog they have to answer. Run the app with `GENESIS_DATA_DIR` (it turns keychain prompts off) and Chrome with `--use-mock-keychain`. If a dialog still appears: stop that item, do not retry, do not click it for them, mark it unverified and move on. See [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md) → 不打斷正在用電腦的人
+
 ### How to write one that counts
 
 - **Feed data through the Tauri command channel** — `mockTauriCommand('get_all_projects', () => [...])` from `src/__tests__/integration/setup.ts`. Components read via api layer → `safeInvoke` → `invoke`. Setting `window.electronAPI` does **nothing** (Electron leftover; only 3 optional-chaining sites remain)

@@ -23,6 +23,24 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, account: &str) -> Result<(), String>;
 }
 
+/// 先把金鑰放進鑰匙圈，再寫資料庫；資料庫寫不進去就把金鑰拿掉。
+///
+/// 鑰匙圈可能跳出授權視窗，要等使用者回應。那段時間不能佔著資料庫，不然稿子會存不進去。
+/// 不留下金鑰，是因為它可能是要給新位址的，不能讓它被送去還沒改掉的舊位址。
+pub fn keep_key_if_saved<T>(
+    store: &dyn SecretStore,
+    account: &str,
+    secret: &str,
+    save: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    store.set(account, secret)?;
+    save().inspect_err(|_| {
+        if let Err(e) = store.delete(account) {
+            log::warn!("設定沒有存成功，剛放進鑰匙圈的金鑰也拿不掉: {}", e);
+        }
+    })
+}
+
 #[cfg(not(test))]
 pub fn system_store() -> &'static dyn SecretStore {
     static STORE: std::sync::LazyLock<keychain::Keychain> =
@@ -38,7 +56,7 @@ pub fn system_store() -> &'static dyn SecretStore {
     &*STORE
 }
 
-#[cfg(not(test))]
+#[cfg_attr(test, allow(dead_code))]
 mod keychain {
     use super::SecretStore;
     use crate::utils::app_paths::{data_root, DataRoot};
@@ -53,8 +71,16 @@ mod keychain {
     impl Keychain {
         /// 開發版、隔離測試與安裝版分開存，互相讀不到也蓋不掉
         pub fn for_current_data_root() -> Self {
+            Self::for_data_root(data_root())
+        }
+
+        pub fn for_data_root(root: &DataRoot) -> Self {
+            #[cfg(target_os = "macos")]
+            if matches!(root, DataRoot::Isolated(_)) {
+                never_ask_the_user();
+            }
             Self {
-                service: match data_root() {
+                service: match root {
                     DataRoot::UserData => "genesis-chronicle",
                     DataRoot::DevTree(_) => "genesis-chronicle-dev",
                     DataRoot::Isolated(_) => "genesis-chronicle-isolated",
@@ -72,7 +98,7 @@ mod keychain {
             let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
             keyring::Entry::new(self.service, account)
                 .and_then(|entry| action(&entry))
-                .map_err(|e| format!("系統鑰匙圈無法使用：{}", e))
+                .map_err(|e| explain(&e))
         }
 
         /// 沒有支援的鑰匙圈時，keyring 會悄悄改用重開就消失的記憶體版本，所以要自己擋下來
@@ -84,6 +110,44 @@ mod keychain {
         ) -> Result<T, String> {
             let _ = (self.service, &self.lock);
             Err("這個作業系統還沒有支援的鑰匙圈，無法保存金鑰".to_string())
+        }
+    }
+
+    /// 隔離測試會自己跑，不能跳出授權視窗打斷正在用電腦的人。需要授權時直接失敗
+    #[cfg(target_os = "macos")]
+    fn never_ask_the_user() {
+        match security_framework::os::macos::keychain::SecKeychain::disable_user_interaction() {
+            // 這個值一放掉，系統就會恢復成可以跳視窗
+            Ok(lock) => std::mem::forget(lock),
+            Err(e) => log::warn!("關不掉鑰匙圈的授權視窗: {}", e),
+        }
+    }
+
+    /// 「已經存在」也算沒有授權：套件讀不到舊的那筆，才會改成新增
+    #[cfg(target_os = "macos")]
+    fn was_refused(error: &keyring::Error) -> bool {
+        const USER_CANCELED: i32 = -128;
+        const AUTH_FAILED: i32 = -25293;
+        const DUPLICATE_ITEM: i32 = -25299;
+        const INTERACTION_NOT_ALLOWED: i32 = -25308;
+        let keyring::Error::PlatformFailure(source) = error else {
+            return false;
+        };
+        source.downcast_ref::<security_framework::base::Error>().is_some_and(|e| {
+            [USER_CANCELED, AUTH_FAILED, DUPLICATE_ITEM, INTERACTION_NOT_ALLOWED].contains(&e.code())
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn was_refused(_error: &keyring::Error) -> bool {
+        false
+    }
+
+    pub fn explain(error: &keyring::Error) -> String {
+        if was_refused(error) {
+            "沒有取得鑰匙圈的授權。請再試一次，跳出視窗時按「永遠允許」".to_string()
+        } else {
+            format!("系統鑰匙圈無法使用：{}", error)
         }
     }
 
@@ -384,6 +448,7 @@ pub mod memory {
         entries: Mutex<HashMap<String, String>>,
         locked: AtomicBool,
         garbles: AtomicBool,
+        dialog: Mutex<Option<Box<dyn Fn() + Send>>>,
     }
 
     impl MemoryStore {
@@ -397,7 +462,19 @@ pub mod memory {
             self.garbles.store(true, Ordering::SeqCst);
         }
 
+        pub fn is_empty(&self) -> bool {
+            self.entries.lock().unwrap().is_empty()
+        }
+
+        /// 模擬授權視窗開著的那段時間，其他地方在做什麼
+        pub fn while_dialog_is_open(&self, action: impl Fn() + Send + 'static) {
+            *self.dialog.lock().unwrap() = Some(Box::new(action));
+        }
+
         fn check(&self) -> Result<(), String> {
+            if let Some(action) = &*self.dialog.lock().unwrap() {
+                action();
+            }
             if self.locked.load(Ordering::SeqCst) {
                 return Err("鑰匙圈鎖住了".to_string());
             }
@@ -432,6 +509,8 @@ mod tests {
     use super::*;
     use base64::{engine::general_purpose::STANDARD, Engine};
     use crate::database::migrations::run_migrations;
+    #[cfg(target_os = "macos")]
+    use crate::utils::app_paths::DataRoot;
 
     const OLD_KEY: &str = "fake-previous-key-0000";
     const KEY: &str = "fake-openai-key-1111";
@@ -645,5 +724,32 @@ mod tests {
         assert_eq!(missing, ["elsewhere", "Pollinations"]);
         assert_eq!(stored(&conn, "here").as_deref(), Some(IN_KEYCHAIN));
         assert_eq!(stored(&conn, "elsewhere"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn isolated_runs_never_open_a_keychain_dialog() {
+        use security_framework::os::macos::keychain::SecKeychain;
+        for root in [DataRoot::UserData, DataRoot::DevTree("/x".into())] {
+            keychain::Keychain::for_data_root(&root);
+            assert!(SecKeychain::user_interaction_allowed().unwrap(), "{:?} 要照常詢問使用者", root);
+        }
+        keychain::Keychain::for_data_root(&DataRoot::Isolated("/x".into()));
+        assert!(!SecKeychain::user_interaction_allowed().unwrap());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_refused_keychain_is_explained_in_plain_words() {
+        let explain = |code| {
+            keychain::explain(&keyring::Error::PlatformFailure(Box::new(
+                security_framework::base::Error::from_code(code),
+            )))
+        };
+        // 按拒絕、密碼不對、不能跳視窗，以及讀取被拒後改走新增而得到的「已經存在」
+        for code in [-128, -25293, -25308, -25299] {
+            assert!(explain(code).contains("沒有取得鑰匙圈的授權"), "{}: {}", code, explain(code));
+        }
+        assert!(explain(-25295).contains("系統鑰匙圈無法使用"));
     }
 }

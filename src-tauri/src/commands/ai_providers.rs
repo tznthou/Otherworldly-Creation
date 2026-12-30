@@ -5,7 +5,7 @@ use crate::services::ai_providers::{
 };
 use crate::services::http::{check_endpoint, same_origin};
 use crate::services::key_store::{
-    provider_account, provider_key, system_store, SecretStore, IN_KEYCHAIN,
+    keep_key_if_saved, provider_account, provider_key, system_store, SecretStore, IN_KEYCHAIN,
 };
 use crate::services::story_prompt::{continuation_prompt, Continuation, SYSTEM_PROMPT};
 use chrono::Utc;
@@ -69,6 +69,8 @@ pub struct ModelSearchRequest {
 const PROVIDER_COLUMNS: &str = "id, name, provider_type, api_key_encrypted, endpoint, model,
      is_enabled, settings_json, created_at, updated_at";
 
+const PROVIDER_GONE: &str = "找不到這個 AI 服務，可能已經被刪除";
+
 fn provider_from_row(row: &Row) -> rusqlite::Result<(AIProvider, Option<String>)> {
     let stored: Option<String> = row.get("api_key_encrypted")?;
     let stored = stored.filter(|value| !value.is_empty());
@@ -96,7 +98,7 @@ fn find_provider(conn: &Connection, id: &str) -> Result<(AIProvider, Option<Stri
     )
     .optional()
     .map_err(|e| e.to_string())?
-    .ok_or_else(|| "找不到這個 AI 服務，可能已經被刪除".to_string())
+    .ok_or_else(|| PROVIDER_GONE.to_string())
 }
 
 fn list_providers(conn: &Connection) -> Result<Vec<AIProvider>, String> {
@@ -152,7 +154,7 @@ pub fn config_for_type(
 }
 
 fn insert_provider(
-    conn: &mut Connection,
+    conn: &Connection,
     store: &dyn SecretStore,
     request: CreateAIProviderRequest,
 ) -> Result<AIProvider, String> {
@@ -161,35 +163,36 @@ fn insert_provider(
     let key = request.api_key.as_deref().map(str::trim).filter(|key| !key.is_empty());
     let endpoint = check_endpoint(request.endpoint.as_deref(), sends_key(&request.provider_type))?;
 
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute(
-        "INSERT INTO ai_providers (
-            id, name, provider_type, api_key_encrypted, endpoint, model,
-            is_enabled, settings_json, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-        params![
-            id,
-            request.name,
-            request.provider_type,
-            key.map(|_| IN_KEYCHAIN),
-            endpoint,
-            request.model,
-            request.is_enabled.unwrap_or(true),
-            request.settings_json,
-            now
-        ],
-    )
-    .map_err(|e| e.to_string())?;
-    if let Some(key) = key {
-        store.set(&provider_account(&id), key)?;
-    }
-    tx.commit().map_err(|e| e.to_string())?;
+    let save = || {
+        conn.execute(
+            "INSERT INTO ai_providers (
+                id, name, provider_type, api_key_encrypted, endpoint, model,
+                is_enabled, settings_json, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+            params![
+                id,
+                request.name,
+                request.provider_type,
+                key.map(|_| IN_KEYCHAIN),
+                endpoint,
+                request.model,
+                request.is_enabled.unwrap_or(true),
+                request.settings_json,
+                now
+            ],
+        )
+        .map_err(|e| e.to_string())
+    };
+    match key {
+        Some(key) => keep_key_if_saved(store, &provider_account(&id), key, save)?,
+        None => save()?,
+    };
 
     find_provider(conn, &id).map(|(provider, _)| provider)
 }
 
 fn change_provider(
-    conn: &mut Connection,
+    conn: &Connection,
     store: &dyn SecretStore,
     request: UpdateAIProviderRequest,
 ) -> Result<(), String> {
@@ -216,39 +219,43 @@ fn change_provider(
         Some(_) => Some(IN_KEYCHAIN.to_string()),
     };
 
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute(
-        "UPDATE ai_providers SET name = ?1, api_key_encrypted = ?2, endpoint = ?3, model = ?4,
-             is_enabled = ?5, settings_json = ?6, updated_at = ?7
-         WHERE id = ?8",
-        params![
-            request.name.unwrap_or(current.name),
-            marker,
-            endpoint,
-            request.model.unwrap_or(current.model),
-            request.is_enabled.unwrap_or(current.is_enabled),
-            request.settings_json.or(current.settings_json),
-            Utc::now(),
-            request.id
-        ],
-    )
-    .map_err(|e| e.to_string())?;
+    let save = || {
+        let changed = conn
+            .execute(
+                "UPDATE ai_providers SET name = ?1, api_key_encrypted = ?2, endpoint = ?3, model = ?4,
+                     is_enabled = ?5, settings_json = ?6, updated_at = ?7
+                 WHERE id = ?8",
+                params![
+                    request.name.unwrap_or(current.name),
+                    marker,
+                    endpoint,
+                    request.model.unwrap_or(current.model),
+                    request.is_enabled.unwrap_or(current.is_enabled),
+                    request.settings_json.or(current.settings_json),
+                    Utc::now(),
+                    request.id
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err(PROVIDER_GONE.to_string());
+        }
+        Ok(())
+    };
+    let account = provider_account(&request.id);
     match new_key {
-        None => {}
-        Some("") => store.delete(&provider_account(&request.id))?,
-        Some(key) => store.set(&provider_account(&request.id), key)?,
+        None => save(),
+        Some("") => store.delete(&account).and_then(|_| save()),
+        Some(key) => keep_key_if_saved(store, &account, key, save),
     }
-    tx.commit().map_err(|e| e.to_string())
 }
 
-fn remove_provider(conn: &mut Connection, store: &dyn SecretStore, id: &str) -> Result<(), String> {
+fn remove_provider(conn: &Connection, store: &dyn SecretStore, id: &str) -> Result<(), String> {
     let (_, stored) = find_provider(conn, id)?;
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-    tx.execute("DELETE FROM ai_providers WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
     if stored.as_deref() == Some(IN_KEYCHAIN) {
         store.delete(&provider_account(id))?;
     }
-    tx.commit().map_err(|e| e.to_string())
+    conn.execute("DELETE FROM ai_providers WHERE id = ?1", [id]).map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn done(data: Option<AIProvider>, providers: Option<Vec<AIProvider>>) -> AIProviderResponse {
@@ -265,23 +272,23 @@ pub async fn get_ai_providers() -> Result<AIProviderResponse, String> {
 /// 創建新的AI提供者
 #[tauri::command]
 pub async fn create_ai_provider(request: CreateAIProviderRequest) -> Result<AIProviderResponse, String> {
-    let mut conn = create_connection().map_err(|e| e.to_string())?;
-    Ok(done(Some(insert_provider(&mut conn, system_store(), request)?), None))
+    let conn = create_connection().map_err(|e| e.to_string())?;
+    Ok(done(Some(insert_provider(&conn, system_store(), request)?), None))
 }
 
 /// 更新AI提供者
 #[tauri::command]
 pub async fn update_ai_provider(request: UpdateAIProviderRequest) -> Result<AIProviderResponse, String> {
-    let mut conn = create_connection().map_err(|e| e.to_string())?;
-    change_provider(&mut conn, system_store(), request)?;
+    let conn = create_connection().map_err(|e| e.to_string())?;
+    change_provider(&conn, system_store(), request)?;
     Ok(done(None, None))
 }
 
 /// 刪除AI提供者
 #[tauri::command]
 pub async fn delete_ai_provider(id: String) -> Result<AIProviderResponse, String> {
-    let mut conn = create_connection().map_err(|e| e.to_string())?;
-    remove_provider(&mut conn, system_store(), &id)?;
+    let conn = create_connection().map_err(|e| e.to_string())?;
+    remove_provider(&conn, system_store(), &id)?;
     Ok(done(None, None))
 }
 
@@ -708,5 +715,79 @@ mod tests {
                 assert!(!error.contains(KEY), "{}: {}", provider_type, error);
             }
         }
+    }
+
+    /// 有稿子的資料庫檔，以及「另一條連線現在存不存得進去」
+    fn database_with_a_chapter() -> (tempfile::TempDir, Connection, impl Fn() + Send + Clone + 'static) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        run_migrations(&conn).unwrap();
+        conn.execute_batch(
+            "DELETE FROM ai_providers;
+             INSERT INTO projects (id, name) VALUES ('p', '書');
+             INSERT INTO chapters (id, project_id, title, content, order_index) VALUES ('c', 'p', '一', '[]', 0);",
+        )
+        .unwrap();
+        let save = move || {
+            let other = Connection::open(&path).unwrap();
+            other.busy_timeout(std::time::Duration::ZERO).unwrap();
+            other.execute("UPDATE chapters SET content = '[1]' WHERE id = 'c'", []).expect("授權視窗開著時稿子要存得進去");
+        };
+        (dir, conn, save)
+    }
+
+    #[test]
+    fn the_manuscript_can_be_saved_while_a_keychain_dialog_is_open() {
+        let (_dir, mut conn, save) = database_with_a_chapter();
+        let store = MemoryStore::default();
+        store.while_dialog_is_open(save);
+
+        let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), None)).unwrap().id;
+        change_provider(&mut conn, &store, UpdateAIProviderRequest { api_key: Some(NEW_KEY.into()), ..update(&id) }).unwrap();
+        assert_eq!(key_of(&conn, &store, &id).as_deref(), Some(NEW_KEY));
+        change_provider(&mut conn, &store, UpdateAIProviderRequest { api_key: Some(String::new()), ..update(&id) }).unwrap();
+        assert_eq!(key_of(&conn, &store, &id), None);
+        change_provider(&mut conn, &store, UpdateAIProviderRequest { api_key: Some(KEY.into()), ..update(&id) }).unwrap();
+        remove_provider(&mut conn, &store, &id).unwrap();
+        assert_eq!(store.get(&provider_account(&id)).unwrap(), None);
+    }
+
+    #[test]
+    fn a_key_does_not_stay_behind_when_the_settings_cannot_be_saved() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), Some("https://old.example"))).unwrap().id;
+        conn.execute_batch(
+            "CREATE TRIGGER no_update BEFORE UPDATE ON ai_providers BEGIN SELECT RAISE(ABORT, '磁碟滿了'); END;
+             CREATE TRIGGER no_insert BEFORE INSERT ON ai_providers BEGIN SELECT RAISE(ABORT, '磁碟滿了'); END;",
+        )
+        .unwrap();
+
+        // 新金鑰是給新位址的，位址沒存成就不能留著送去舊位址
+        let moved = UpdateAIProviderRequest {
+            api_key: Some(NEW_KEY.into()),
+            endpoint: Some("https://new.example".into()),
+            ..update(&id)
+        };
+        assert!(change_provider(&mut conn, &store, moved).unwrap_err().contains("磁碟滿了"));
+        assert_eq!(store.get(&provider_account(&id)).unwrap(), None);
+
+        assert!(insert_provider(&mut conn, &store, new_request("openai", Some(KEY), None)).is_err());
+        assert!(store.is_empty());
+    }
+
+    #[test]
+    fn a_service_deleted_while_the_dialog_was_open_gets_no_key() {
+        let (dir, mut conn, _) = database_with_a_chapter();
+        let store = MemoryStore::default();
+        let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), None)).unwrap().id;
+        let path = dir.path().join("book.db");
+        store.while_dialog_is_open(move || {
+            Connection::open(&path).unwrap().execute("DELETE FROM ai_providers", []).unwrap();
+        });
+        let result = change_provider(&mut conn, &store, UpdateAIProviderRequest { api_key: Some(NEW_KEY.into()), ..update(&id) });
+        assert!(result.unwrap_err().contains("找不到這個 AI 服務"));
+        assert!(store.is_empty());
     }
 }

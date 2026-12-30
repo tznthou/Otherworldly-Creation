@@ -50,6 +50,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3.8"
 
+# keyring 在 macOS 用的就是這一個，版本要一致，才讀得到它回報的錯誤代碼
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
 [dev-dependencies]
 # EPUB 產出的 OPF 是嚴格 XML，驗證合法性必須真的解析而不是比對字串——
 # 自己寫的字串檢查看不出未跳脫的 & 會讓整份 manifest 無法解析。

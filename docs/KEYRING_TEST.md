@@ -32,4 +32,6 @@ strings 備份檔.db | grep -c 假金鑰的內容
 security find-generic-password -s genesis-chronicle-isolated   # macOS，只列項目，不印金鑰
 ```
 
+隔離模式不會跳出授權視窗。macOS 用簽章認程式，所以重新編譯之後，上一版存的假金鑰會讀不到、改不了也刪不掉，畫面會說「沒有取得鑰匙圈的授權」。先從鑰匙圈刪掉舊項目再測。
+
 測完把 `genesis-chronicle-isolated` 的項目從鑰匙圈刪掉。
