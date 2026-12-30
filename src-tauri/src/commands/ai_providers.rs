@@ -732,6 +732,7 @@ mod tests {
         let config = search_config(&conn, &store, search(Some(&id), None, Some(&url))).unwrap();
         let result = block_on(probe(config, true));
         assert!(result.success, "{:?}", result.error);
+        assert_eq!(result.models.unwrap()[0]["id"], "gpt-x");
         assert!(requests.recv().unwrap().contains(&format!("Bearer {}", KEY)));
         assert_eq!(list_providers(&conn).unwrap().len(), 1);
     }

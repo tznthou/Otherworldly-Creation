@@ -234,7 +234,7 @@ fn add_illustrations_to_epub<W: Write + std::io::Seek>(
     zip: &mut ZipWriter<W>,
     illustrations: &[IllustrationFile],
 ) -> Result<Vec<String>, String> {
-    let zip_options = zip::write::FileOptions::default()
+    let zip_options = zip::write::SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated);
     
     let mut added_files = Vec::new();
@@ -589,11 +589,11 @@ fn write_epub_archive<W: Write + std::io::Seek>(
 
     
     // 設置壓縮方法
-    let options_zip = zip::write::FileOptions::default()
+    let options_zip = zip::write::SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated);
     
     // 1. 添加 mimetype 檔案（必須是第一個，且不壓縮）
-    zip.start_file("mimetype", zip::write::FileOptions::default().compression_method(CompressionMethod::Stored))
+    zip.start_file("mimetype", zip::write::SimpleFileOptions::default().compression_method(CompressionMethod::Stored))
         .map_err(|e| format!("建立 mimetype 失敗: {}", e))?;
     zip.write_all(b"application/epub+zip")
         .map_err(|e| format!("寫入 mimetype 失敗: {}", e))?;
@@ -1656,7 +1656,7 @@ mod tests {
         let cursor = zip.finish().expect("ZIP 收尾失敗");
 
         let mut archive = ZipArchive::new(cursor).expect("產出的不是合法 ZIP");
-        let file_names: Vec<String> = archive.file_names().map(str::to_string).collect();
+        let file_names: Vec<String> = archive.file_names().map(|name| name.unwrap().into_owned()).collect();
         let content_opf = read_zip_entry(&mut archive, "OEBPS/content.opf");
         let styles_css = read_zip_entry(&mut archive, "OEBPS/styles.css");
 

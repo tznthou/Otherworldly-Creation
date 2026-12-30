@@ -147,6 +147,22 @@ pub fn restore_into(
     Ok(safety)
 }
 
+/// 分頁大小不同就不是一對。SQLite 3.54 以前硬讀會把記憶體裡的舊內容當成資料（CVE-2026-119375）
+fn wal_belongs_to(wal: &Path, database: &Path) -> bool {
+    let read = |path: &Path, at: usize, len: usize| -> Option<u32> {
+        let mut header = Vec::new();
+        fs::File::open(path).ok()?.take(32).read_to_end(&mut header).ok()?;
+        Some(header.get(at..at + len)?.iter().fold(0, |value, byte| (value << 8) | u32::from(*byte)))
+    };
+    match (read(wal, 8, 4), read(database, 16, 2)) {
+        (Some(wal_page), Some(1)) => wal_page == 65536,
+        (Some(wal_page), Some(page)) => wal_page == page,
+        // 空的 -wal 沒有內容可讀
+        (None, _) => true,
+        (_, None) => false,
+    }
+}
+
 /// 複製一份備份到暫存目錄檢查並升級，全程不動使用者的備份檔
 fn open_staged_copy(source_path: &Path, staging: &Path) -> Result<Connection, String> {
     let staged_path = staging.join("staged.db");
@@ -155,8 +171,11 @@ fn open_staged_copy(source_path: &Path, staging: &Path) -> Result<Connection, St
     // 使用者可能是直接複製整個資料夾來備份的，-wal 裡有還沒併進主檔的章節
     let wal = sidecar_path(source_path, "-wal");
     if wal.is_file() {
-        fs::copy(&wal, sidecar_path(&staged_path, "-wal"))
-            .map_err(|e| format!("無法讀取備份檔: {}", e))?;
+        let staged_wal = sidecar_path(&staged_path, "-wal");
+        fs::copy(&wal, &staged_wal).map_err(|e| format!("無法讀取備份檔: {}", e))?;
+        if !wal_belongs_to(&staged_wal, &staged_path) {
+            return Err("備份檔和旁邊的 -wal 檔不是同一份資料，請把 -wal 檔移開再試".to_string());
+        }
     }
 
     let conn = Connection::open(&staged_path).map_err(|e| format!("無法開啟備份檔: {}", e))?;
@@ -659,6 +678,24 @@ mod backup_tests {
         assert_eq!(contents(&t.live), ["原稿"]);
     }
 
+    #[test]
+    fn only_a_wal_with_the_same_page_size_belongs_to_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let belongs = |wal_page: u32, page: u16| {
+            let (wal, database) = (dir.path().join("a-wal"), dir.path().join("a"));
+            fs::write(&wal, [&[0; 8][..], &wal_page.to_be_bytes()[..], &[0; 20][..]].concat()).unwrap();
+            fs::write(&database, [&[0; 16][..], &page.to_be_bytes()[..], &[0; 80][..]].concat()).unwrap();
+            wal_belongs_to(&wal, &database)
+        };
+        assert!(belongs(4096, 4096) && belongs(65536, 1));
+        assert!(!belongs(8192, 4096) && !belongs(1, 1) && !belongs(4096, 1));
+
+        let (empty, database) = (dir.path().join("empty"), dir.path().join("a"));
+        fs::write(&empty, "").unwrap();
+        assert!(wal_belongs_to(&empty, &database), "空的 -wal 不影響還原");
+        assert!(!wal_belongs_to(&dir.path().join("a-wal"), &empty));
+    }
+
     /// 直接複製資料夾得到的備份，最新章節可能還在 -wal 裡
     #[test]
     fn restore_reads_wal_next_to_the_backup_without_touching_it() {
@@ -683,6 +720,13 @@ mod backup_tests {
         assert_eq!(contents(&t.live), ["只在 WAL 裡"]);
         assert_eq!(fs::read(raw_dir.join("copy.db-wal")).unwrap(), before);
         assert_eq!(fs::read_dir(&raw_dir).unwrap().count(), 2, "在使用者的備份旁邊留下了檔案");
+
+        let mut foreign = before;
+        foreign[8..12].copy_from_slice(&8192u32.to_be_bytes());
+        fs::write(raw_dir.join("copy.db-wal"), foreign).unwrap();
+        let expected = contents(&t.live);
+        assert!(t.run(&raw_dir.join("copy.db")).is_err());
+        assert_eq!(contents(&t.live), expected);
     }
 
     /// 別的連線正握著寫入鎖時要在時限內回報，不能停在「還原中」，也不能動到資料

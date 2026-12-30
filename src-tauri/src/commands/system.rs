@@ -680,6 +680,8 @@ mod tests {
         assert!(export(PNG, &dir.path().join("a.jpg")).is_err(), "內容和副檔名要一致");
         assert!(export(PNG, &dir.path().join("sub/../a.png")).is_err());
         assert!(export(PNG, Path::new("a.png")).is_err());
+        assert!(export(b"RIFF....WAVE", &dir.path().join("a.webp")).is_err());
+        assert!(export(b"....\0\0\0\0WEBP", &dir.path().join("a.webp")).is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 

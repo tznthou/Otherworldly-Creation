@@ -291,12 +291,7 @@ const SimpleApp: React.FC = () => {
   return (
     <SimpleErrorBoundary context="主應用程式">
       <div className="relative">
-        <Router
-          future={{
-            v7_startTransition: true,
-            v7_relativeSplatPath: true,
-          }}
-        >
+        <Router>
           <div className="min-h-screen bg-bg-dark text-white">
             <SimpleErrorBoundary context="路由系統">
               <Routes>

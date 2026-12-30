@@ -6,7 +6,7 @@ authors = ["Genesis Chronicle Team"]
 license = "MIT"
 repository = ""
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.88"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -46,14 +46,14 @@ base64 = "0.21"
 html-escape = "0.2"
 url = "2"
 # EPUB generation dependencies
-zip = "0.6"
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3.8"
 
 [dev-dependencies]
 # EPUB 產出的 OPF 是嚴格 XML，驗證合法性必須真的解析而不是比對字串——
 # 自己寫的字串檢查看不出未跳脫的 & 會讓整份 manifest 無法解析。
 # 已存在於 Cargo.lock（間接依賴），不引入新的下載。
-quick-xml = "0.38"
+quick-xml = "0.41"
 
 # 最佳化 release profile 配置
 [profile.release]
