@@ -297,9 +297,9 @@ const Dashboard: React.FC = () => {
       {/* 專案列表 */}
       {projects.length > 0 && (
         <div className="mt-8">
-          <h2 className="font-serif-tc text-3xl font-bold text-text-primary mb-6">最近專案</h2>
+          <h2 className="font-serif-tc text-3xl font-bold text-text-primary mb-6">我的專案</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {projects.slice(0, 6).map((project) => (
+            {projects.map((project) => (
               <div
                 key={project.id}
                 className="bg-bg-light/50 backdrop-blur-sm rounded-3xl p-6 border border-warm-gold/10 hover:-translate-y-1 hover:shadow-xl transition-all duration-300 cursor-pointer group relative"
@@ -341,7 +341,9 @@ const Dashboard: React.FC = () => {
                       className="cursor-pointer"
                     >
                       {/* 添加右邊距避免標題被按鈕遮擋 */}
-                      <h3 className="font-serif-tc text-xl font-bold text-text-primary mb-3 line-clamp-1 group-hover:text-warm-gold transition-colors duration-300 pr-20">{project.name}</h3>
+                      <h3 className="font-serif-tc text-xl font-bold text-text-primary mb-3 line-clamp-1 group-hover:text-warm-gold transition-colors duration-300 pr-20">
+                        <button type="button" className="text-left">{project.name}</button>
+                      </h3>
                       <p className="font-sans-tc text-sm text-text-secondary mb-4 line-clamp-2 leading-relaxed">
                         {project.description || '暫無描述'}
                       </p>

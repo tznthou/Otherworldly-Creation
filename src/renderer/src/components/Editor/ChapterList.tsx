@@ -249,7 +249,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
                         />
                       ) : (
                         <h3 className="font-medium text-white truncate pr-6">
-                          {chapter.title}
+                          <button type="button" className="text-left">{chapter.title}</button>
                         </h3>
                       )}
                     </div>
