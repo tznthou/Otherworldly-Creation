@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { EPubService, EPubGenerationProgress } from '../../services/epubService';
 import { Icon } from '../UI/Icon';
 import { api } from '../../api';

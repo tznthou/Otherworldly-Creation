@@ -196,8 +196,8 @@ export const ServiceConfigurationPanel: React.FC<ServiceConfigurationPanelProps>
     try {
       await api.invoke('save_pollinations_token', {
         token: pollinationsTokenInput.trim(),
-        user_name: 'user',
-        token_tier: 'seed'
+        userName: 'user',
+        tokenTier: 'seed'
       });
       setHasPollinationsToken(true);
       debugLog('✅ Pollinations API Token 儲存成功');

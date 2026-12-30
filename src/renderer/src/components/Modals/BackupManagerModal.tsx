@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
 import api from '../../api';
+import ConfirmDialog from '../UI/ConfirmDialog';
+import RestoreCompleteDialog from '../UI/RestoreCompleteDialog';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -11,6 +13,8 @@ const BackupManagerModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<string | null>(null);
+  const [safetyCopyPath, setSafetyCopyPath] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
   const handleClose = () => {
@@ -55,9 +59,8 @@ const BackupManagerModal: React.FC = () => {
     }
   };
 
-  const handleRestore = async () => {
+  const handleChooseBackup = async () => {
     try {
-      setIsRestoring(true);
       setMessage({ type: 'info', text: '正在選擇備份檔案...' });
       
       // 顯示開啟對話框
@@ -76,18 +79,21 @@ const BackupManagerModal: React.FC = () => {
         return;
       }
       
-      const backupPath = filePaths[0];
-      setMessage({ type: 'info', text: '正在還原備份...' });
-      
-      // 調用統一 API 進行還原
-      await api.database.restore(backupPath);
-      
-      setMessage({ type: 'success', text: '專案已成功從備份還原！頁面將在2秒後重新載入...' });
-      
-      // 重新載入以反映還原的資料
-      setTimeout(() => {
-        window.location.reload();
-      }, 2000);
+      setMessage(null);
+      setPendingRestore(filePaths[0]);
+    } catch (error: unknown) {
+      log.error('選擇備份檔案失敗:', error);
+      setMessage({ type: 'error', text: (error as Error)?.message || '無法選擇檔案，請稍後再試' });
+    }
+  };
+
+  const handleRestore = async (backupPath: string) => {
+    setPendingRestore(null);
+    setIsRestoring(true);
+    setMessage({ type: 'info', text: '正在還原備份...' });
+    try {
+      setSafetyCopyPath(await api.database.restore(backupPath));
+      setMessage(null);
     } catch (error: unknown) {
       log.error('還原失敗:', error);
       setMessage({ type: 'error', text: (error as Error)?.message || '還原失敗，請稍後再試' });
@@ -95,6 +101,8 @@ const BackupManagerModal: React.FC = () => {
       setIsRestoring(false);
     }
   };
+
+  if (safetyCopyPath) return <RestoreCompleteDialog safetyCopyPath={safetyCopyPath} />;
 
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
@@ -158,7 +166,7 @@ const BackupManagerModal: React.FC = () => {
                   從備份檔案還原專案
                 </p>
                 <button 
-                  onClick={handleRestore}
+                  onClick={handleChooseBackup}
                   disabled={isBackingUp || isRestoring}
                   className="btn-secondary w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -186,6 +194,15 @@ const BackupManagerModal: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={pendingRestore !== null}
+        title="用備份取代目前的資料"
+        message={`目前所有作品會換成這份備份的內容：${pendingRestore}。還原前會先自動另存一份目前的資料。`}
+        confirmText="還原"
+        onCancel={() => setPendingRestore(null)}
+        onConfirm={() => pendingRestore && handleRestore(pendingRestore)}
+      />
     </div>
   );
 };

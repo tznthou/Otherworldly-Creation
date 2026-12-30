@@ -103,7 +103,6 @@ export const useIllustrationService = (
   const [apiKey, setApiKeyState] = useState<string>('');
   const [apiKeySource, setApiKeySource] = useState<ApiKeySource>('manual');
   const [isApiKeyLoaded, setIsApiKeyLoaded] = useState(false);
-  const [isLoadingApiKey, setIsLoadingApiKey] = useState(false);
 
   // API Key 設定（帶來源追蹤）
   const setApiKey = useCallback((key: string) => {
@@ -360,39 +359,13 @@ export const useIllustrationService = (
     return parts.join(' | ');
   }, [serviceDisplayName, globalColorMode, illustrationProvider, pollinationsModel, pollinationsStyle, requiresApiKey, apiKey]);
 
-  // 自動載入 API Key
+  // 專案或服務改變時載入一次。結果不能當成觸發條件：
+  // 找不到金鑰時狀態會回到「未載入」，那會讓它無止盡地重試。
   useEffect(() => {
-    if (autoLoadApiKey && currentProject && !isApiKeyLoaded && !isLoadingApiKey) {
-      log.debug(`🔄 開始為 ${illustrationProvider} 自動載入 API Key...`);
-      setIsLoadingApiKey(true);
-      loadApiKeyFromProviders(illustrationProvider).finally(() => {
-        setIsLoadingApiKey(false);
-      });
-    }
-  }, [autoLoadApiKey, currentProject, isApiKeyLoaded, isLoadingApiKey, loadApiKeyFromProviders, illustrationProvider]);
-
-  // 服務切換時的處理
-  useEffect(() => {
-    log.debug(`🔄 插畫服務切換至: ${serviceDisplayName}`);
-
-    // 當切換服務時重新載入適當的 API Key
-    if (currentProject && autoLoadApiKey) {
-      // 需要 API Key 的服務類型
-      const needsApiKey = ['gemini', 'openrouter'].includes(illustrationProvider);
-
-      if (needsApiKey) {
-        log.debug('🔄 服務切換：重新載入 API Key...');
-        setIsApiKeyLoaded(false);
-        setIsLoadingApiKey(true);
-        loadApiKeyFromProviders(illustrationProvider).finally(() => {
-          setIsLoadingApiKey(false);
-        });
-      } else {
-        // 切換到不需要 API Key 的服務，保持當前狀態
-        log.debug('🔄 服務切換到免費服務，不需要 API Key');
-      }
-    }
-  }, [illustrationProvider, currentProject, autoLoadApiKey, loadApiKeyFromProviders]);
+    if (!autoLoadApiKey || !currentProject) return;
+    setIsApiKeyLoaded(false);
+    loadApiKeyFromProviders(illustrationProvider);
+  }, [autoLoadApiKey, currentProject, illustrationProvider, loadApiKeyFromProviders]);
 
   // 調試資訊
   useEffect(() => {

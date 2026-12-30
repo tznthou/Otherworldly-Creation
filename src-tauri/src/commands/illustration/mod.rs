@@ -4,7 +4,8 @@
 // - character_consistency: 角色一致性管理 (約260行)
 // - free_generation: 免費插畫生成 (約400行) 
 // - temp_image_manager: 臨時圖像管理 (約300行)
-// - image_deletion: 圖像刪除管理 (約400行)
+// - image_record: 兩張插畫表的共用查詢
+// - image_deletion: 刪除、垃圾桶、還原
 // - enhanced_generation: 增強插畫生成 (約200行)
 // - utils: 共用輔助函數
 
@@ -15,7 +16,7 @@ pub mod temp_image_manager;
 pub mod image_deletion;
 pub mod enhanced_generation;
 pub mod image_rename;
-pub mod delayed_deletion;
+pub mod image_record;
 pub mod gemini_generation;
 pub mod utils;
 
@@ -59,10 +60,8 @@ pub use temp_image_manager::{
 // ========================= 圖像刪除管理 =========================
 pub use image_deletion::{
     delete_illustrations,
-    delete_illustrations_safe,
     restore_illustrations,
     get_deleted_illustrations,
-    permanent_delete_illustrations,
 };
 
 // ========================= 增強插畫生成 =========================

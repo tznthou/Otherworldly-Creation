@@ -127,7 +127,8 @@ export interface API {
   // 資料庫維護
   database: {
     backup: (path: string) => Promise<void>;
-    restore: (path: string) => Promise<void>;
+    /** 回傳還原前自動保留的副本路徑 */
+    restore: (path: string) => Promise<string>;
     /** 執行一次自動備份，回傳備份檔完整路徑；location 留空時落到預設目錄 */
     createAutoBackup: (location?: string, maxFiles?: number) => Promise<string>;
     getDefaultBackupDir: () => Promise<string>;
@@ -175,7 +176,6 @@ export interface API {
   novelAnalysis: {
     parseNovel: (text: string, filename?: string) => Promise<NovelParseResult>;
     analyzeNovel: (parseResult: NovelParseResult, options?: AnalysisOptions, onProgress?: (progress: AnalysisProgress) => void) => Promise<NovelTemplate>;
-    analyzeChunk: (text: string, analysisType: 'world' | 'character' | 'plot' | 'style') => Promise<string>;
     generateTemplate: (title: string, analysis: DetailedAnalysis) => Promise<NovelTemplate>;
   };
 
@@ -343,49 +343,8 @@ export interface API {
 
     // === 圖片刪除管理 ===
     deleteIllustrations: (request: DeleteIllustrationRequest) => Promise<DeleteIllustrationResponse>;
-    deleteIllustrationsSafe: (request: {
-      imageIds: string[];
-      deleteType: 'soft' | 'permanent';
-      preserveMetadata?: boolean;
-      reason?: string;
-      delayMs?: number;
-    }) => Promise<DeleteIllustrationResponse>;
     restoreIllustrations: (imageIds: string[]) => Promise<DeleteIllustrationResponse>;
-    getDeletedIllustrations: (projectId: string) => Promise<IllustrationHistoryItem[]>;
-    permanentDeleteIllustrations: (imageIds: string[]) => Promise<DeleteIllustrationResponse>;
-
-    // === 批次導出功能 ===
-    exportImage: (exportParams: {
-      imagePath: string;
-      outputPath: string;
-      format: 'png' | 'jpg' | 'webp';
-      quality: number;
-      includeMetadata: boolean;
-      metadata?: {
-        prompt: string;
-        parameters: Record<string, unknown>;
-        provider: string;
-        generationTime: number;
-      };
-    }) => Promise<{
-      success: boolean;
-      outputPath?: string;
-      message?: string;
-    }>;
-
-    exportMultipleImages: (exports: Array<{
-      imagePath: string;
-      outputPath: string;
-      format: 'png' | 'jpg' | 'webp';
-      quality: number;
-      includeMetadata: boolean;
-      metadata?: Record<string, unknown>;
-    }>) => Promise<{
-      success: boolean;
-      exportedFiles: string[];
-      failedFiles: string[];
-      message?: string;
-    }>;
+    getDeletedIllustrations: (projectId: string) => Promise<DeletedImageInfo[]>;
 
     // === 收藏管理 ===
     addToCollection: (imageIds: string[]) => Promise<{
@@ -463,14 +422,14 @@ export interface DeleteIllustrationResponse {
   deletedImageIds: string[];
   failedImageIds: string[];
   errors?: string[];
-  deletedToPath?: string;
   message?: string;
 }
 
-export interface DeletedImageInfo extends IllustrationHistoryItem {
-  deletedAt: string;
-  deletedReason?: string;
-  originalPath: string;
-  deletedPath: string;
-  canRestore: boolean;
+export interface DeletedImageInfo {
+  id: string;
+  name: string;
+  file_path: string | null;
+  deleted_at: string;
+  deleted_reason: string | null;
+  can_restore: boolean;
 }

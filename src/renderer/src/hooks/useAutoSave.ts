@@ -1,7 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { useAppDispatch, useAppSelector } from './redux';
 import { updateChapter, setSaving, setLastSaved } from '../store/slices/chaptersSlice';
-import { addNotification } from '../store/slices/uiSlice';
+import { addNotification } from '../store/slices/notificationSlice';
 import { selectEditorSettings } from '../store/slices/editorSlice';
 import { useSettings } from './useSettings';
 import { soundManager } from '../services/SoundManager';

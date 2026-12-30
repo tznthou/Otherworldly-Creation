@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { IllustrationHistoryItem } from '../../../../types/illustration';
 import { SafeImage } from '../../../UI/SafeImage';
+import { illustrationName } from '../../../../utils/illustrationName';
 import { DeleteIllustrationRequest } from '../../../../api/types';
 
 interface DeleteConfirmationModalProps {
@@ -141,8 +142,8 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
                     {image.image_url || image.image_path ? (
                       <SafeImage
                         imageUrl={image.image_url}
-                        localFilePath={image.image_path}
-                        alt={image.original_prompt}
+                        localFilePath={image.full_path || image.image_path}
+                        alt={illustrationName(image)}
                         className="w-full h-full object-cover"
                         fallbackIcon="🗑️"
                       />
@@ -166,7 +167,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
                   {/* 懸停顯示詳細資訊 */}
                   <div className="absolute bottom-full left-0 mb-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
                     <div className="bg-black text-white text-xs p-2 rounded whitespace-nowrap max-w-48">
-                      <div className="truncate">{image.original_prompt}</div>
+                      <div className="truncate">{illustrationName(image)}</div>
                       <div className="text-gray-400">
                         {image.model} • {image.width}×{image.height}
                       </div>
@@ -191,12 +192,9 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
                   className="mt-1 w-4 h-4 text-warm-gold bg-bg-dark/80 border-warm-gold/10 focus:ring-gold-500"
                 />
                 <div>
-                  <div className="font-medium text-green-400">軟刪除 (建議)</div>
+                  <div className="font-medium text-green-400">移到垃圾桶 (建議)</div>
                   <div className="text-sm text-text-secondary/80">
-                    將圖片移動到垃圾桶資料夾，可以隨時恢復
-                  </div>
-                  <div className="text-xs text-green-500 mt-1">
-                    📁 ~/Library/Application Support/genesis-chronicle/deleted-images/
+                    圖片會離開圖庫和匯出檔，可以從圖庫右上角的「垃圾桶」還原
                   </div>
                 </div>
               </label>
@@ -266,7 +264,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
                   <div className="font-medium text-red-300">永久刪除警告</div>
                   <div className="text-sm text-red-400 mt-1">
                     您選擇了永久刪除，這將直接從磁碟中刪除圖片檔案，此操作無法撤銷。
-                    建議您先嘗試軟刪除，確認不需要這些圖片後再進行永久刪除。
+                    建議您先移到垃圾桶，確認不需要這些圖片後再進行永久刪除。
                   </div>
                 </div>
               </div>

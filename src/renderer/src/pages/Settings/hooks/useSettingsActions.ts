@@ -6,7 +6,7 @@ import {
   resetSettings,
   setLoading
 } from '../../../store/slices/settingsSlice';
-import { addNotification } from '../../../store/slices/uiSlice';
+import { addNotification } from '../../../store/slices/notificationSlice';
 import { AppSettings } from '../../../store/slices/settingsSlice';
 import { tSync } from '../../../i18n';
 import { createLogger } from '../../../utils/logger';

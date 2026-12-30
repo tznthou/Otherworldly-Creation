@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, store } from '../../store/store';
 import { removeNotification, addNotification, clearNotifications } from '../../store/slices/notificationSlice';
@@ -30,12 +30,14 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
   const [isVisible, setIsVisible] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
 
+  // onClose 每次重繪都是新的；放進 ref，倒數才不會因為別的通知進來而重新開始
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   const handleClose = useCallback(() => {
     setIsLeaving(true);
-    setTimeout(() => {
-      onClose();
-    }, 300);
-  }, [onClose]);
+    setTimeout(() => onCloseRef.current(), 300);
+  }, []);
 
   useEffect(() => {
     // 進入動畫
@@ -123,7 +125,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
           </h4>
           
           {notification.message && (
-            <p className="text-gray-300 text-xs mt-1 leading-relaxed">
+            <p className="text-gray-300 text-xs mt-1 leading-relaxed whitespace-pre-line break-words">
               {notification.message}
             </p>
           )}
@@ -165,7 +167,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onClo
       </div>
       
       {/* 進度條（用於顯示自動消失倒計時） */}
-      {notification.duration && notification.duration > 0 && (
+      {(notification.duration ?? 0) > 0 && (
         <div className="mt-3 w-full bg-gray-700 rounded-full h-1">
           <div 
             className="bg-white/30 h-1 rounded-full transition-all ease-linear"
@@ -207,9 +209,9 @@ export const NotificationContainer: React.FC = () => {
         {[...notifications]
           .sort((a, b) => b.timestamp - a.timestamp)
           .slice(0, 5) // 最多顯示5個通知
-          .map((notification, index) => (
+          .map((notification) => (
             <NotificationItem
-              key={`${notification.id}-${index}`}
+              key={notification.id}
               notification={notification}
               onClose={() => handleCloseNotification(notification.id)}
             />

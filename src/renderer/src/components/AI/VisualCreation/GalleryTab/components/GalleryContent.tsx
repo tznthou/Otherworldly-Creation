@@ -3,6 +3,7 @@ import { SafeImage } from '../../../../UI/SafeImage';
 import type { IllustrationHistoryItem } from '../../../../../types/illustration';
 import VirtualizedImageGrid from '../VirtualizedImageGrid';
 import { formatDateTime } from '../../../../../utils/dateUtils';
+import { illustrationName } from '../../../../../utils/illustrationName';
 import { createLogger } from '../../../../../utils/logger';
 
 // 創建模組專用 logger
@@ -284,7 +285,7 @@ export const GalleryContent: React.FC<GalleryContentProps> = ({
                             key={`safe-image-list-${item.id}`}
                             imageUrl={item.image_url && item.image_url.startsWith('http') ? item.image_url : undefined}
                             localFilePath={item.full_path || item.image_path}
-                            alt={item.original_prompt}
+                            alt={illustrationName(item)}
                             className="w-full h-full object-cover rounded"
                             loading="lazy"
                             fallbackIcon="🎨"
@@ -310,8 +311,8 @@ export const GalleryContent: React.FC<GalleryContentProps> = ({
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <h3 className="text-sm font-medium text-text-secondary/20 mb-2 truncate">
-                        {item.original_prompt || '未命名插畫'}
+                      <h3 className="text-sm font-medium text-text-primary mb-2 truncate">
+                        {illustrationName(item)}
                       </h3>
                       
                       <div className="space-y-1 text-xs text-text-secondary/80">

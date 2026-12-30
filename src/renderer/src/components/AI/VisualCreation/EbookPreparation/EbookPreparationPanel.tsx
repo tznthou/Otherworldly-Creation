@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useSelector } from 'react-redux';
-import { RootState } from '../../../../store/store';
+import { useDispatch, useSelector } from 'react-redux';
+import { AppDispatch, RootState } from '../../../../store/store';
+import { addNotification } from '../../../../store/slices/notificationSlice';
+import { illustrationAPI, RenameRequest } from '../../../../api/illustration';
 import { IllustrationHistoryItem } from '../../../../types/illustration';
 import BatchRenamePanel from './components/BatchRenamePanel';
 import MetadataAnalysisPanel from './components/MetadataAnalysisPanel';
@@ -17,6 +19,7 @@ interface EbookPreparationPanelProps {
   selectedImageIds: string[];
   illustrations: IllustrationHistoryItem[];
   onClose: () => void;
+  onRenamed?: () => void;
   className?: string;
 }
 
@@ -28,10 +31,13 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
   selectedImageIds,
   illustrations,
   onClose,
+  onRenamed,
   className = ''
 }) => {
   const [activeTab, setActiveTab] = useState<'organize' | 'configure' | 'preview'>('organize');
   const [organizeSubTab, setOrganizeSubTab] = useState<'rename' | 'metadata' | 'classify'>('rename');
+
+  const dispatch = useDispatch<AppDispatch>();
 
   // 從 Redux 取得目前專案
   const currentProject = useSelector((state: RootState) => state.projects.currentProject);
@@ -102,9 +108,28 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
     log.debug('🚀 [EbookPreparationPanel] 初始化，選中圖片：', selectedImages.length);
   }, [selectedImages.length]);
 
-  const handleRename = (imageId: string, newName: string) => {
-    // 尚未實作：目前只記錄，沒有任何實際的檔案或資料庫變更
-    log.debug('批次重新命名（尚未實作）', { imageId, newName });
+  const handleRename = async (operations: RenameRequest[]) => {
+    try {
+      const result = await illustrationAPI.batchRename(operations);
+      const failure = result.results.find(r => !r.success);
+      dispatch(addNotification({
+        type: failure ? 'error' : 'success',
+        title: failure ? '有圖片沒改到名稱' : '重新命名完成',
+        message: failure
+          ? `成功 ${result.success_count} 張，失敗 ${result.failure_count} 張：${failure.error}`
+          : `已更新 ${result.success_count} 張圖片的名稱`,
+        duration: failure ? 0 : 4000
+      }));
+      if (result.success_count > 0) onRenamed?.();
+    } catch (error) {
+      log.error('批次重新命名失敗:', error);
+      dispatch(addNotification({
+        type: 'error',
+        title: '重新命名失敗',
+        message: error instanceof Error ? error.message : String(error),
+        duration: 0
+      }));
+    }
   };
 
   const handleClassificationChange = (classifications: Record<string, ImageCategory>) => {

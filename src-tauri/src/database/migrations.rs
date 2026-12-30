@@ -1,163 +1,74 @@
 use anyhow::Result;
 use rusqlite::{Connection, params};
 
-const DB_VERSION: i32 = 21;
+type Migration = fn(&Connection) -> Result<()>;
+
+const MIGRATIONS: &[(i32, Migration)] = &[
+    (1, apply_migration_v1),
+    (2, apply_migration_v2),
+    (3, apply_migration_v3),
+    (4, apply_migration_v4),
+    (5, apply_migration_v5),
+    (6, apply_migration_v6),
+    (7, apply_migration_v7),
+    (8, apply_migration_v8),
+    (9, apply_migration_v9),
+    (10, apply_migration_v10),
+    (11, apply_migration_v11),
+    (12, apply_migration_v12),
+    (13, apply_migration_v13),
+    (14, apply_migration_v14),
+    (15, apply_migration_v15),
+    (16, apply_migration_v16),
+    (17, apply_migration_v17),
+    (18, apply_migration_v18),
+    (19, apply_migration_v19),
+    (20, apply_migration_v20),
+    (21, apply_migration_v21),
+    (22, apply_migration_v22),
+];
+
+pub const DB_VERSION: i32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// 執行資料庫遷移
+///
+/// 全部步驟在同一個交易裡：任何一步失敗就整個退回，資料庫停在升級前的樣子。
 pub fn run_migrations(conn: &Connection) -> Result<()> {
-    // 建立版本表（如果不存在）
-    conn.execute(
+    let current_version = get_current_version(conn)?;
+    if current_version >= DB_VERSION {
+        log::info!("資料庫已是最新版本 ({})", current_version);
+        return Ok(());
+    }
+    log::info!("執行資料庫遷移: {} → {}", current_version, DB_VERSION);
+
+    // 部分步驟會重建資料表。外鍵開著時 DROP TABLE projects 會連帶刪掉所有章節。
+    // 這個設定在交易裡改不動，必須先關。
+    let foreign_keys: bool = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let result = apply_pending(conn, current_version);
+    conn.pragma_update(None, "foreign_keys", foreign_keys)?;
+    result
+}
+
+fn apply_pending(conn: &Connection, current_version: i32) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         "CREATE TABLE IF NOT EXISTS db_version (
             version INTEGER PRIMARY KEY,
             applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )",
         [],
     )?;
-
-    // 獲取當前資料庫版本
-    let current_version = get_current_version(conn)?;
-    
-    log::info!("當前資料庫版本: {}, 目標版本: {}", current_version, DB_VERSION);
-
-    if current_version < DB_VERSION {
-        log::info!("執行資料庫遷移...");
-        
-        if current_version < 1 {
-            apply_migration_v1(conn)?;
-            update_version(conn, 1)?;
-            log::info!("遷移到版本 1 完成");
-        }
-        
-        if current_version < 2 {
-            apply_migration_v2(conn)?;
-            update_version(conn, 2)?;
-            log::info!("遷移到版本 2 完成");
-        }
-        
-        if current_version < 3 {
-            apply_migration_v3(conn)?;
-            update_version(conn, 3)?;
-            log::info!("遷移到版本 3 完成");
-        }
-        
-        if current_version < 4 {
-            apply_migration_v4(conn)?;
-            update_version(conn, 4)?;
-            log::info!("遷移到版本 4 完成");
-        }
-        
-        if current_version < 5 {
-            apply_migration_v5(conn)?;
-            update_version(conn, 5)?;
-            log::info!("遷移到版本 5 完成");
-        }
-        
-        if current_version < 6 {
-            apply_migration_v6(conn)?;
-            update_version(conn, 6)?;
-            log::info!("遷移到版本 6 完成");
-        }
-        
-        if current_version < 7 {
-            apply_migration_v7(conn)?;
-            update_version(conn, 7)?;
-            log::info!("遷移到版本 7 完成");
-        }
-        
-        if current_version < 8 {
-            apply_migration_v8(conn)?;
-            update_version(conn, 8)?;
-            log::info!("遷移到版本 8 完成");
-        }
-        
-        if current_version < 9 {
-            apply_migration_v9(conn)?;
-            update_version(conn, 9)?;
-            log::info!("遷移到版本 9 完成");
-        }
-        
-        if current_version < 10 {
-            apply_migration_v10(conn)?;
-            update_version(conn, 10)?;
-            log::info!("遷移到版本 10 完成");
-        }
-        
-        if current_version < 11 {
-            apply_migration_v11(conn)?;
-            update_version(conn, 11)?;
-            log::info!("遷移到版本 11 完成");
-        }
-        
-        if current_version < 12 {
-            apply_migration_v12(conn)?;
-            update_version(conn, 12)?;
-            log::info!("遷移到版本 12 完成");
-        }
-        
-        if current_version < 13 {
-            apply_migration_v13(conn)?;
-            update_version(conn, 13)?;
-            log::info!("遷移到版本 13 完成");
-        }
-        
-        if current_version < 14 {
-            apply_migration_v14(conn)?;
-            update_version(conn, 14)?;
-            log::info!("遷移到版本 14 完成");
-        }
-        
-        if current_version < 15 {
-            apply_migration_v15(conn)?;
-            update_version(conn, 15)?;
-            log::info!("遷移到版本 15 完成");
-        }
-        
-        if current_version < 16 {
-            apply_migration_v16(conn)?;
-            update_version(conn, 16)?;
-            log::info!("遷移到版本 16 完成");
-        }
-        
-        if current_version < 17 {
-            apply_migration_v17(conn)?;
-            update_version(conn, 17)?;
-            log::info!("遷移到版本 17 完成");
-        }
-        
-        if current_version < 18 {
-            apply_migration_v18(conn)?;
-            update_version(conn, 18)?;
-            log::info!("遷移到版本 18 完成");
-        }
-        
-        if current_version < 19 {
-            apply_migration_v19(conn)?;
-            update_version(conn, 19)?;
-            log::info!("遷移到版本 19 完成");
-        }
-        
-        if current_version < 20 {
-            apply_migration_v20(conn)?;
-            update_version(conn, 20)?;
-            log::info!("遷移到版本 20 完成");
-        }
-
-        if current_version < 21 {
-            apply_migration_v21(conn)?;
-            update_version(conn, 21)?;
-            log::info!("遷移到版本 21 完成");
-        }
-        
-        log::info!("資料庫遷移完成");
-    } else {
-        log::info!("資料庫已是最新版本");
+    for (version, migrate) in MIGRATIONS.iter().filter(|(v, _)| *v > current_version) {
+        migrate(&tx).map_err(|e| anyhow::anyhow!("升級到版本 {} 失敗: {}", version, e))?;
+        update_version(&tx, *version)?;
     }
-
+    tx.commit()?;
     Ok(())
 }
 
 /// 獲取當前資料庫版本
-fn get_current_version(conn: &Connection) -> Result<i32> {
+pub fn get_current_version(conn: &Connection) -> Result<i32> {
     match conn.prepare("SELECT version FROM db_version ORDER BY version DESC LIMIT 1") {
         Ok(mut stmt) => {
             match stmt.query_row([], |row| row.get::<_, i32>(0)) {
@@ -2436,6 +2347,23 @@ pub fn apply_migration_v21(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// 版本 22 遷移：插畫顯示名稱
+///
+/// 改名以前是覆寫提示詞欄位，改一次名就再也看不到當初用什麼描述生成的。
+pub fn apply_migration_v22(conn: &Connection) -> Result<()> {
+    for table in ["pollinations_generations", "illustration_generations"] {
+        let exists: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info(?1) WHERE name = 'display_name'",
+            [table],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            conn.execute(&format!("ALTER TABLE {} ADD COLUMN display_name TEXT", table), [])?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod migration_smoke_tests {
     use super::*;
@@ -2479,5 +2407,63 @@ mod migration_smoke_tests {
 
         let version = get_current_version(&conn).expect("讀取版本失敗");
         assert_eq!(version, DB_VERSION);
+    }
+
+    /// 停在版本 2 的舊資料庫：projects 還是 template_data 欄位，已經有寫好的章節
+    fn old_v2_database() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        conn.execute("CREATE TABLE db_version (version INTEGER PRIMARY KEY, applied_at TIMESTAMP)", [])
+            .unwrap();
+        apply_migration_v1(&conn).unwrap();
+        apply_migration_v2(&conn).unwrap();
+        update_version(&conn, 1).unwrap();
+        update_version(&conn, 2).unwrap();
+        conn.execute("ALTER TABLE projects RENAME COLUMN settings TO template_data", []).unwrap();
+        conn.execute("INSERT INTO projects (id, name) VALUES ('p1', '第一本')", []).unwrap();
+        conn.execute(
+            "INSERT INTO chapters (id, project_id, title, content, order_index)
+             VALUES ('c1', 'p1', '第一章', '內容', 0)",
+            [],
+        )
+        .unwrap();
+        conn
+    }
+
+    /// 重建 projects 表時，外鍵的連帶刪除會把底下的章節全部清空
+    #[test]
+    fn upgrading_an_old_database_keeps_its_chapters() {
+        let conn = old_v2_database();
+
+        run_migrations(&conn).unwrap();
+
+        let content: String = conn
+            .query_row("SELECT content FROM chapters WHERE id = 'c1'", [], |r| r.get(0))
+            .expect("升級後章節不見了");
+        assert_eq!(content, "內容");
+        let fk: bool = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        assert!(fk, "升級後外鍵約束要恢復");
+    }
+
+    /// 升級到一半失敗時要整個退回，不能留下新舊混雜、下次也升不上去的資料庫
+    #[test]
+    fn failed_upgrade_leaves_database_as_it_was() {
+        let conn = old_v2_database();
+        // 占住 v3 之後才會建立的表名，讓中途某一步失敗
+        conn.execute("CREATE TABLE ebook_mappings (wrong INTEGER)", []).unwrap();
+        let schema = |c: &Connection| -> Vec<String> {
+            c.prepare("SELECT name || coalesce(sql, '') FROM sqlite_master ORDER BY name")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        let before = schema(&conn);
+
+        assert!(run_migrations(&conn).is_err());
+
+        assert_eq!(get_current_version(&conn).unwrap(), 2);
+        assert_eq!(schema(&conn), before);
     }
 }

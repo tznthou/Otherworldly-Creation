@@ -20,7 +20,7 @@ services/         ──┘                          ├──▶ services/     
                                                │     ├── translation/
                                                │     └── keyring_service
                                                │
-                                               └──▶ database/     SQLite v21
+                                               └──▶ database/     SQLite v22
                                                      ├── models
                                                      ├── migrations
                                                      └── connection
@@ -78,10 +78,12 @@ services/         ──┘                          ├──▶ services/     
 
 ### 資料層 `database/`
 
-SQLite，目前 schema 版本 **v21**（`migrations.rs` 的 `DB_VERSION`）。開發與正式環境使用不同檔案：
+SQLite，目前 schema 版本 **v22**（`migrations.rs` 的 `MIGRATIONS` 表）。開發與正式環境使用不同檔案：
 
 - 開發：`src-tauri/genesis-chronicle-dev.db`
 - 正式：`~/Library/Application Support/genesis-chronicle/genesis-chronicle.db`
+
+升級時所有 migration 在同一個交易裡執行，失敗就整個退回，並在升級前於備份目錄留一份 `before-upgrade-*.db`。
 
 這兩者在 v1.0.2 之前是共用同一個檔案，導致開發時的測試資料污染正式資料庫。
 
@@ -137,9 +139,12 @@ Slate.js，2 秒自動存檔。切換章節時必須用 `key={editor-${id}}` 強
 
 ## 路徑管理
 
-v1.2.0 引入的 PathManager 統一所有檔案操作。在此之前，路徑邏輯散在各處，`temp/` 與 `final/` 目錄的界線模糊，造成資料庫記錄與實際檔案不同步。
+資料庫、圖片與垃圾桶以前各有一套「現在是不是開發環境」的判斷，條件互相矛盾，同一次執行可能資料庫走正式、圖片走開發。現在分成兩層：
 
-**規則**：所有檔案操作走 PathManager，不要自己組路徑字串。
+- `utils/app_paths.rs`：資料放在哪裡，只看執行檔在不在原始碼樹裡。開發版可用 `GENESIS_DATA_DIR` 指到別的目錄。
+- `utils/path_utils.rs`：把資料庫存的檔名變成安全的路徑。只取檔名，擋掉跳出目錄與符號連結，搬檔不覆蓋既有檔案。
+
+**規則**：資料庫只存檔名，不要自己組路徑字串，也不要用工作目錄。安全相關的規則在 [SECURITY.md](SECURITY.md)。
 
 Windows 上曾因為兩個路徑函式無條件附加 `.jpg` 而產生 `uuid.jpg.jpg`，花了將近一個月才定位。現在這兩個函式會先檢查副檔名是否已存在。
 

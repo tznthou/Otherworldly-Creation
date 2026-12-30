@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
-import { closeModal, addNotification } from '../../store/slices/uiSlice';
+import { closeModal } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { Icon } from '../UI/Icon';
 import { NovelTemplate, TEMPLATE_TYPES } from '../../types/template';
 import useTemplateApplication, { TemplateApplicationOptions } from '../../hooks/useTemplateApplication';

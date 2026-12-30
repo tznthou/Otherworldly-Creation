@@ -6,9 +6,10 @@ import { Badge } from '../../components/UI/Badge';
 import { Progress } from '../../components/UI/Progress';
 import { Alert, AlertDescription } from '../../components/UI/Alert';
 import ConfirmDialog from '../../components/UI/ConfirmDialog';
+import RestoreCompleteDialog from '../../components/UI/RestoreCompleteDialog';
 // 🔥 Tauri v2 dialog API - 正確語法
 import { save, open } from '@tauri-apps/plugin-dialog';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { AppDispatch } from '../../store/store';
 import api from '../../api';
 
@@ -97,6 +98,7 @@ const DatabaseMaintenance: React.FC = () => {
   const [showWalWarning, setShowWalWarning] = useState(false);
   const [repairResult, setRepairResult] = useState<RepairResult | null>(null);
   const [errorReport, setErrorReport] = useState<string>('');
+  const [safetyCopyPath, setSafetyCopyPath] = useState<string | null>(null);
   const [confirmImport, setConfirmImport] = useState<{show: boolean; filePath: string | null}>({show: false, filePath: null});
 
   useEffect(() => {
@@ -230,7 +232,7 @@ const DatabaseMaintenance: React.FC = () => {
           message: currentIsWal 
             ? 'WAL 模式啟用後很難在運行時關閉。建議重新啟動應用程式以釋放所有資料庫連接，然後再嘗試切換模式。'
             : '請等待所有資料庫維護操作完成後再試。如果沒有其他操作在進行，可能需要重新啟動應用程式以釋放資料庫鎖定。',
-          autoClose: false
+          duration: 0
         }));
       } else {
         dispatch(addNotification({
@@ -520,17 +522,7 @@ const DatabaseMaintenance: React.FC = () => {
     
     try {
       // 執行資料庫還原操作
-      await api.database.restore(confirmImport.filePath);
-      
-      dispatch(addNotification({
-        type: 'success',
-        title: '還原成功',
-        message: '資料庫已成功從備份還原'
-      }));
-      
-      // 還原成功後重新檢查資料庫健康狀態
-      await performHealthCheck();
-      
+      setSafetyCopyPath(await api.database.restore(confirmImport.filePath));
     } catch (error) {
       log.error('資料庫還原失敗:', error);
       dispatch(addNotification({
@@ -947,10 +939,12 @@ const DatabaseMaintenance: React.FC = () => {
       )}
 
       {/* 匯入確認對話框 */}
+      {safetyCopyPath && <RestoreCompleteDialog safetyCopyPath={safetyCopyPath} />}
+
       <ConfirmDialog
         isOpen={confirmImport.show}
         title="確認匯入備份"
-        message="匯入備份將會覆蓋當前的資料庫。此操作無法復原，請確保已經備份當前資料。確定要繼續嗎？"
+        message="目前所有作品會換成這份備份的內容。還原前會先自動另存一份目前的資料。"
         confirmText="匯入"
         cancelText="取消"
         confirmButtonClass="bg-orange-600 hover:bg-orange-700"

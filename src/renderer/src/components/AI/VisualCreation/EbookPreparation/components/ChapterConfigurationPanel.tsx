@@ -354,7 +354,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                       fallbackIcon="🎨"
                     />
                     <p className="text-xs text-text-secondary truncate">
-                      {image.original_prompt?.slice(0, 50) || `圖片 ${index + 1}`}
+                      {image.display_name || image.original_prompt?.slice(0, 50) || `圖片 ${index + 1}`}
                     </p>
                   </div>
                 ))
@@ -450,7 +450,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                                         />
                                         <div className="flex-1 min-w-0">
                                           <p className="text-xs text-text-secondary truncate">
-                                            {image.original_prompt?.slice(0, 30) || 'Image'}
+                                            {image.display_name || image.original_prompt?.slice(0, 30) || 'Image'}
                                           </p>
                                           <div className="flex items-center space-x-2 mt-1">
                                             <label className="text-xs text-text-secondary/80">順序:</label>

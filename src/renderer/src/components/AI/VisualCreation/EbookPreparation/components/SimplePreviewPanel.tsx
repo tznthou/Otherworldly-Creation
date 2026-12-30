@@ -92,7 +92,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
         <SafeImage
           imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
           localFilePath={image.local_file_path || image.image_path}
-          alt={image.original_prompt || 'Image'}
+          alt={image.display_name || image.original_prompt || 'Image'}
           className="w-full h-auto rounded shadow-md"
           loading="lazy"
           fallbackIcon="🎨"

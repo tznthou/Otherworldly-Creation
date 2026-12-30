@@ -197,7 +197,8 @@ pub async fn get_illustration_history(
             id, project_id, character_id, original_prompt, enhanced_prompt,
             model, width, height, seed, enhance, style_applied,
             image_url, local_file_path, file_size_bytes, generation_time_ms,
-            status, error_message, created_at, batch_id, user_rating, is_favorite
+            status, error_message, created_at, batch_id, user_rating, is_favorite,
+            display_name
          FROM pollinations_generations
          WHERE deleted_at IS NULL"
     );
@@ -213,7 +214,7 @@ pub async fn get_illustration_history(
             seed_value as seed, 0 as enhance, '' as style_applied,
             NULL as image_url, image_url as local_file_path, file_size, generation_time_ms,
             status, error_message, created_at, batch_id, user_rating, is_favorite,
-            api_provider, is_confirmed
+            api_provider, is_confirmed, display_name
          FROM illustration_generations
          WHERE deleted_at IS NULL AND is_permanently_deleted = 0"
     );
@@ -252,11 +253,11 @@ pub async fn get_illustration_history(
         let project_id: Option<String> = row.get(1)?;
         let character_id: Option<String> = row.get(2)?;
         let original_prompt: String = row.get(3)?;
-        let enhanced_prompt: String = row.get(4)?;
+        let enhanced_prompt: Option<String> = row.get(4)?;
         let model: String = row.get(5)?;
         let width: i32 = row.get(6)?;
         let height: i32 = row.get(7)?;
-        let seed: Option<i32> = row.get(8)?;
+        let seed: Option<i64> = row.get(8)?;
         let enhance: bool = row.get(9)?;
         let style_applied: Option<String> = row.get(10)?;
         let image_url: Option<String> = row.get(11)?;
@@ -269,6 +270,7 @@ pub async fn get_illustration_history(
         let batch_id: Option<String> = row.get(18)?;
         let user_rating: Option<i32> = row.get(19)?;
         let is_favorite: bool = row.get(20)?;
+        let display_name: Option<String> = row.get(21)?;
         
         // 直接返回檔名，前端通過 getImagePath API 獲取完整路徑
         let image_path = file_path.clone().unwrap_or_default();
@@ -285,7 +287,8 @@ pub async fn get_illustration_history(
             "project_id": project_id,
             "character_id": character_id,
             "original_prompt": original_prompt,
-            "enhanced_prompt": enhanced_prompt,
+            "enhanced_prompt": enhanced_prompt.unwrap_or_else(|| original_prompt.clone()),
+            "display_name": display_name,
             "model": model,
             "width": width,
             "height": height,
@@ -332,7 +335,7 @@ pub async fn get_illustration_history(
         let model: String = row.get(5)?;
         let width: i32 = row.get(6)?;
         let height: i32 = row.get(7)?;
-        let seed: Option<i32> = row.get(8)?;
+        let seed: Option<i64> = row.get(8)?;
         let enhance: bool = row.get(9)?;
         let style_applied: String = row.get(10)?;
         let image_url: Option<String> = row.get(11)?;
@@ -347,6 +350,7 @@ pub async fn get_illustration_history(
         let is_favorite: bool = row.get(20)?;
         let api_provider: String = row.get(21)?;
         let is_confirmed: bool = row.get(22)?;
+        let display_name: Option<String> = row.get(23)?;
         
         // 直接返回檔名，前端通過 getImagePath API 獲取完整路徑
         let image_path = file_path.clone().unwrap_or_default();
@@ -380,6 +384,7 @@ pub async fn get_illustration_history(
             "character_id": character_id,
             "original_prompt": original_prompt,
             "enhanced_prompt": enhanced_prompt.unwrap_or_else(|| original_prompt.clone()),
+            "display_name": display_name,
             "model": display_model,
             "width": width,
             "height": height,

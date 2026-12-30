@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { AppDispatch, RootState } from '../store/store';
-import { addNotification } from '../store/slices/uiSlice';
+import { addNotification } from '../store/slices/notificationSlice';
 import { Editor } from 'slate';
 
 // 導入所有服務

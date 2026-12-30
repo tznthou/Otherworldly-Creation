@@ -2,6 +2,8 @@ mod commands;
 mod database;
 mod services;
 mod utils;
+#[cfg(test)]
+mod end_to_end_tests;
 
 use commands::system::{
     get_app_version, quit_app, reload_app, show_save_dialog, show_open_dialog, open_external,
@@ -45,7 +47,7 @@ use commands::illustration::{
     // 優化的圖像管理 API
     generate_illustration_optimized, confirm_illustrations, add_to_collection, add_to_collection_with_data,
     // 圖片刪除管理 API
-    delete_illustrations, delete_illustrations_safe, restore_illustrations, get_deleted_illustrations, permanent_delete_illustrations,
+    delete_illustrations, restore_illustrations, get_deleted_illustrations,
     // 圖片重命名管理 API
     rename_illustration, batch_rename_illustrations,
     // Gemini 插畫生成 API
@@ -240,10 +242,8 @@ pub fn run() {
       add_to_collection_with_data,
       // 圖片刪除管理 commands
       delete_illustrations,
-      delete_illustrations_safe,
       restore_illustrations,
       get_deleted_illustrations,
-      permanent_delete_illustrations,
       // 圖片重命名管理 commands
       rename_illustration,
       batch_rename_illustrations,

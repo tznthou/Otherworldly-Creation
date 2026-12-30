@@ -8,6 +8,35 @@ The project started on 2025-07-26 as an Electron app. Three days later the Tauri
 
 Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released without tags, so they have no release link. 1.0.5 and 1.0.8 each accumulated several intermediate tags (`-beta`, `-unified`, `-powershell-fix`, `-debug`) during a rough patch with the installers and CI; those are folded into one entry each.
 
+## [Unreleased]
+
+### Added
+- A trash view in the gallery. Deleted images can be listed, restored, or removed for good after a confirmation. Until now, "move to trash" was a one-way trip
+- Restoring a backup asks first and keeps a copy of your current data, so picking the wrong file is recoverable
+- A copy of the database is kept before every schema upgrade
+
+### Changed
+- Renaming an illustration changes only its display name. The file on disk and the original prompt stay as they were
+- The gallery no longer stops at the latest 100 images
+- Removed the "virtual e-book filenames" switch; renaming never touches the original file now, so the switch did nothing
+
+### Fixed
+- Upgrading from very old versions deleted every chapter
+- A schema upgrade that failed midway left the database half-migrated
+- Restore overwrote the live database file directly, even when the chosen backup was corrupt
+- A failed backup could destroy the previous backup it was replacing
+- Gemini images could not be deleted although the app said they were, and deleting several at once only removed the last one
+- "Batch rename" did nothing when clicked
+- PDF export included illustrations from other projects
+- More than ten features (character consistency, illustration restore, temporary images and others) failed on click because the two sides disagreed on argument names
+- "Incremental cleanup" never freed any space
+- Data was read from the wrong place when the Windows user name contained `dev`, or when the app was opened straight from Downloads
+- Most notifications never appeared: exports, backups, deletions and failed saves all reported to a list nothing displayed
+- Failure messages now say why. The real reason was dropped on the way to the screen and replaced with "please try again later"
+- When a chapter list could not be read, the app showed an empty project instead of an error
+- Opening the illustration center kept one CPU core busy, looking up the API key about a thousand times a second
+- The gallery's search box was squeezed to a few pixels and image names were nearly invisible
+
 ## [2.0.1] - 2025-11-05
 
 ### Added

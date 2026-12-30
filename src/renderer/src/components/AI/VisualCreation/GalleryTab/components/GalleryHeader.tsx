@@ -32,6 +32,7 @@ interface GalleryHeaderProps {
   onOpenEbookIntegration: () => void;
   onOpenBatchExport: () => void;
   onDeleteSelected: () => void;
+  onOpenTrash: () => void;
 }
 
 const GalleryHeader: React.FC<GalleryHeaderProps> = ({
@@ -58,14 +59,15 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
   onOpenEbookIntegration: _onOpenEbookIntegration,
   onOpenBatchExport,
   onDeleteSelected,
+  onOpenTrash,
 }) => {
   return (
     <div className="flex-shrink-0 bg-bg-light/50 backdrop-blur-sm/30 rounded-lg p-4 mb-4 border border-warm-gold/10">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         {/* 搜索和過濾器 */}
-        <div className="flex flex-col sm:flex-row gap-2 flex-1">
+        <div className="flex flex-wrap gap-2 flex-1 basis-96">
           {/* 搜索框 */}
-          <div className="flex-1">
+          <div className="flex-1 min-w-56">
             <input
               type="text"
               value={searchTerm}
@@ -76,7 +78,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
           </div>
           
           {/* 過濾器 */}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <select
               value={filterProvider}
               onChange={(e) => setFilterProvider(e.target.value as 'all' | 'pollinations' | 'imagen')}
@@ -149,6 +151,13 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
             </button>
           </div>
           
+          <button
+            onClick={onOpenTrash}
+            className="px-3 py-1 bg-bg-dark/80 hover:bg-bg-light text-text-secondary rounded text-sm transition-colors"
+          >
+            🗑️ 垃圾桶
+          </button>
+
           {/* 選擇控制 */}
           <button
             onClick={toggleSelectAll}
@@ -216,7 +225,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
               <button 
                 onClick={onDeleteSelected}
                 className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-sm transition-colors"
-                title="永久刪除選中的圖片，此操作無法復原"
+                title="刪除選中的圖片，可選擇移到垃圾桶或永久刪除"
               >
                 🗑️ 刪除選中
               </button>

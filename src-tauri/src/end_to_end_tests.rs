@@ -1,0 +1,212 @@
+//! 從使用者真正會觸發的命令入口走一遍，驗的是「接線」而不是個別函式。
+//!
+//! 測試版的資料位置固定在暫存目錄（見 `app_paths::data_root`），碰不到真正的作品。
+//! 全域連線一個行程只能初始化一次，所以整條流程寫在同一個測試裡。
+
+use std::path::{Path, PathBuf};
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use rusqlite::Connection;
+use serde_json::json;
+use tauri::async_runtime::block_on;
+
+use crate::commands::chapter::get_chapters_by_project_id;
+use crate::commands::database::{backup_database, incremental_vacuum, restore_database};
+use crate::commands::illustration::free_generation::get_illustration_history;
+use crate::commands::illustration::image_deletion::{
+    delete_illustrations, get_deleted_illustrations, restore_illustrations,
+};
+use crate::commands::illustration::image_record::{test_support::insert_image, ImageTable};
+use crate::commands::illustration::image_rename::{
+    batch_rename_illustrations, rename_illustration, RenameRequest,
+};
+use crate::commands::illustration::temp_image_manager::{add_to_collection_with_data, delete_temp_image};
+use crate::commands::pdf_chrome::{create_html_content, PdfOptionsChrome};
+use crate::commands::system::{get_image_path, read_image_as_base64};
+use crate::database::{connection, get_db, init_database, migrations};
+use crate::utils::{app_paths, path_utils};
+
+fn titles(conn: &Connection) -> Vec<String> {
+    conn.prepare("SELECT title FROM chapters ORDER BY order_index")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn titles_in(path: &Path) -> Vec<String> {
+    titles(&Connection::open(path).unwrap())
+}
+
+fn backups_starting_with(prefix: &str) -> Vec<PathBuf> {
+    let dir = app_paths::database_path().unwrap().parent().unwrap().join("backups");
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(prefix))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 前一版留下來的資料庫：少了這一版才加的欄位，裡面有寫好的章節
+fn leave_previous_version_database() {
+    let conn = connection::create_connection().unwrap();
+    migrations::run_migrations(&conn).unwrap();
+    conn.execute_batch(&format!(
+        "ALTER TABLE pollinations_generations DROP COLUMN display_name;
+         ALTER TABLE illustration_generations DROP COLUMN display_name;
+         DELETE FROM db_version WHERE version = {};
+         INSERT INTO projects (id, name) VALUES ('p1', '第一本'), ('p2', '第二本');
+         INSERT INTO chapters (id, project_id, title, content, order_index)
+         VALUES ('c1', 'p1', '第一章', '{content}', 0), ('c2', 'p1', '第二章', '{content}', 1);",
+        migrations::DB_VERSION,
+        content = r#"[{"type":"paragraph","children":[{"text":"很久以前"}]}]"#
+    ))
+    .unwrap();
+}
+
+#[test]
+fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
+    let data_dir = app_paths::database_path().unwrap().parent().unwrap().to_path_buf();
+    assert!(data_dir.starts_with(std::env::temp_dir()));
+    leave_previous_version_database();
+
+    // 升級：資料還在，舊版資料另存一份
+    init_database().unwrap();
+    let db = get_db().unwrap();
+    assert_eq!(migrations::get_current_version(&db.lock().unwrap()).unwrap(), migrations::DB_VERSION);
+    assert_eq!(titles(&db.lock().unwrap()), ["第一章", "第二章"]);
+    let before_upgrade = backups_starting_with("before-upgrade-");
+    assert_eq!(before_upgrade.len(), 1);
+    let old = Connection::open(&before_upgrade[0]).unwrap();
+    assert_eq!(migrations::get_current_version(&old).unwrap(), migrations::DB_VERSION - 1);
+    assert_eq!(titles(&old), ["第一章", "第二章"]);
+
+    // 備份之後改壞，再還原
+    let backup = data_dir.join("手動備份.db");
+    block_on(backup_database(backup.to_string_lossy().into())).unwrap();
+    assert_eq!(titles_in(&backup), ["第一章", "第二章"]);
+    db.lock().unwrap().execute_batch("DELETE FROM chapters WHERE id = 'c1'").unwrap();
+    let safety = block_on(restore_database(backup.to_string_lossy().into())).unwrap();
+    assert_eq!(titles(&db.lock().unwrap()), ["第一章", "第二章"]);
+    assert_eq!(titles_in(Path::new(&safety)), ["第二章"]);
+
+    // 清理：第一次會切換模式並清光，之後可以指定頁數；0 與負數等於全部
+    block_on(incremental_vacuum(None)).unwrap();
+    let leave_free_pages = || {
+        db.lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE junk(x); INSERT INTO junk VALUES (zeroblob(200000)); DROP TABLE junk;",
+            )
+            .unwrap()
+    };
+    leave_free_pages();
+    assert!(block_on(incremental_vacuum(Some(3))).unwrap().contains("已釋放 3 頁"));
+    for all in [Some(0), Some(-1), None] {
+        leave_free_pages();
+        block_on(incremental_vacuum(all)).unwrap();
+        let left: i64 = db
+            .lock()
+            .unwrap()
+            .query_row("PRAGMA freelist_count", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "{:?} 應該全部清掉", all);
+    }
+
+    // 圖片：收藏暫存圖、從資料庫列出、讀回內容
+    let temp = path_utils::get_temp_images_dir().unwrap();
+    for id in ["new", "old"] {
+        std::fs::write(temp.join(format!("{id}.jpg")), id).unwrap();
+    }
+    let image = |id: &str| json!({ "id": id, "project_id": "p1", "original_prompt": "城", "model": "flux" });
+    let first = block_on(add_to_collection_with_data(vec![image("old")])).unwrap();
+    assert_eq!(first["message"], "已收藏 1 張圖片");
+    let second = block_on(add_to_collection_with_data(vec![image("new"), image("old"), image("missing")])).unwrap();
+    assert_eq!(second["collected_count"], 1);
+    assert_eq!(second["skipped_duplicates"], 1);
+    assert_eq!(second["error_count"], 1);
+    assert_eq!(second["success"], true);
+    let failed = block_on(add_to_collection_with_data(vec![image("missing")])).unwrap();
+    assert_eq!(failed["success"], false);
+    let again = block_on(add_to_collection_with_data(vec![image("new"), image("old")])).unwrap();
+    assert_eq!(again["message"], "2 張原本就在收藏裡");
+    assert_eq!(again["success"], true);
+
+    insert_image(&db.lock().unwrap(), ImageTable::Pollinations, "other", "p2", Some("other.jpg"));
+    std::fs::write(app_paths::images_dir().unwrap().join("other.jpg"), "other").unwrap();
+    std::fs::write(temp.join("fresh.jpg"), "fresh").unwrap();
+    let fresh = json!({ "id": "fresh", "project_id": "p2", "original_prompt": "海", "model": "flux" });
+    let mixed = block_on(add_to_collection_with_data(vec![fresh, image("other")])).unwrap();
+    assert_eq!(mixed["message"], "已收藏 2 張圖片");
+
+    let history = block_on(get_illustration_history(Some("p1".into()), None, None, None)).unwrap();
+    let mut listed: Vec<_> = history["illustrations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap())
+        .collect();
+    listed.sort();
+    assert_eq!(listed, ["new", "old"]);
+
+    assert_eq!(block_on(read_image_as_base64("new.jpg".into())).unwrap(), STANDARD.encode("new"));
+    let shown = PathBuf::from(block_on(get_image_path("new.jpg".into())).unwrap());
+    assert_eq!(std::fs::read(&shown).unwrap(), b"new");
+    let not_there = PathBuf::from(block_on(get_image_path("gone.jpg".into())).unwrap());
+    assert_eq!(not_there.file_name().unwrap(), "gone.jpg");
+    assert!(not_there.starts_with(app_paths::images_dir().unwrap()));
+
+    // PDF 只放這本書的內文與插畫
+    let chapters = block_on(get_chapters_by_project_id("p1".into())).unwrap();
+    let html = create_html_content("第一本", &chapters, &PdfOptionsChrome::default(), "p1").unwrap();
+    for expected in ["第一章", "第二章", "很久以前", "new.jpg", "old.jpg"] {
+        assert!(html.contains(expected), "PDF 少了 {}", expected);
+    }
+    for foreign in ["other.jpg", "fresh.jpg"] {
+        assert!(!html.contains(foreign), "PDF 混進別本書的 {}", foreign);
+    }
+
+    std::fs::write(temp.join("draft.jpg"), "x").unwrap();
+    let deleted = block_on(delete_temp_image("draft.jpg".into())).unwrap();
+    assert_eq!(deleted["success"], true);
+    assert!(!temp.join("draft.jpg").exists());
+
+    // 改名：只改顯示名稱，圖庫一次選幾張都行
+    let rename = |id: &str, name: &str| RenameRequest { id: id.into(), new_name: name.into() };
+    let mut many: Vec<_> = (0..150).map(|i| rename("old", &format!("第 {i} 版"))).collect();
+    many.push(rename("new", "封面"));
+    let renamed = block_on(batch_rename_illustrations(many)).unwrap();
+    assert_eq!(renamed["data"]["failure_count"], 0);
+    assert!(block_on(batch_rename_illustrations(vec![])).is_err());
+    block_on(rename_illustration("old".into(), "城牆".into())).unwrap();
+    let history = block_on(get_illustration_history(Some("p1".into()), None, None, None)).unwrap();
+    let mut names: Vec<_> = history["illustrations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["display_name"].as_str().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["城牆", "封面"]);
+
+    // 垃圾桶：丟進去、看得到、救回來，檔案跟著走；永久刪除才真的消失
+    let ids = || vec!["new".to_string()];
+    let trash = || block_on(get_deleted_illustrations("p1".into())).unwrap();
+    let trashed = block_on(delete_illustrations(ids(), "soft".into(), None, None)).unwrap();
+    assert_eq!(trashed["deletedCount"], 1);
+    assert_eq!(trash()[0]["id"], "new");
+    assert!(block_on(read_image_as_base64("new.jpg".into())).is_err());
+    let restored = block_on(restore_illustrations(ids())).unwrap();
+    assert_eq!(restored["success"], true);
+    assert_eq!(trash(), json!([]));
+    assert_eq!(block_on(read_image_as_base64("new.jpg".into())).unwrap(), STANDARD.encode("new"));
+    block_on(delete_illustrations(ids(), "permanent".into(), None, None)).unwrap();
+    assert!(!shown.exists());
+
+    drop(db);
+    let _ = std::fs::remove_dir_all(data_dir);
+}

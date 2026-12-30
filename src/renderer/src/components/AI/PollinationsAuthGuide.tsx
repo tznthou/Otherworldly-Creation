@@ -90,8 +90,8 @@ const PollinationsAuthGuide: React.FC<PollinationsAuthGuideProps> = ({
         // 儲存 token
         await api.invoke('save_pollinations_token', {
           token: apiToken,
-          user_name: userName || undefined,
-          token_tier: tokenTier
+          userName: userName || undefined,
+          tokenTier
         });
 
         alert('API Token 已成功儲存！');

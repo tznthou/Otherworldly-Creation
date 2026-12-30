@@ -4,6 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 > 新 session 開始前，先讀取 `.claude/RESUME.md`
 
+## 📐 動工前必讀
+
+- 每次動工先讀 `docs/PRODUCT.md`。改到搬檔、連線、金鑰或檔案權限，也讀 `docs/SECURITY.md`。
+- 這兩份可以提議修改，使用者同意才改。
+- 收到新想法，先對照 `docs/PRODUCT.md`，再用最省的方法查證；查之前先說看到什麼結果就放棄。一致就直接做，有衝突才問，並附上證據。
+- 決定不做的想法，在 `design-system/decisions.md` 留一行原因。
+- 改到畫面要做真實操作測試；改到搬檔、復原或掃描要做變異測試；改到連線、金鑰或檔案權限要做漏洞和壓力測試。合併前的驗證判定寫進 PR，沒過不合併。
+
 ## 🚀 Serena MCP Integration (CRITICAL!)
 
 **ESSENTIAL**: This project REQUIRES Serena MCP for full functionality. Initialize at session start:
@@ -40,7 +48,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 3. **Slate.js**: Use `key={editor-${id}}` for remounting
 4. **TypeScript**: Use `APIResponse<T>` wrapper for type safety
 5. **Modals**: Use `dispatch(openModal('name'))` system via Redux uiSlice
-6. **Path Management**: Use `utils::path_utils` for file paths (the de-facto standard, 23 call sites); `PathManager` is legacy (2 methods in real use) — don't route new code through it
+6. **Path Management**: `utils::app_paths` is the only place that decides where user data lives; `utils::path_utils` turns stored filenames into safe paths. Never re-detect dev/prod or build paths from the working directory
 7. **Security**: Use `SettingsService.getSecureApiKey()` / `setSecureApiKey()` for API keys (v1.2.8+)
 8. **UI Feature Removal**: NEVER remove UI functionality without verifying target location has COMPLETE feature parity - check control settings, not just documentation
 9. **State Management**: All component state should flow through Redux - avoid local state for shared data
@@ -100,8 +108,8 @@ npm run setup              # Quick project setup
 - **Command Flow**: Frontend (`src/renderer/src/api/tauri.ts`) → Tauri IPC → Rust handlers (`src-tauri/src/commands/`)
 - **AI Providers**: 5 providers with custom trait system (`src-tauri/src/services/ai_providers/trait.rs`)
 - **State Management**: Redux Toolkit with 16 slices (projects, chapters, characters, ai, ui, etc.)
-- **Database**: SQLite v21 with migration system, dual environment setup
-- **Path Management**: Unified PathManager system (v1.2.0 breakthrough)
+- **Database**: SQLite v22. Migrations live in the `MIGRATIONS` table in `database/migrations.rs` and run in one transaction; a copy is kept before every upgrade
+- **Path Management**: `utils/app_paths.rs` (where) + `utils/path_utils.rs` (safe filenames)
 - **Security**: System Keyring encryption with automatic fallback (v1.2.8)
 - **Editor**: Slate.js with 2-second auto-save, force remount with unique keys
 - **Export**: EPUB 3.0 + PDF (Chrome Headless) with Chinese font support
@@ -111,6 +119,7 @@ npm run setup              # Quick project setup
 ### Important Paths
 - **Dev DB**: `src-tauri/genesis-chronicle-dev.db`
 - **Prod DB**: `~/Library/Application Support/genesis-chronicle/genesis-chronicle.db`
+- **Isolated run**: `GENESIS_DATA_DIR=/absolute/dir npm run dev` — debug builds only; use this for manual testing so real manuscripts are never touched
 - **Commands**: `src-tauri/src/commands/` (system, project, chapter, character, ai_providers, epub, pdf_chrome)
 - **API Layer**: `src/renderer/src/api/tauri.ts` (ALWAYS use `import { api }`, never direct invoke)
 - **AI Providers**: `src-tauri/src/services/ai_providers/trait.rs` + implementations
@@ -174,7 +183,7 @@ npm run setup              # Quick project setup
 
 **Scope**: TDD applies **forward only**. New code gets tests first; existing code gets tests only when you touch it. Never retrofit tests across the codebase.
 
-**Baseline (must stay green)**: frontend 12 passed / Rust 34 passed / **0 failed / 0 skipped**. CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
+**Baseline (must stay green)**: frontend 79 passed / Rust 126 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
 
 ```bash
 npm test                                          # jest (unit + integration projects)
@@ -193,11 +202,12 @@ Three ways fake green happens here — all three have already bitten this repo:
 
 ### How to write one that counts
 
-- **Feed data through the Tauri command channel** — `mockTauriCommand('get_all_projects', () => [...])` from `src/__tests__/integration/setup.ts`. Components read via api layer → `enhancedSafeInvoke` → `invoke`. Setting `window.electronAPI` does **nothing** (Electron leftover; only 3 optional-chaining sites remain)
+- **Feed data through the Tauri command channel** — `mockTauriCommand('get_all_projects', () => [...])` from `src/__tests__/integration/setup.ts`. Components read via api layer → `safeInvoke` → `invoke`. Setting `window.electronAPI` does **nothing** (Electron leftover; only 3 optional-chaining sites remain)
 - **Build the store with `createAppStore()`** from `store/store.ts`, never hand-roll a reducer list — the old helper did and silently lost 4 slices
 - **Verify the UI actually looks like that before asserting on it.** The deleted suites passed `isOpen`/`onClose` to a modal that takes no props (it dispatches `closeModal()`), queried a `modal-backdrop` testId that never existed, and drove `ProjectGrid` — a component nothing imports
 - **When a test fails, get evidence before theorizing.** Insert a log and confirm which function actually runs. `validates age range` sat skipped for months because everyone assumed a JS validation path that HTML5 `min`/`max` preempts — submit never dispatches, so `handleSubmit` never runs
 - Reference example: `src/__tests__/integration/workflows/dashboard.test.tsx`
+- `scripts/__tests__/tauri-contract.test.js` compares every frontend `invoke` with the Rust signature. Tauri expects **camelCase** argument names; a wrong name compiles on both sides and only fails when the user clicks
 
 📚 **Deletion rationale, backlog of uncovered flows, and known gaps**: [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md)
 
@@ -208,7 +218,6 @@ Three ways fake green happens here — all three have already bitten this repo:
 - **No Comments**: Don't add code comments unless asked
 - **Edit > Create**: Always prefer editing existing files
 - **Performance**: 300% faster startup, 70% less memory than Electron
-- **v1.2.0 Update**: Path management system completely overhauled - temp/final directory issues resolved
 
 ## 🎯 Workflow Best Practice
 
