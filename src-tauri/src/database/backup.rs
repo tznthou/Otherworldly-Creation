@@ -771,6 +771,21 @@ mod backup_tests {
         assert_eq!(dest.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0)).unwrap(), 7);
     }
 
+    /// 大資料庫要分很多次才複製完。把「還沒完」當成「被占用」，稿子一多就備份不了
+    #[test]
+    fn copying_in_many_steps_is_not_mistaken_for_a_lock() {
+        let source = Connection::open_in_memory().unwrap();
+        source.execute_batch("CREATE TABLE t(x)").unwrap();
+        let text = "稿".repeat(1_000_000);
+        source.execute("INSERT INTO t VALUES (?1)", [&text]).unwrap();
+        let pages: u128 = source.query_row("PRAGMA page_count", [], |r| r.get::<_, i64>(0)).unwrap() as u128;
+        assert!(pages * 50 > LOCK_TIMEOUT.as_millis(), "資料太小，測不出差別: {} 頁", pages);
+
+        let mut dest = Connection::open_in_memory().unwrap();
+        copy_database(&source, &mut dest, 1).unwrap();
+        assert_eq!(dest.query_row("SELECT x FROM t", [], |r| r.get::<_, String>(0)).unwrap(), text);
+    }
+
     /// 蓋掉舊備份時，旁邊殘留的 -wal 會被 SQLite 套到新備份上，內容就錯了
     #[test]
     fn replacing_a_backup_clears_its_leftover_wal() {

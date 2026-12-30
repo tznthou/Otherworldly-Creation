@@ -169,6 +169,70 @@ describe('圖庫刪除與垃圾桶', () => {
     await within(trash).findByText('垃圾桶是空的');
     expect(calls.filter(([, args]) => args?.deleteType === 'permanent')).toHaveLength(1);
   });
+
+  it('刪除整個失敗時說失敗，圖片還在', async () => {
+    fakeBackend(['a']);
+    await openGallery(1);
+    mockTauriCommand('delete_illustrations', () => {
+      throw new Error('資料庫正被其他程式使用');
+    });
+    fireEvent.click(screen.getByText('提示詞 a'));
+    fireEvent.click(screen.getByText('🗑️ 刪除選中'));
+    fireEvent.click(screen.getByText('移至垃圾桶'));
+
+    await screen.findByText('資料庫正被其他程式使用');
+    expect(notifications()).toEqual(['刪除失敗']);
+    expect(screen.getByText('總共 1 張插畫')).toBeInTheDocument();
+  });
+
+  async function openTrashWithOneImage() {
+    fakeBackend(['a']);
+    await openGallery(1);
+    fireEvent.click(screen.getByText('提示詞 a'));
+    fireEvent.click(screen.getByText('🗑️ 刪除選中'));
+    fireEvent.click(screen.getByText('移至垃圾桶'));
+    await screen.findByText('總共 0 張插畫');
+    fireEvent.click(screen.getByText('🗑️ 垃圾桶'));
+    const trash = await screen.findByRole('dialog', { name: '垃圾桶' });
+    fireEvent.click(await within(trash).findByRole('checkbox', { name: '提示詞 a' }));
+    return trash;
+  }
+
+  it('垃圾桶還原沒成功時用失敗的樣式，圖片留著可以再試', async () => {
+    const trash = await openTrashWithOneImage();
+    mockTauriCommand('restore_illustrations', () => ({
+      success: false, deletedCount: 0, failedCount: 1, totalRequested: 1,
+      deletedImageIds: [], failedImageIds: ['a'], errors: ['檔案不見了'], message: '1 張圖片無法還原',
+    }));
+    fireEvent.click(within(trash).getByText('還原 (1)'));
+
+    expect(await within(trash).findByText('1 張圖片無法還原')).toHaveClass('text-red-400');
+    expect(await within(trash).findByText('還原 (1)')).toBeEnabled();
+  });
+
+  it('垃圾桶的動作整個失敗時說明原因', async () => {
+    const trash = await openTrashWithOneImage();
+    mockTauriCommand('restore_illustrations', () => {
+      throw new Error('資料庫正被其他程式使用');
+    });
+    fireEvent.click(within(trash).getByText('還原 (1)'));
+
+    expect(await within(trash).findByText('資料庫正被其他程式使用')).toBeInTheDocument();
+    expect(within(trash).getByRole('checkbox', { name: '提示詞 a' })).toBeInTheDocument();
+  });
+
+  it('讀不到垃圾桶時說明原因，不說成是空的', async () => {
+    fakeBackend(['a']);
+    await openGallery(1);
+    mockTauriCommand('get_deleted_illustrations', () => {
+      throw new Error('資料庫正被其他程式使用');
+    });
+    fireEvent.click(screen.getByText('🗑️ 垃圾桶'));
+    const trash = await screen.findByRole('dialog', { name: '垃圾桶' });
+
+    expect(await within(trash).findByText(/讀取垃圾桶失敗.*資料庫正被其他程式使用/)).toBeInTheDocument();
+    expect(within(trash).queryByText('垃圾桶是空的')).not.toBeInTheDocument();
+  });
 });
 
 describe('批次改名', () => {
@@ -185,5 +249,24 @@ describe('批次改名', () => {
     const [{ id, new_name }] = args!.operations as Array<{ id: string; new_name: string }>;
     expect(id).toBe('a');
     expect((await screen.findAllByText(new_name)).length).toBeGreaterThan(0);
+  });
+
+  it('有圖片沒改到時不說完成，並說明原因', async () => {
+    fakeBackend(['a']);
+    await openGallery(1);
+    mockTauriCommand('batch_rename_illustrations', () => ({
+      success: true,
+      data: {
+        success_count: 0,
+        failure_count: 1,
+        results: [{ id: 'a', old_name: '', new_name: '', success: false, error: '圖片在垃圾桶裡' }],
+      },
+    }));
+    fireEvent.click(screen.getByText('提示詞 a'));
+    fireEvent.click(screen.getByText(/電子書排版 \(1\)/));
+    fireEvent.click(await screen.findByText(/套用名稱/));
+
+    await waitFor(() => expect(notifications()).toEqual(['有圖片沒改到名稱']));
+    expect(screen.getByText(/失敗 1 張：圖片在垃圾桶裡/)).toBeInTheDocument();
   });
 });

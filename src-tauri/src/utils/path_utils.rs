@@ -201,6 +201,26 @@ mod tests {
         assert_eq!(std::fs::read(&from).unwrap(), b"new", "失敗時來源必須還在");
     }
 
+    /// 目的地寫不進去時，改名和複製都會失敗。這時刪掉來源，圖就真的沒了
+    #[cfg(unix)]
+    #[test]
+    fn source_survives_when_the_destination_cannot_be_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("a.jpg");
+        let locked = dir.path().join("locked");
+        std::fs::write(&from, b"image").unwrap();
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let moved = move_file_safe(&from, &locked.join("b.jpg"));
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(moved.is_err());
+        assert_eq!(std::fs::read(&from).unwrap(), b"image");
+        assert!(!locked.join("b.jpg").exists());
+    }
+
     #[test]
     fn moving_a_missing_file_is_an_error() {
         let dir = tempfile::tempdir().unwrap();

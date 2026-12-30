@@ -167,6 +167,19 @@ mod tests {
         );
     }
 
+    /// 位置一改，更新後的 app 就找不到使用者原本的作品和圖
+    #[test]
+    fn installed_app_keeps_looking_where_existing_works_are() {
+        assert_eq!(user_data_dir().unwrap(), dirs::data_dir().unwrap().join("genesis-chronicle"));
+
+        let images = user_images_dir().unwrap();
+        #[cfg(target_os = "windows")]
+        let base = dirs::data_local_dir().unwrap();
+        #[cfg(not(target_os = "windows"))]
+        let base = dirs::data_dir().unwrap();
+        assert_eq!(images, base.join("genesis-chronicle").join("generated-images"));
+    }
+
     #[test]
     fn debug_binary_outside_source_tree_still_uses_dev_data() {
         let exe = std::env::temp_dir().join("shared-target/debug/genesis-chronicle");
