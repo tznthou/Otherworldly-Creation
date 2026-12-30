@@ -102,6 +102,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Broken files and error pages returned by an image service were saved as pictures
 - An image service that is switched off now says so, instead of asking for the key again
 - "Create a new book" did nothing when you had no books yet
+- PDF export could raise a "keychain cannot be found to store Chrome" window. Export has no need for the keychain and leaves it alone now
 - Any program on Ollama's port was taken for a running Ollama
 
 ### Security

@@ -123,6 +123,8 @@ const BROWSER_FLAGS: &[&str] = &[
     "--disable-component-update",
     "--no-first-run",
     "--no-pdf-header-footer",
+    // 不需要存密碼。不加的話 Chrome 會去開系統鑰匙圈，鎖住或找不到時跳出授權視窗
+    "--use-mock-keychain",
 ];
 
 fn browser_args(profile: &Path, pdf_path: &Path, html_path: &Path) -> Vec<String> {
@@ -383,7 +385,7 @@ mod tests {
     fn the_browser_runs_on_a_throwaway_profile_with_web_security_on() {
         let args = browser_args(Path::new("/w/profile"), Path::new("/w/out.pdf"), Path::new(&abs("in.html")));
         assert!(!args.iter().any(|a| a.contains("disable-web-security") || a.contains("no-sandbox")));
-        for expected in ["--headless", "--user-data-dir=/w/profile", "--print-to-pdf=/w/out.pdf"] {
+        for expected in ["--headless", "--use-mock-keychain", "--user-data-dir=/w/profile", "--print-to-pdf=/w/out.pdf"] {
             assert!(args.iter().any(|a| a == expected), "少了 {}", expected);
         }
         assert!(args.last().unwrap().starts_with("file://"));
