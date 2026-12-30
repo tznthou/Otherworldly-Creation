@@ -5,7 +5,7 @@ use crate::utils::path_utils::{image_path_in, move_file_safe};
 use crate::database::connection::create_connection;
 use crate::utils::storage_handler::StorageHandler;
 use crate::utils::api_handler::{PollinationsApiHandler, ApiGenerationRequest};
-use crate::utils::db_operations::{IllustrationDbHandler, IllustrationRecord};
+use crate::utils::db_operations::IllustrationDbHandler;
 
 /// 免費插畫生成到臨時目錄 - 供預覽使用
 /// 
@@ -29,8 +29,6 @@ pub async fn generate_free_illustration_to_temp(
     let api_request = ApiGenerationRequest {
         prompt,
         model,
-        width: _width,
-        height: _height,
         seed: _seed,
         enhance,
         style,
@@ -258,103 +256,6 @@ pub fn move_temp_to_final_image(temp_path: &str, image_id: &str) -> Result<Strin
     }
 }
 
-/// 優化的圖片生成：直接儲存到最終位置，使用標記系統
-#[tauri::command]
-#[allow(non_snake_case)]
-pub async fn generate_illustration_optimized(
-    prompt: String,
-    _width: Option<u32>, // 參數保留以維持 API 相容性，但 Pollinations 現在對尺寸參數過敏
-    _height: Option<u32>, // 參數保留以維持 API 相容性，但 Pollinations 現在對尺寸參數過敏
-    model: Option<String>,
-    _seed: Option<u32>, // 參數保留以維持 API 相容性，但實際使用 safe_seed
-    enhance: Option<bool>,
-    style: Option<String>,
-    projectId: Option<String>,
-    characterId: Option<String>,
-) -> Result<Value, String> {
-    log::info!("[OptimizedGenerator] 直接生成圖片到最終位置: {}", prompt);
-    
-    if prompt.trim().is_empty() {
-        return Err("提示詞不能為空".to_string());
-    }
-
-    // 使用新的 ApiHandler 進行 API 調用
-    let api_request = ApiGenerationRequest {
-        prompt: prompt.clone(),
-        model,
-        width: _width,
-        height: _height,
-        seed: _seed,
-        enhance,
-        style: style.clone(),
-        project_id: projectId.clone(),
-        character_id: characterId.clone(),
-    };
-    
-    let api_result = PollinationsApiHandler::generate_with_fallback(api_request.clone()).await;
-    
-    if !api_result.success {
-        return Err(api_result.error_message.unwrap_or_else(|| "API調用失敗".to_string()));
-    }
-
-    // 使用 StorageHandler 儲存到最終目錄
-    let storage_result = StorageHandler::save_to_final(&api_result.image_data, &api_result.id)
-        .map_err(|e| format!("圖片儲存失敗: {}", e))?;
-    
-    if !storage_result.success {
-        return Err(storage_result.message);
-    }
-
-    // 使用新的 DbHandler 儲存到資料庫，標記為未確認
-    let db_record = IllustrationRecord {
-        id: api_result.id.clone(),
-        project_id: projectId.clone(),
-        character_id: characterId.clone(),
-        original_prompt: prompt.clone(),
-        enhanced_prompt: api_result.prompt.clone(),
-        model: api_result.parameters.model.clone(),
-        width: api_result.parameters.width,
-        height: api_result.parameters.height,
-        seed: api_result.parameters.seed,
-        enhance: api_result.parameters.enhance,
-        style_applied: style.clone(),
-        image_url: api_result.image_url.clone(),
-        local_file_path: storage_result.file_path.clone(),
-        file_size_bytes: storage_result.file_size as i64,
-        generation_time_ms: api_result.generation_time_ms,
-    };
-    
-    let db_result = IllustrationDbHandler::save_unconfirmed_record(&db_record);
-    if !db_result.success {
-        log::warn!("[OptimizedGenerator] ⚠️ {}", db_result.message);
-        if let Some(details) = &db_result.error_details {
-            log::warn!("[OptimizedGenerator] 詳細錯誤: {}", details);
-        }
-        // 不阻斷主流程
-    }
-
-    log::info!("[OptimizedGenerator] ✅ 圖片生成完成: {} bytes, {}ms", 
-        storage_result.file_size, api_result.generation_time_ms);
-
-    Ok(serde_json::json!({
-        "success": true,
-        "id": api_result.id,
-        "image_path": storage_result.file_path,
-        "image_url": api_result.image_url,
-        "is_confirmed": false,
-        "file_size_bytes": storage_result.file_size,
-        "generation_time_ms": api_result.generation_time_ms,
-        "parameters": {
-            "model": api_result.parameters.model,
-            "width": api_result.parameters.width,
-            "height": api_result.parameters.height,
-            "enhance": api_result.parameters.enhance,
-            "fallback_used": api_result.fallback_used
-        },
-        "message": "圖片已生成（待確認）"
-    }))
-}
-
 /// 確認圖片：將is_confirmed標記為true
 #[tauri::command]
 pub async fn confirm_illustrations(image_ids: Vec<String>) -> Result<Value, String> {
@@ -369,28 +270,6 @@ pub async fn confirm_illustrations(image_ids: Vec<String>) -> Result<Value, Stri
     Ok(serde_json::json!({
         "success": true,
         "confirmed_count": db_result.affected_rows,
-        "message": db_result.message
-    }))
-}
-
-/// 加入收藏：將圖片加入收藏並標記為永久保存
-/// 如果圖片還是臨時狀態，會先自動確認保存到資料庫
-#[tauri::command]
-#[allow(non_snake_case)]
-pub async fn add_to_collection(imageIds: Vec<String>) -> Result<Value, String> {
-    log::info!("[Collection] 🎨 加入收藏: {:?}", imageIds);
-    
-    // TODO: 處理臨時圖片到收藏的複雜邏輯，目前簡化為基本收藏功能
-    let db_result = IllustrationDbHandler::add_to_collection(&imageIds);
-    
-    if !db_result.success {
-        log::warn!("[Collection] ⚠️ 收藏失敗: {}", db_result.message);
-        return Err(db_result.message);
-    }
-
-    Ok(serde_json::json!({
-        "success": true,
-        "collected_count": db_result.affected_rows,
         "message": db_result.message
     }))
 }

@@ -187,23 +187,12 @@ const templatesSlice = createSlice({
   name: 'templates',
   initialState,
   reducers: {
-    setCurrentTemplate: (state, action: PayloadAction<NovelTemplate | null>) => {
-      state.currentTemplate = action.payload;
-    },
     setFilters: (state, action: PayloadAction<TemplateFilters>) => {
       state.filters = action.payload;
     },
     setSortOptions: (state, action: PayloadAction<TemplateSortOptions>) => {
       state.sortOptions = action.payload;
     },
-    clearError: (state) => {
-      state.error = null;
-    },
-    resetTemplateState: (state) => {
-      state.currentTemplate = null;
-      state.filters = {};
-      state.error = null;
-    }
   },
   extraReducers: (builder) => {
     builder
@@ -311,22 +300,13 @@ const templatesSlice = createSlice({
 });
 
 export const {
-  setCurrentTemplate,
   setFilters,
   setSortOptions,
-  clearError,
-  resetTemplateState,
 } = templatesSlice.actions;
 
 export default templatesSlice.reducer;
-
-// Selectors
-export const selectAllTemplates = (state: { templates: TemplateState }) => state.templates.templates;
-export const selectCurrentTemplate = (state: { templates: TemplateState }) => state.templates.currentTemplate;
 export const selectTemplateLoading = (state: { templates: TemplateState }) => state.templates.loading;
 export const selectTemplateError = (state: { templates: TemplateState }) => state.templates.error;
-export const selectTemplateFilters = (state: { templates: TemplateState }) => state.templates.filters;
-export const selectTemplateSortOptions = (state: { templates: TemplateState }) => state.templates.sortOptions;
 
 // 使用 createSelector 進行 memoization 優化
 export const selectFilteredAndSortedTemplates = createSelector(
@@ -337,19 +317,3 @@ export const selectFilteredAndSortedTemplates = createSelector(
     return filterAndSortTemplates(templates, filters, sortOptions);
   }
 );
-
-export const selectTemplatesByType = (type: TemplateType) => (state: { templates: TemplateState }) => {
-  return state.templates.templates.filter(template => template.type === type);
-};
-
-export const selectDefaultTemplates = (state: { templates: TemplateState }) => {
-  return state.templates.templates.filter(template => !template.isCustom);
-};
-
-export const selectCustomTemplates = (state: { templates: TemplateState }) => {
-  return state.templates.templates.filter(template => template.isCustom);
-};
-
-export const selectActiveTemplates = (state: { templates: TemplateState }) => {
-  return state.templates.templates.filter(template => template.isActive !== false);
-};

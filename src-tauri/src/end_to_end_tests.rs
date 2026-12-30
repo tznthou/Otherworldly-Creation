@@ -18,7 +18,7 @@ use crate::commands::illustration::image_deletion::{
 };
 use crate::commands::illustration::image_record::{test_support::insert_image, ImageTable};
 use crate::commands::illustration::image_rename::{
-    batch_rename_illustrations, rename_illustration, RenameRequest,
+    batch_rename_illustrations, RenameRequest,
 };
 use crate::commands::illustration::temp_image_manager::{add_to_collection_with_data, delete_temp_image};
 use crate::commands::pdf_chrome::{create_html_content, PdfOptionsChrome};
@@ -182,7 +182,7 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     let renamed = block_on(batch_rename_illustrations(many)).unwrap();
     assert_eq!(renamed["data"]["failure_count"], 0);
     assert!(block_on(batch_rename_illustrations(vec![])).is_err());
-    block_on(rename_illustration("old".into(), "城牆".into())).unwrap();
+    block_on(batch_rename_illustrations(vec![rename("old", "城牆")])).unwrap();
     let history = block_on(get_illustration_history(Some("p1".into()), None, None, None)).unwrap();
     let mut names: Vec<_> = history["illustrations"]
         .as_array()

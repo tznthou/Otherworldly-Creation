@@ -10,23 +10,6 @@ pub struct SettingEntry {
     pub value: String,
 }
 
-/// 獲取單個設定值
-#[command]
-pub async fn get_setting(key: String) -> Result<Option<String>, String> {
-    let db = get_db().map_err(|e| e.to_string())?;
-    let conn = db.lock().unwrap();
-    
-    let mut stmt = conn
-        .prepare("SELECT value FROM settings WHERE key = ?1")
-        .map_err(|e| e.to_string())?;
-    
-    match stmt.query_row([&key], |row| row.get::<_, String>(0)) {
-        Ok(value) => Ok(Some(value)),
-        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
 /// 設定單個設定值
 #[command]
 pub async fn set_setting(key: String, value: String) -> Result<(), String> {

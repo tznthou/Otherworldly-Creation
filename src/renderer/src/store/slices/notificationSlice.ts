@@ -51,15 +51,6 @@ const notificationSlice = createSlice({
     clearNotifications: (state) => {
       state.notifications = [];
     },
-    
-    updateNotification: (state, action: PayloadAction<{ id: string; updates: Partial<Notification> }>) => {
-      const { id, updates } = action.payload;
-      const index = state.notifications.findIndex(notification => notification.id === id);
-      
-      if (index !== -1) {
-        state.notifications[index] = { ...state.notifications[index], ...updates };
-      }
-    }
   }
 });
 
@@ -67,7 +58,6 @@ export const {
   addNotification,
   removeNotification,
   clearNotifications,
-  updateNotification
 } = notificationSlice.actions;
 
 export default notificationSlice.reducer;

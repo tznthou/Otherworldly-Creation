@@ -639,5 +639,3 @@ async function mockAnalyzePrompt(
     confidence: 0.75 + Math.random() * 0.2
   };
 }
-
-export default usePromptIntelligence;

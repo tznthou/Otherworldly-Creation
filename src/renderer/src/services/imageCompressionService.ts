@@ -383,4 +383,3 @@ export class ImageCompressionService {
 
 // 匯出單例
 export const imageCompressionService = ImageCompressionService.getInstance();
-export default imageCompressionService;

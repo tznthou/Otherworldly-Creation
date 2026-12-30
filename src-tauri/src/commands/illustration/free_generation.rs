@@ -145,37 +145,6 @@ pub async fn generate_free_illustration(
     }
 }
 
-/// 測試 Pollinations API 連接
-#[tauri::command]
-pub async fn test_pollinations_connection() -> Result<Value, String> {
-    log::info!("[FreeGeneration] 測試 Pollinations API 連接");
-    
-    let service = PollinationsApiService::new()
-        .map_err(|e| format!("Pollinations API 服務初始化失敗: {:?}", e))?;
-
-    match service.test_connection().await {
-        Ok(is_connected) => {
-            log::info!("[FreeGeneration] Pollinations API 連接測試結果: {}", is_connected);
-            
-            Ok(serde_json::json!({
-                "success": true,
-                "connected": is_connected,
-                "message": if is_connected { 
-                    "Pollinations API 連接正常" 
-                } else { 
-                    "Pollinations API 連接失敗" 
-                },
-                "provider": "pollinations",
-                "is_free": true
-            }))
-        },
-        Err(e) => {
-            log::error!("[FreeGeneration] Pollinations API 連接測試失敗: {:?}", e);
-            Err(format!("API 連接測試失敗: {:?}", e))
-        }
-    }
-}
-
 /// 獲取插畫生成歷史
 #[tauri::command]
 #[allow(non_snake_case)]
@@ -446,101 +415,6 @@ pub async fn get_illustration_history(
         "total": total_count,
         "project_id": projectId,
         "character_id": characterId
-    }))
-}
-
-/// 取得支援的免費模型列表
-#[tauri::command]
-pub async fn get_free_illustration_models() -> Result<Value, String> {
-    log::info!("[FreeGeneration] 取得免費插畫模型列表");
-    
-    let service = PollinationsApiService::new()
-        .map_err(|e| format!("Pollinations API 服務初始化失敗: {:?}", e))?;
-
-    let models = service.get_supported_models();
-    
-    let model_list: Vec<_> = models.into_iter().map(|(model, name, description)| {
-        serde_json::json!({
-            "id": format!("{:?}", model).to_lowercase(),
-            "name": name,
-            "description": description,
-            "is_free": true,
-            "provider": "pollinations"
-        })
-    }).collect();
-
-    Ok(serde_json::json!({
-        "success": true,
-        "models": model_list,
-        "provider": "pollinations",
-        "total_count": model_list.len()
-    }))
-}
-
-/// 自動修復資料庫與檔案系統不同步問題
-#[tauri::command]
-#[allow(non_snake_case)]
-pub async fn repair_database_sync() -> Result<Value, String> {
-    log::info!("[DatabaseRepair] 開始自動修復資料庫同步問題");
-    
-    let conn = create_connection().map_err(|e| format!("資料庫連接失敗: {}", e))?;
-    let mut repaired_count = 0;
-    let mut orphaned_count = 0;
-    let mut errors = Vec::new();
-    
-    // 1. 查找所有未確認的記錄
-    let mut stmt = conn.prepare(
-        "SELECT id, local_file_path FROM pollinations_generations 
-         WHERE deleted_at IS NULL AND is_confirmed = 0 AND local_file_path IS NOT NULL"
-    ).map_err(|e| format!("準備查詢失敗: {}", e))?;
-    
-    let rows = stmt.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?, // id
-            row.get::<_, String>(1)?  // local_file_path
-        ))
-    }).map_err(|e| format!("執行查詢失敗: {}", e))?;
-    
-    for row in rows {
-        match row {
-            Ok((id, local_file_path)) => {
-                // 檢查檔案是否存在
-                if std::path::Path::new(&local_file_path).exists() {
-                    // 檔案存在，標記為已確認
-                    match conn.execute(
-                        "UPDATE pollinations_generations SET is_confirmed = 1 WHERE id = ?",
-                        [&id]
-                    ) {
-                        Ok(_) => {
-                            repaired_count += 1;
-                            log::info!("[DatabaseRepair] 修復圖片記錄: {}", id);
-                        }
-                        Err(e) => {
-                            errors.push(format!("更新記錄 {} 失敗: {}", id, e));
-                            log::error!("[DatabaseRepair] 更新記錄失敗: {} - {}", id, e);
-                        }
-                    }
-                } else {
-                    // 檔案不存在，標記為孤立記錄
-                    orphaned_count += 1;
-                    log::warn!("[DatabaseRepair] 發現孤立記錄: {} - {}", id, local_file_path);
-                }
-            }
-            Err(e) => {
-                errors.push(format!("讀取記錄失敗: {}", e));
-                log::error!("[DatabaseRepair] 讀取記錄失敗: {}", e);
-            }
-        }
-    }
-    
-    log::info!("[DatabaseRepair] 修復完成 - 修復: {}筆, 孤立: {}筆", repaired_count, orphaned_count);
-    
-    Ok(serde_json::json!({
-        "success": true,
-        "repaired_count": repaired_count,
-        "orphaned_count": orphaned_count,
-        "errors": if errors.is_empty() { None } else { Some(errors) },
-        "message": format!("資料庫修復完成：修復 {} 筆記錄，發現 {} 筆孤立記錄", repaired_count, orphaned_count)
     }))
 }
 

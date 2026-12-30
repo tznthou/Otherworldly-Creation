@@ -17,17 +17,6 @@ export interface IllustrationGenerationParams {
   [key: string]: unknown;
 }
 
-export interface IllustrationResponse {
-  success: boolean;
-  id: string;
-  image_path: string;
-  image_url: string;
-  is_confirmed: boolean;
-  file_size_bytes: number;
-  generation_time_ms: number;
-  message: string;
-}
-
 export interface ConfirmationResponse {
   success: boolean;
   confirmed_count: number;
@@ -45,10 +34,6 @@ export interface RenameResponse {
   new_name: string;
   success: boolean;
   error?: string;
-}
-
-export interface BatchRenameRequest {
-  operations: RenameRequest[];
 }
 
 export interface BatchRenameResponse {
@@ -84,49 +69,6 @@ export const illustrationAPI = {
   },
 
   /**
-   * 測試 Gemini 連接
-   */
-  testGeminiConnection: async (apiKey: string, provider: string) => {
-    log.debug('🔗 [API] 測試 Gemini 連接:', provider);
-    
-    const result = await api.invoke('test_gemini_connection', {
-      apiKey,
-      provider,
-    });
-    
-    log.debug('✅ [API] Gemini 連接測試完成:', result);
-    
-    return result;
-  },
-
-  /**
-   * 優化的圖片生成：直接儲存到最終位置，標記為未確認
-   */
-  generateOptimized: async (params: IllustrationGenerationParams): Promise<IllustrationResponse> => {
-    log.debug('🎨 [API] 生成優化圖片:', params);
-    
-    const result = await api.invoke<IllustrationResponse>('generate_illustration_optimized', {
-      prompt: params.prompt,
-      width: params.width,
-      height: params.height,
-      model: params.model,
-      seed: params.seed,
-      enhance: params.enhance,
-      style: params.style,
-      projectId: params.projectId,
-      characterId: params.characterId,
-    });
-    
-    log.debug('✅ [API] 圖片生成完成:', {
-      id: result.id,
-      is_confirmed: result.is_confirmed,
-      file_size: result.file_size_bytes
-    });
-    
-    return result;
-  },
-
-  /**
    * 確認圖片：將選中的圖片標記為已確認
    */
   confirm: async (imageIds: string[]): Promise<ConfirmationResponse> => {
@@ -143,53 +85,6 @@ export const illustrationAPI = {
     log.debug('✅ [API] 圖片確認完成:', result);
     
     return result;
-  },
-
-  /**
-   * 傳統臨時生成（保留向後兼容）
-   */
-  generateTemp: async (params: IllustrationGenerationParams) => {
-    return api.invoke('generate_free_illustration_to_temp', params);
-  },
-
-  /**
-   * 確認臨時圖片（保留向後兼容）
-   */
-  confirmTemp: async (tempImageData: {
-    temp_path: string;
-    prompt: string;
-    project_id?: string;
-    character_id?: string;
-    generation_time?: string;
-    width?: number;
-    height?: number;
-    file_size_bytes?: number;
-    provider?: string;
-  }) => {
-    return api.invoke('confirm_temp_image_save', { tempImageData });
-  },
-
-  /**
-   * 重命名單個插畫
-   */
-  rename: async (id: string, newName: string): Promise<RenameResponse> => {
-    log.debug('🏷️ [API] 重命名插畫:', { id, newName });
-    
-    if (!id || !newName.trim()) {
-      throw new Error('插畫ID和新名稱不能為空');
-    }
-    
-    const result = await api.invoke<{success: boolean; data: RenameResponse}>('rename_illustration', {
-      id,
-      newName
-    });
-    
-    if (!result.success) {
-      throw new Error('重命名失敗');
-    }
-    
-    log.debug('✅ [API] 插畫重命名完成:', result.data);
-    return result.data;
   },
 
   /**

@@ -1,3 +1,4 @@
+import { illustrationName } from '../../../../../utils/illustrationName';
 import React, { useState, useCallback, useMemo } from 'react';
 import {
   DndContext,
@@ -91,14 +92,6 @@ const DraggableImageItem: React.FC<DraggableImageProps> = ({ image, index, onIma
     zIndex: isDragging ? 1000 : 'auto',
   } : undefined;
 
-  const getImageName = (img: IllustrationHistoryItem, idx: number): string => {
-    return img.versionTags?.[0] ||
-           img.model ||
-           img.display_name ||
-           img.original_prompt?.slice(0, 30) ||
-           `Image ${idx + 1}`;
-  };
-
   return (
     <div
       ref={setNodeRef}
@@ -127,14 +120,14 @@ const DraggableImageItem: React.FC<DraggableImageProps> = ({ image, index, onIma
           key={`safe-image-${image.id}`}
           imageUrl={image.image_url && image.image_url.startsWith('http') ? image.image_url : undefined}
           localFilePath={image.local_file_path || image.image_path}
-          alt={getImageName(image, index)}
+          alt={illustrationName(image)}
           className="w-full aspect-square object-cover pointer-events-none select-none"
           loading="lazy"
           fallbackIcon="🎨"
         />
         <div className="p-2">
           <h4 className="text-sm font-medium text-gray-800 truncate">
-            {getImageName(image, index)}
+            {illustrationName(image)}
           </h4>
           <p className="text-xs text-gray-500 truncate">
             {image.model || 'Unknown Model'}

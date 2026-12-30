@@ -81,13 +81,3 @@ export const GUIDANCE_TEXTS = {
     startOver: '重新開始創作'
   }
 } as const;
-
-export const getStepTitle = (step: number): string => {
-  const titles = {
-    1: GUIDANCE_TEXTS.characterSelection.title,
-    2: GUIDANCE_TEXTS.sceneBuilder.title,
-    3: GUIDANCE_TEXTS.generation.title,
-    4: GUIDANCE_TEXTS.preview.title
-  };
-  return titles[step as keyof typeof titles] || '';
-};

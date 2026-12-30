@@ -2,7 +2,6 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { 
   EditorSettings, 
   EditorState, 
-  CustomTheme, 
   DEFAULT_EDITOR_SETTINGS,
   THEME_OPTIONS 
 } from '../../types/editor';
@@ -20,20 +19,6 @@ const editorSlice = createSlice({
   name: 'editor',
   initialState,
   reducers: {
-    updateSettings: (state, action: PayloadAction<Partial<EditorSettings>>) => {
-      state.settings = { ...state.settings, ...action.payload };
-      
-      // 如果更新了主題，同時更新當前主題
-      if (action.payload.theme) {
-        const theme = THEME_OPTIONS.find(t => t.value === action.payload.theme) || THEME_OPTIONS[0];
-        state.currentTheme = theme;
-        
-        // 更新相關顏色設定
-        state.settings.backgroundColor = theme.colors.background;
-        state.settings.textColor = theme.colors.text;
-        state.settings.selectionColor = theme.colors.accent;
-      }
-    },
     
     toggleSettings: (state) => {
       state.isSettingsOpen = !state.isSettingsOpen;
@@ -62,14 +47,6 @@ const editorSlice = createSlice({
       state.settings.backgroundColor = theme.colors.background;
       state.settings.textColor = theme.colors.text;
       state.settings.selectionColor = theme.colors.accent;
-    },
-    
-    addCustomTheme: (state, action: PayloadAction<CustomTheme>) => {
-      state.customThemes.push(action.payload);
-    },
-    
-    removeCustomTheme: (state, action: PayloadAction<string>) => {
-      state.customThemes = state.customThemes.filter(theme => theme.name !== action.payload);
     },
     
     resetSettings: (state) => {
@@ -113,10 +90,6 @@ const editorSlice = createSlice({
       state.settings.readingModeWidth = Math.max(600, Math.min(1200, action.payload));
     },
     
-    setReadingModeOpacity: (state, action: PayloadAction<number>) => {
-      state.settings.readingModeOpacity = Math.max(0.5, Math.min(1.0, action.payload));
-    },
-    
     // 編輯器行為設定
     toggleAutoSave: (state) => {
       state.settings.autoSave = !state.settings.autoSave;
@@ -141,13 +114,10 @@ const editorSlice = createSlice({
 });
 
 export const {
-  updateSettings,
   toggleSettings,
   toggleReadingMode,
   toggleFocusWritingMode,
   setTheme,
-  addCustomTheme,
-  removeCustomTheme,
   resetSettings,
   setFontFamily,
   setFontSize,
@@ -157,7 +127,6 @@ export const {
   setParagraphSpacing,
   setTextAlign,
   setReadingModeWidth,
-  setReadingModeOpacity,
   toggleAutoSave,
   setAutoSaveInterval,
   toggleSpellCheck,

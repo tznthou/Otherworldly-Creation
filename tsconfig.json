@@ -40,7 +40,6 @@
     "declarationMap": false,
     "sourceMap": false,
     "removeComments": false,
-    "importHelpers": true,
     "downlevelIteration": true,
     "experimentalDecorators": false,
     "emitDecoratorMetadata": false,

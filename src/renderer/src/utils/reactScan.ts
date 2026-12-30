@@ -45,30 +45,3 @@ export const initReactScan = () => {
     log.debug('🎯 重點監控：AI插畫面板、角色分析圖表、Slate.js編輯器');
   }
 };
-
-// 為特定組件添加性能監控
-export const monitorComponent = (Component: React.ComponentType<unknown>, componentName: string) => {
-  if (process.env.NODE_ENV === 'development') {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { onRender } = require('react-scan');
-    onRender(Component, (fiber: unknown, render: unknown) => {
-      const renderTime = typeof render === 'object' && render !== null && 'time' in render ? (render as { time: unknown }).time : null;
-      const timeMs = typeof renderTime === 'number' ? renderTime.toFixed(2) : '0';
-      log.debug(`📊 [${componentName}] 渲染時間: ${timeMs}ms`);
-      
-      // 特別關注的組件
-      const criticalComponents = [
-        'CharacterAnalysisPanel',
-        'BatchIllustrationPanel', 
-        'SlateEditor',
-        'PersonalityRadarChart',
-        'EmotionTrendChart'
-      ];
-      
-      const renderTimeNum = typeof renderTime === 'number' ? renderTime : 0;
-      if (criticalComponents.includes(componentName) && renderTimeNum > 16) {
-        log.warn(`🚨 關鍵組件 ${componentName} 渲染時間過長: ${renderTimeNum.toFixed(2)}ms`);
-      }
-    });
-  }
-};

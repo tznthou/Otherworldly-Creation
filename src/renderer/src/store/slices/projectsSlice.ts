@@ -94,9 +94,6 @@ const projectsSlice = createSlice({
     setCurrentProject: (state, action: PayloadAction<Project | null>) => {
       state.currentProject = action.payload;
     },
-    clearError: (state) => {
-      state.error = null;
-    },
   },
   extraReducers: (builder) => {
     builder
@@ -154,5 +151,5 @@ const projectsSlice = createSlice({
   },
 });
 
-export const { setCurrentProject, clearError } = projectsSlice.actions;
+export const { setCurrentProject, } = projectsSlice.actions;
 export default projectsSlice.reducer;

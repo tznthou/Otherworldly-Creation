@@ -1,5 +1,4 @@
 use anyhow::{Result, anyhow};
-use std::collections::HashMap;
 
 /// 安全常數配置
 pub struct SecurityConstants;
@@ -14,11 +13,6 @@ impl SecurityConstants {
     pub const MAX_TOP_P: f64 = 1.0;
     pub const MIN_PENALTY: f64 = -2.0;
     pub const MAX_PENALTY: f64 = 2.0;
-    
-    // HTTP 安全限制
-    pub const MAX_RESPONSE_SIZE_BYTES: usize = 50 * 1024 * 1024; // 50MB
-    pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
-    pub const MAX_RETRY_ATTEMPTS: u32 = 3;
     
     // API 金鑰顯示配置
     pub const API_KEY_VISIBLE_PREFIX: usize = 4;
@@ -179,108 +173,6 @@ impl SecurityUtils {
         sanitized
     }
     
-    /// 創建受保護的 HTTP header（不包含敏感資訊的日誌安全版本）
-    #[allow(dead_code)]
-    pub fn create_safe_headers_for_logging(headers: &HashMap<String, String>) -> HashMap<String, String> {
-        let mut safe_headers = HashMap::new();
-        
-        for (key, value) in headers {
-            let lower_key = key.to_lowercase();
-            if lower_key.contains("authorization") || 
-               lower_key.contains("api") || 
-               lower_key.contains("key") ||
-               lower_key.contains("token") {
-                safe_headers.insert(key.clone(), "[MASKED]".to_string());
-            } else {
-                safe_headers.insert(key.clone(), value.clone());
-            }
-        }
-        
-        safe_headers
-    }
-}
-
-/// HTTP 安全配置
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-pub struct HttpSecurityConfig {
-    pub max_response_size: usize,
-    pub timeout_secs: u64,
-    pub max_retry_attempts: u32,
-    pub enable_size_limit: bool,
-}
-
-impl Default for HttpSecurityConfig {
-    fn default() -> Self {
-        Self {
-            max_response_size: SecurityConstants::MAX_RESPONSE_SIZE_BYTES,
-            timeout_secs: SecurityConstants::DEFAULT_TIMEOUT_SECS,
-            max_retry_attempts: SecurityConstants::MAX_RETRY_ATTEMPTS,
-            enable_size_limit: true,
-        }
-    }
-}
-
-impl HttpSecurityConfig {
-    /// 創建適合不同 AI 提供者的安全配置
-    #[allow(dead_code)]
-    pub fn for_provider(provider_type: &str) -> Self {
-        let mut config = Self::default();
-        
-        match provider_type {
-            "ollama" => {
-                // 本地 Ollama 可以較為寬鬆
-                config.max_response_size = 100 * 1024 * 1024; // 100MB
-                config.timeout_secs = 300; // 5 分鐘
-            }
-            "openai" | "claude" | "gemini" | "openrouter" => {
-                // 雲端服務使用標準限制
-                config.max_response_size = SecurityConstants::MAX_RESPONSE_SIZE_BYTES;
-                config.timeout_secs = SecurityConstants::DEFAULT_TIMEOUT_SECS;
-            }
-            _ => {
-                // 未知提供者使用最嚴格設定
-                config.max_response_size = 10 * 1024 * 1024; // 10MB
-                config.timeout_secs = 60;
-            }
-        }
-        
-        config
-    }
-}
-
-/// 安全驗證結果
-#[derive(Debug)]
-#[allow(dead_code)]
-pub struct SecurityValidationResult {
-    pub is_valid: bool,
-    pub errors: Vec<String>,
-    pub warnings: Vec<String>,
-}
-
-impl SecurityValidationResult {
-    #[allow(dead_code)]
-    pub fn valid() -> Self {
-        Self {
-            is_valid: true,
-            errors: Vec::new(),
-            warnings: Vec::new(),
-        }
-    }
-    
-    #[allow(dead_code)]
-    pub fn invalid_with_errors(errors: Vec<String>) -> Self {
-        Self {
-            is_valid: false,
-            errors,
-            warnings: Vec::new(),
-        }
-    }
-    
-    #[allow(dead_code)]
-    pub fn add_warning(&mut self, warning: String) {
-        self.warnings.push(warning);
-    }
 }
 
 #[cfg(test)]

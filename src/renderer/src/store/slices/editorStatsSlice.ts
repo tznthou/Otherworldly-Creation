@@ -33,11 +33,6 @@ const editorStatsSlice = createSlice({
         state.currentChapterTitle = undefined;
       }
     },
-    
-    clearEditorStats: (state) => {
-      state.stats = null;
-      state.currentChapterTitle = undefined;
-    }
   }
 });
 
@@ -45,7 +40,6 @@ export const {
   updateEditorStats,
   setCurrentChapterTitle,
   setEditorActive,
-  clearEditorStats
 } = editorStatsSlice.actions;
 
 export default editorStatsSlice.reducer;

@@ -107,7 +107,7 @@ npm run setup              # Quick project setup
 ### Architecture Overview
 - **Command Flow**: Frontend (`src/renderer/src/api/tauri.ts`) → Tauri IPC → Rust handlers (`src-tauri/src/commands/`)
 - **AI Providers**: 5 providers with custom trait system (`src-tauri/src/services/ai_providers/trait.rs`)
-- **State Management**: Redux Toolkit with 16 slices (projects, chapters, characters, ai, ui, etc.)
+- **State Management**: Redux Toolkit with 15 slices (projects, chapters, characters, ai, ui, etc.)
 - **Database**: SQLite v22. Migrations live in the `MIGRATIONS` table in `database/migrations.rs` and run in one transaction; a copy is kept before every upgrade
 - **Path Management**: `utils/app_paths.rs` (where) + `utils/path_utils.rs` (safe filenames)
 - **Security**: System Keyring encryption with automatic fallback (v1.2.8)
@@ -125,7 +125,7 @@ npm run setup              # Quick project setup
 - **AI Providers**: `src-tauri/src/services/ai_providers/trait.rs` + implementations
 - **Security Service**: `src-tauri/src/services/keyring_service.rs` + `src/renderer/src/services/settingsService.ts`
 - **Security Docs**: `docs/KEYRING_IMPLEMENTATION_SUMMARY.md`, `docs/KEYRING_TEST.md`
-- **Redux Store**: `src/renderer/src/store/store.ts` (16 slices with middleware configuration)
+- **Redux Store**: `src/renderer/src/store/store.ts` (15 slices with middleware configuration)
 - **Modal Components**: `src/renderer/src/components/Modals/` (CharacterAnalysisModal, PlotAnalysisModal, etc.)
 - **Settings**: `src/renderer/src/pages/Settings/` (GeneralSettings with AI feature controls)
 
@@ -183,7 +183,7 @@ npm run setup              # Quick project setup
 
 **Scope**: TDD applies **forward only**. New code gets tests first; existing code gets tests only when you touch it. Never retrofit tests across the codebase.
 
-**Baseline (must stay green)**: frontend 79 passed / Rust 126 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
+**Baseline (must stay green)**: frontend 82 passed / Rust 109 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
 
 ```bash
 npm test                                          # jest (unit + integration projects)
@@ -207,7 +207,7 @@ Three ways fake green happens here — all three have already bitten this repo:
 - **Verify the UI actually looks like that before asserting on it.** The deleted suites passed `isOpen`/`onClose` to a modal that takes no props (it dispatches `closeModal()`), queried a `modal-backdrop` testId that never existed, and drove `ProjectGrid` — a component nothing imports
 - **When a test fails, get evidence before theorizing.** Insert a log and confirm which function actually runs. `validates age range` sat skipped for months because everyone assumed a JS validation path that HTML5 `min`/`max` preempts — submit never dispatches, so `handleSubmit` never runs
 - Reference example: `src/__tests__/integration/workflows/dashboard.test.tsx`
-- `scripts/__tests__/tauri-contract.test.js` compares every frontend `invoke` with the Rust signature. Tauri expects **camelCase** argument names; a wrong name compiles on both sides and only fails when the user clicks
+- `scripts/__tests__/tauri-contract.test.js` compares every frontend `invoke` with the Rust signature. Tauri expects **camelCase** argument names; a wrong name compiles on both sides and only fails when the user clicks. It also fails when a registered command has no caller: wire it up or don't register it
 
 📚 **Deletion rationale, backlog of uncovered flows, and known gaps**: [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md)
 

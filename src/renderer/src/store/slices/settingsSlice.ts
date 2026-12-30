@@ -233,11 +233,6 @@ const settingsSlice = createSlice({
       state.hasUnsavedChanges = true;
     },
     
-    updateEditorSettings: (state, action: PayloadAction<Partial<AppSettings['editor']>>) => {
-      state.settings.editor = { ...state.settings.editor, ...action.payload };
-      state.hasUnsavedChanges = true;
-    },
-    
     updateUISettings: (state, action: PayloadAction<Partial<AppSettings['ui']>>) => {
       state.settings.ui = { ...state.settings.ui, ...action.payload };
       state.hasUnsavedChanges = true;
@@ -253,26 +248,9 @@ const settingsSlice = createSlice({
       state.hasUnsavedChanges = true;
     },
     
-    // 更新快捷鍵
-    updateShortcut: (state, action: PayloadAction<{ key: string; value: string }>) => {
-      state.settings.shortcuts[action.payload.key] = action.payload.value;
-      state.hasUnsavedChanges = true;
-    },
-    
     // 重置設定
     resetSettings: (state) => {
       state.settings = DEFAULT_SETTINGS;
-      state.hasUnsavedChanges = true;
-    },
-    
-    // 重置特定分類的設定
-    resetAISettings: (state) => {
-      state.settings.ai = DEFAULT_SETTINGS.ai;
-      state.hasUnsavedChanges = true;
-    },
-    
-    resetEditorSettings: (state) => {
-      state.settings.editor = DEFAULT_SETTINGS.editor;
       state.hasUnsavedChanges = true;
     },
     
@@ -298,14 +276,10 @@ export const {
   loadSettings,
   updateSettings,
   updateAISettings,
-  updateEditorSettings,
   updateUISettings,
   updateBackupSettings,
   updatePrivacySettings,
-  updateShortcut,
   resetSettings,
-  resetAISettings,
-  resetEditorSettings,
   resetUISettings,
   markSettingsSaved,
   setLoading,

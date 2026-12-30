@@ -6,7 +6,6 @@ import { useNotification } from '../../../UI/NotificationSystem';
 // Redux actions
 import {
   setError,
-  openVersionPanel,
   addTempImage,
   setShowImagePreview,
   setCurrentImageIndex,
@@ -20,7 +19,6 @@ import { illustrationAPI } from '../../../../api/illustration';
 
 // Custom Hooks
 import { useIllustrationService } from '../../../../hooks/illustration';
-// import { useAutoVersionCreation } from '../../../../hooks/illustration'; // 已改用收藏功能替代
 
 // UI Components
 import CharacterSelector from './CharacterSelector';
@@ -106,9 +104,6 @@ const CreateTab: React.FC<CreateTabProps> = ({ className = '' }) => {
     notification.info('✅ 已刪除', `已清空 ${count} 張臨時圖片，可繼續生成新圖片`);
     log.debug('🗑️ [CreateTab] 已清空臨時圖片', { count });
   }, [tempImages, dispatch, notification]);
-
-  // 自動版本創建 Hook - 現已改用收藏功能替代
-  // const { createVersionForImage } = useAutoVersionCreation();
 
   // 生成增強的 prompt，整合角色背景資訊
   const buildEnrichedPrompt = useCallback((sceneDesc: string, characterIds: string[]) => {
@@ -1034,15 +1029,12 @@ const CreateTab: React.FC<CreateTabProps> = ({ className = '' }) => {
                       </button>
                       </div>
 
-                      {/* 次要操作區 */}
                       <button
-                        onClick={() => {
-                          // TODO: 實現變體創建邏輯
-                          log.debug('創建變體功能');
-                        }}
-                        className="text-xs px-3 py-1 bg-warm-gold hover:bg-warm-gold text-white rounded transition-colors"
+                        onClick={() => setSceneDescription('')}
+                        className="text-xs px-3 py-1 bg-bg-dark/80 hover:bg-bg-light text-white rounded transition-colors"
+                        title="清空場景描述，換一個新場景"
                       >
-                        創建變體
+                        🎬 新場景
                       </button>
                     </div>
                   </div>
@@ -1073,42 +1065,6 @@ const CreateTab: React.FC<CreateTabProps> = ({ className = '' }) => {
                     ))}
                   </div>
 
-                  {/* 快速動作面板 */}
-                  <div className="mt-4 p-3 bg-warm-gold/20 border border-gold-700/50 rounded-lg">
-                    <p className="text-warm-gold text-sm font-medium mb-2">
-                      🚀 下一步操作建議
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <button
-                        onClick={() => {
-                          // 繼續為其他角色生成
-                          log.debug('為其他角色生成');
-                        }}
-                        className="px-3 py-2 bg-bg-dark/80 hover:bg-bg-light text-white text-xs rounded transition-colors"
-                      >
-                        🎭 切換角色
-                      </button>
-                      <button
-                        onClick={() => {
-                          // 嘗試不同場景
-                          setSceneDescription('');
-                        }}
-                        className="px-3 py-2 bg-bg-dark/80 hover:bg-bg-light text-white text-xs rounded transition-colors"
-                      >
-                        🎬 新場景
-                      </button>
-                      <button
-                        onClick={() => {
-                          if (tempImages.length > 0) {
-                            dispatch(openVersionPanel(tempImages[0]));
-                          }
-                        }}
-                        className="px-3 py-2 bg-bg-dark/80 hover:bg-bg-light text-white text-xs rounded transition-colors"
-                      >
-                        📚 管理版本
-                      </button>
-                    </div>
-                  </div>
                 </div>
               )}
             </div>

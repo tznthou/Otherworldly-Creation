@@ -3,11 +3,9 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use std::collections::HashMap;
 
 use super::r#trait::{
-    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, 
-    AIGenerationParams, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
+    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
 };
 use super::security::SecurityUtils;
 
@@ -77,15 +75,12 @@ struct GeminiUsageMetadata {
 }
 
 /// Google Gemini API 提供者
-#[allow(dead_code)]
 pub struct GeminiProvider {
-    name: String,
     api_key: String,
     endpoint: String,
     model: String,
     client: Client,
     timeout: Duration,
-    settings: HashMap<String, serde_json::Value>,
 }
 
 impl GeminiProvider {
@@ -107,13 +102,11 @@ impl GeminiProvider {
             .unwrap_or_else(|| "https://generativelanguage.googleapis.com/v1beta".to_string());
 
         Ok(Self {
-            name: config.name.clone(),
             api_key,
             endpoint,
             model: config.model.clone(),
             client,
             timeout: Duration::from_secs(120),
-            settings: config.settings.clone(),
         })
     }
 
@@ -292,14 +285,7 @@ impl GeminiProvider {
 
 #[async_trait]
 impl AIProvider for GeminiProvider {
-    fn name(&self) -> &str {
-        &self.name
-    }
     
-    fn provider_type(&self) -> &str {
-        "gemini"
-    }
-
     async fn check_availability(&self) -> Result<bool> {
         log::info!("[GeminiProvider] 檢查 Gemini API 可用性...");
         
@@ -563,90 +549,4 @@ impl AIProvider for GeminiProvider {
         }
     }
 
-    async fn validate_api_key(&self, api_key: &str) -> Result<bool> {
-        log::info!("[GeminiProvider] 驗證 API 金鑰...");
-        
-        // 建立臨時請求來測試 API 金鑰
-        let temp_client = Client::new();
-        let url = format!("{}/models/gemini-2.5-flash:generateContent", self.endpoint);
-        
-        let test_request = GeminiRequest {
-            contents: vec![
-                GeminiContent {
-                    role: "user".to_string(),
-                    parts: Some(vec![
-                        GeminiPart {
-                            text: "test".to_string(),
-                            other: std::collections::HashMap::new(),
-                        }
-                    ]),
-                }
-            ],
-            generation_config: GeminiGenerationConfig {
-                temperature: 0.1,
-                top_p: 0.1,
-                max_output_tokens: 50,
-                stop_sequences: None,
-            },
-            safety_settings: Self::get_default_safety_settings(),
-        };
-        
-        let response = temp_client
-            .post(&url)
-            .header("Content-Type", "application/json")
-            .header("x-goog-api-key", api_key)
-            .json(&test_request)
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await?;
-
-        if response.status().is_success() {
-            log::info!("[GeminiProvider] API 金鑰驗證成功");
-            Ok(true)
-        } else {
-            log::warn!("[GeminiProvider] API 金鑰驗證失敗: {}", response.status());
-            Ok(false)
-        }
-    }
-
-    async fn estimate_cost(&self, request: &AIGenerationRequest) -> Result<Option<f64>> {
-        // Gemini 的計費方式
-        let cost_per_input_token = if request.model.contains("1.5-pro") {
-            0.0000035
-        } else if request.model.contains("1.5-flash") {
-            0.000000075
-        } else {
-            0.0000005 // gemini-pro
-        };
-        
-        let cost_per_output_token = cost_per_input_token * 3.0; // 輸出通常比輸入貴3倍
-        
-        // 估算 token 數（大約每4個字符1個token）
-        let estimated_input_tokens = (request.prompt.len() / 4) as f64;
-        let estimated_output_tokens = request.params.max_tokens as f64;
-        
-        let estimated_cost = (estimated_input_tokens * cost_per_input_token) + 
-                           (estimated_output_tokens * cost_per_output_token);
-        
-        Ok(Some(estimated_cost))
-    }
-
-    fn default_params(&self) -> AIGenerationParams {
-        AIGenerationParams {
-            temperature: 0.9,
-            max_tokens: 2048,
-            top_p: Some(1.0),
-            presence_penalty: None, // Gemini 不支援
-            frequency_penalty: None, // Gemini 不支援
-            stop: None,
-        }
-    }
-
-    fn requires_api_key(&self) -> bool {
-        true
-    }
-
-    fn supports_custom_endpoint(&self) -> bool {
-        false // Gemini 通常使用標準端點
-    }
 }

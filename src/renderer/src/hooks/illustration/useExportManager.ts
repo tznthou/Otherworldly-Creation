@@ -557,5 +557,3 @@ export function useExportManager(options: UseExportManagerOptions = {}): UseExpo
     loadSavedDirectory
   };
 }
-
-export default useExportManager;

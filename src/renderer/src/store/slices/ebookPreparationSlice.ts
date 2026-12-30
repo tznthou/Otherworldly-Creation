@@ -2,7 +2,6 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import {
   EbookPreparationState,
   EbookPreparationConfig,
-  EbookPreparationResult,
   EbookImagePosition,
   DEFAULT_EBOOK_PREPARATION_CONFIG
 } from '../../types/ebookPreparation';
@@ -49,16 +48,6 @@ const ebookPreparationSlice = createSlice({
       } as EbookPreparationConfig;
     },
 
-    updateConfig: (state, action: PayloadAction<Partial<EbookPreparationConfig>>) => {
-      if (state.currentConfig) {
-        state.currentConfig = {
-          ...state.currentConfig,
-          ...action.payload,
-          updatedAt: new Date().toISOString()
-        };
-      }
-    },
-
     /**
      * 以完整配置直接取代目前狀態（供 localStorage 還原使用）
      *
@@ -74,70 +63,6 @@ const ebookPreparationSlice = createSlice({
       state.lastResult = null;
       state.error = null;
       state.warnings = [];
-    },
-
-    // 圖片選擇管理
-    setSelectedImages: (state, action: PayloadAction<string[]>) => {
-      state.selectedImages = action.payload;
-    },
-
-    toggleImageSelection: (state, action: PayloadAction<string>) => {
-      const imageId = action.payload;
-      const index = state.selectedImages.indexOf(imageId);
-      if (index >= 0) {
-        state.selectedImages.splice(index, 1);
-      } else {
-        state.selectedImages.push(imageId);
-      }
-    },
-
-    clearImageSelection: (state) => {
-      state.selectedImages = [];
-    },
-
-    // 處理狀態管理
-    startProcessing: (state, action: PayloadAction<string>) => {
-      state.isProcessing = true;
-      state.processingProgress = 0;
-      state.processingStatus = action.payload;
-      state.error = null;
-      state.warnings = [];
-    },
-
-    updateProcessingProgress: (state, action: PayloadAction<{
-      progress: number;
-      status: string;
-    }>) => {
-      state.processingProgress = action.payload.progress;
-      state.processingStatus = action.payload.status;
-    },
-
-    finishProcessing: (state, action: PayloadAction<EbookPreparationResult>) => {
-      state.isProcessing = false;
-      state.processingProgress = 100;
-      state.processingStatus = '處理完成';
-      state.lastResult = action.payload;
-    },
-
-    failProcessing: (state, action: PayloadAction<string>) => {
-      state.isProcessing = false;
-      state.processingProgress = 0;
-      state.processingStatus = '處理失敗';
-      state.error = action.payload;
-    },
-
-    // UI 狀態管理
-    setActiveTab: (state, action: PayloadAction<'organize' | 'configure' | 'preview'>) => {
-      state.activeTab = action.payload;
-    },
-
-    // 預覽模式管理
-    togglePreviewMode: (state) => {
-      state.previewMode = !state.previewMode;
-    },
-
-    setPreviewDevice: (state, action: PayloadAction<'tablet' | 'phone' | 'desktop' | 'kindle'>) => {
-      state.previewDevice = action.payload;
     },
 
     // 圖片分類管理
@@ -241,17 +166,6 @@ const ebookPreparationSlice = createSlice({
       state.currentConfig.updatedAt = new Date().toISOString();
     },
 
-    removeChapterConfiguration: (state, action: PayloadAction<string>) => {
-      if (!state.currentConfig) return;
-
-      const chapterId = action.payload;
-      state.currentConfig.chapterConfigurations = state.currentConfig.chapterConfigurations.filter(
-        c => c.chapterId !== chapterId
-      );
-
-      state.currentConfig.updatedAt = new Date().toISOString();
-    },
-
     // 錯誤和警告管理
     setError: (state, action: PayloadAction<string>) => {
       state.error = action.payload;
@@ -260,52 +174,14 @@ const ebookPreparationSlice = createSlice({
     clearError: (state) => {
       state.error = null;
     },
-
-    addWarning: (state, action: PayloadAction<string>) => {
-      if (!state.warnings.includes(action.payload)) {
-        state.warnings.push(action.payload);
-      }
-    },
-
-    removeWarning: (state, action: PayloadAction<string>) => {
-      state.warnings = state.warnings.filter(w => w !== action.payload);
-    },
-
-    clearWarnings: (state) => {
-      state.warnings = [];
-    },
-
-    // 重置狀態
-    resetState: (state) => {
-      Object.assign(state, initialState);
-    }
   }
 });
 
 export const {
   // 配置管理
   initializeConfig,
-  updateConfig,
   hydrateConfig,
   resetConfig,
-
-  // 圖片選擇管理
-  setSelectedImages,
-  toggleImageSelection,
-  clearImageSelection,
-
-  // 處理狀態管理
-  startProcessing,
-  updateProcessingProgress,
-  finishProcessing,
-  failProcessing,
-
-  // UI 狀態管理
-  setActiveTab,
-
-  // 預覽模式管理
-  togglePreviewMode,
-  setPreviewDevice,
 
   // 圖片分類管理
   addImageToCategory,
@@ -313,17 +189,10 @@ export const {
 
   // 章節配置管理
   addChapterConfiguration,
-  removeChapterConfiguration,
 
   // 錯誤和警告管理
   setError,
   clearError,
-  addWarning,
-  removeWarning,
-  clearWarnings,
-
-  // 重置狀態
-  resetState
 } = ebookPreparationSlice.actions;
 
 export default ebookPreparationSlice.reducer;

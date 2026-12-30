@@ -2,6 +2,8 @@ import React from 'react';
 import type { Project } from '../../../../../api/models';
 import type { IllustrationHistoryItem } from '../../../../../types/illustration';
 
+export type GallerySort = 'date' | 'provider' | 'type';
+
 interface GalleryHeaderProps {
   currentProject: Project | null;
   filteredIllustrations: IllustrationHistoryItem[];
@@ -14,10 +16,8 @@ interface GalleryHeaderProps {
   setFilterProvider: (provider: 'all' | 'pollinations' | 'imagen') => void;
   filterStatus: 'all' | 'completed' | 'failed';
   setFilterStatus: (status: 'all' | 'completed' | 'failed') => void;
-  filterVersions: 'all' | 'latest' | 'original' | 'multiple';
-  setFilterVersions: (versions: 'all' | 'latest' | 'original' | 'multiple') => void;
-  sortBy: 'date' | 'provider' | 'type' | 'version' | 'custom';
-  setSortBy: (sort: 'date' | 'provider' | 'type' | 'version' | 'custom') => void;
+  sortBy: GallerySort;
+  setSortBy: (sort: GallerySort) => void;
   
   // 視圖控制
   viewMode: 'grid' | 'list';
@@ -27,9 +27,7 @@ interface GalleryHeaderProps {
   // 操作按鈕
   isExporting: boolean;
   exportProgress: number;
-  onOpenImageNaming: () => void;
   onOpenEbookPreparation: () => void;
-  onOpenEbookIntegration: () => void;
   onOpenBatchExport: () => void;
   onDeleteSelected: () => void;
   onOpenTrash: () => void;
@@ -45,8 +43,6 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
   setFilterProvider,
   filterStatus,
   setFilterStatus,
-  filterVersions,
-  setFilterVersions,
   sortBy,
   setSortBy,
   viewMode,
@@ -54,9 +50,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
   toggleSelectAll,
   isExporting,
   exportProgress,
-  onOpenImageNaming: _onOpenImageNaming,
   onOpenEbookPreparation,
-  onOpenEbookIntegration: _onOpenEbookIntegration,
   onOpenBatchExport,
   onDeleteSelected,
   onOpenTrash,
@@ -72,7 +66,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="搜索插畫（提示詞、版本號、標籤）..."
+              placeholder="搜索插畫（提示詞、圖片名稱）..."
               className="w-full px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 rounded text-white placeholder-cosmic-400 text-sm"
             />
           </div>
@@ -99,28 +93,14 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
               <option value="failed">失敗</option>
             </select>
             
-            {/* 版本篩選器 */}
-            <select
-              value={filterVersions}
-              onChange={(e) => setFilterVersions(e.target.value as 'all' | 'latest' | 'original' | 'multiple')}
-              className="px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 rounded text-white text-sm"
-            >
-              <option value="all">所有版本</option>
-              <option value="latest">僅最新版本</option>
-              <option value="original">僅原創版本</option>
-              <option value="multiple">有多版本</option>
-            </select>
-            
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'date' | 'provider' | 'type' | 'version' | 'custom')}
+              onChange={(e) => setSortBy(e.target.value as GallerySort)}
               className="px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 rounded text-white text-sm"
             >
               <option value="date">按日期排序</option>
               <option value="provider">按服務排序</option>
               <option value="type">按模型排序</option>
-              <option value="version">按版本排序</option>
-              <option value="custom">自定義排序 {sortBy === 'custom' && '✓'}</option>
             </select>
           </div>
         </div>
@@ -174,10 +154,6 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
           <span>總共 {filteredIllustrations.length} 張插畫</span>
           <span>•</span>
           <span>已選擇 {selectedImages.size} 張</span>
-          <span>•</span>
-          <span>
-            {filteredIllustrations.filter(item => item.totalVersions && item.totalVersions > 1).length} 個多版本圖片
-          </span>
           {currentProject && (
             <>
               <span>•</span>

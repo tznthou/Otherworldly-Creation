@@ -278,23 +278,6 @@ impl OllamaService {
         }
     }
 
-    /// 更新配置
-    pub fn update_config(&mut self, config: UpdateConfig) {
-        if let Some(base_url) = config.base_url {
-            // 自動將 localhost 轉換為 127.0.0.1 以避免 IPv6 解析問題
-            self.base_url = base_url.replace("localhost", "127.0.0.1");
-        }
-        if let Some(timeout) = config.timeout {
-            self.timeout = Duration::from_secs(timeout);
-        }
-        if let Some(retry_attempts) = config.retry_attempts {
-            self.retry_attempts = retry_attempts;
-        }
-        if let Some(retry_delay) = config.retry_delay {
-            self.retry_delay = Duration::from_millis(retry_delay);
-        }
-    }
-
     /// 發送 GET 請求
     async fn make_get_request<T>(&self, endpoint: &str) -> Result<T>
     where
@@ -339,10 +322,6 @@ impl OllamaService {
 
 #[derive(Debug, Default)]
 pub struct UpdateConfig {
-    pub base_url: Option<String>,
-    pub timeout: Option<u64>,
-    pub retry_attempts: Option<u32>,
-    pub retry_delay: Option<u64>,
 }
 
 // 全域配置

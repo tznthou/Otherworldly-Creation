@@ -869,4 +869,3 @@ class CharacterAnalysisService {
 }
 
 export const characterAnalysisService = new CharacterAnalysisService();
-export default characterAnalysisService;

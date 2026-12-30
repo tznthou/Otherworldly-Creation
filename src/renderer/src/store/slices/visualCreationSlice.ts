@@ -76,7 +76,7 @@ export interface ExportTask {
 // 狀態介面
 export interface VisualCreationState {
   // UI 狀態
-  activeTab: 'create' | 'gallery' | 'templates' | 'versions';
+  activeTab: 'create' | 'gallery';
   currentProvider: 'pollinations' | 'gemini' | 'openrouter';
   
   // 創建狀態
@@ -106,16 +106,6 @@ export interface VisualCreationState {
   
   // 歷史記錄
   generationHistory: GenerationHistory[];
-  
-  // 版本管理整合
-  versionManagement: {
-    currentImageId: string | null; // 當前查看版本的圖片ID
-    showVersionPanel: boolean; // 顯示版本管理面板
-    selectedImageForVersioning: TempImageData | null; // 選中要進行版本管理的圖片
-    autoCreateVersions: boolean; // 自動為生成的圖片創建版本
-    pendingVersionCreation: string[]; // 待創建版本的圖片ID列表
-    lastGeneratedImageId: string | null; // 最後生成的圖片ID
-  };
   
   // 錯誤處理
   error: string | null;
@@ -169,16 +159,6 @@ const initialState: VisualCreationState = {
   // 歷史記錄
   generationHistory: [],
   
-  // 版本管理整合
-  versionManagement: {
-    currentImageId: null,
-    showVersionPanel: false,
-    selectedImageForVersioning: null,
-    autoCreateVersions: true,
-    pendingVersionCreation: [],
-    lastGeneratedImageId: null,
-  },
-  
   // 錯誤處理
   error: null,
   
@@ -197,25 +177,9 @@ export const initializeVisualCreation = createAsyncThunk(
   'visualCreation/initialize',
   async (_projectId: string) => {
     try {
-      // 初始化批次管理器
-      const batchResult = await api.illustration.initializeBatchManager();
-      
-      // 清理過期的臨時圖像
-      try {
-        await api.illustration.cleanupExpiredTempImages();
-      } catch (error) {
-        log.warn('清理臨時圖像失敗:', error);
-      }
-      
-      // 載入插畫歷史 (如果需要的話)
-      // const historyResult = await api.illustration.getIllustrationHistory(projectId);
-      
-      return {
-        success: batchResult.success,
-        message: batchResult.message,
-      };
+      await api.illustration.cleanupExpiredTempImages();
     } catch (error) {
-      throw new Error(error instanceof Error ? error.message : '初始化失敗');
+      log.warn('清理臨時圖像失敗:', error);
     }
   }
 );
@@ -330,15 +294,6 @@ export const visualCreationSlice = createSlice({
       state.sceneType = action.payload;
     },
     
-    setArtStyle: (state, action: PayloadAction<VisualCreationState['artStyle']>) => {
-      state.artStyle = action.payload;
-    },
-    
-    // 預覽狀態管理
-    setTempImages: (state, action: PayloadAction<TempImageData[]>) => {
-      state.tempImages = action.payload;
-    },
-    
     addTempImage: (state, action: PayloadAction<TempImageData>) => {
       state.tempImages.push(action.payload);
       // 自動選中新添加的圖片
@@ -378,26 +333,12 @@ export const visualCreationSlice = createSlice({
       state.selectedImageIds = state.selectedImageIds.filter(id => !imageIdsToRemove.includes(id));
     },
     
-    selectAllImages: (state) => {
-      state.selectedImageIds = state.tempImages.map(img => img.id);
-    },
-    
-    deselectAllImages: (state) => {
-      state.selectedImageIds = [];
-    },
-    
     setCurrentImageIndex: (state, action: PayloadAction<number>) => {
       state.currentImageIndex = action.payload;
     },
     
     setShowImageDetails: (state, action: PayloadAction<boolean>) => {
       state.showImageDetails = action.payload;
-    },
-    
-    closeImagePreview: (state) => {
-      state.showImagePreview = false;
-      state.currentImageIndex = 0;
-      state.showImageDetails = false;
     },
     
     // 導出狀態管理
@@ -409,78 +350,6 @@ export const visualCreationSlice = createSlice({
       state.showExportPanel = action.payload;
     },
     
-    setExportProgress: (state, action: PayloadAction<number>) => {
-      state.exportProgress = action.payload;
-    },
-    
-    setExportTask: (state, action: PayloadAction<ExportTask | null>) => {
-      state.exportTask = action.payload;
-      if (action.payload) {
-        state.isExporting = action.payload.status === 'processing';
-        state.exportProgress = action.payload.progress;
-      } else {
-        state.isExporting = false;
-        state.exportProgress = 0;
-      }
-    },
-    
-    clearExportTask: (state) => {
-      state.exportTask = null;
-      state.isExporting = false;
-      state.exportProgress = 0;
-      state.showExportPanel = false;
-    },
-    
-    // 版本管理整合
-    setVersionCurrentImageId: (state, action: PayloadAction<string | null>) => {
-      state.versionManagement.currentImageId = action.payload;
-    },
-    
-    setShowVersionPanel: (state, action: PayloadAction<boolean>) => {
-      state.versionManagement.showVersionPanel = action.payload;
-    },
-    
-    setSelectedImageForVersioning: (state, action: PayloadAction<TempImageData | null>) => {
-      state.versionManagement.selectedImageForVersioning = action.payload;
-    },
-    
-    setAutoCreateVersions: (state, action: PayloadAction<boolean>) => {
-      state.versionManagement.autoCreateVersions = action.payload;
-    },
-    
-    // 版本創建狀態管理
-    addPendingVersionCreation: (state, action: PayloadAction<string>) => {
-      if (!state.versionManagement.pendingVersionCreation.includes(action.payload)) {
-        state.versionManagement.pendingVersionCreation.push(action.payload);
-      }
-    },
-    
-    removePendingVersionCreation: (state, action: PayloadAction<string>) => {
-      state.versionManagement.pendingVersionCreation = state.versionManagement.pendingVersionCreation
-        .filter(id => id !== action.payload);
-    },
-    
-    clearPendingVersionCreation: (state) => {
-      state.versionManagement.pendingVersionCreation = [];
-    },
-    
-    setLastGeneratedImageId: (state, action: PayloadAction<string | null>) => {
-      state.versionManagement.lastGeneratedImageId = action.payload;
-    },
-    
-    openVersionPanel: (state, action: PayloadAction<TempImageData>) => {
-      state.versionManagement.selectedImageForVersioning = action.payload;
-      state.versionManagement.currentImageId = action.payload.id;
-      state.versionManagement.showVersionPanel = true;
-      state.activeTab = 'versions';
-    },
-    
-    closeVersionPanel: (state) => {
-      state.versionManagement.showVersionPanel = false;
-      state.versionManagement.selectedImageForVersioning = null;
-      state.versionManagement.currentImageId = null;
-    },
-    
     // 錯誤處理
     setError: (state, action: PayloadAction<string | null>) => {
       state.error = action.payload;
@@ -489,14 +358,6 @@ export const visualCreationSlice = createSlice({
     clearError: (state) => {
       state.error = null;
     },
-    
-    // 載入狀態
-    setLoading: (state, action: PayloadAction<{ key: keyof VisualCreationState['loading']; value: boolean }>) => {
-      state.loading[action.payload.key] = action.payload.value;
-    },
-    
-    // 重置狀態
-    resetVisualCreation: () => initialState,
   },
   
   extraReducers: (builder) => {
@@ -557,12 +418,6 @@ export const visualCreationSlice = createSlice({
           // 自動選中新生成的圖像
           state.selectedImageIds.push(newImage.id);
           state.showImagePreview = true;
-          
-          // 版本管理整合：標記新圖像需要創建版本
-          if (state.versionManagement.autoCreateVersions) {
-            state.versionManagement.pendingVersionCreation.push(newImage.id);
-            state.versionManagement.lastGeneratedImageId = newImage.id;
-          }
         }
       })
       .addCase(generateIllustration.rejected, (state, action) => {
@@ -605,38 +460,18 @@ export const {
   setSelectedCharacters,
   toggleCharacterSelection,
   setSceneType,
-  setArtStyle,
-  setTempImages,
   addTempImage,
   clearTempImages,
   setShowImagePreview,
   setSelectedImageIds,
   toggleImageSelection,
   removeTempImages,
-  selectAllImages,
-  deselectAllImages,
   setCurrentImageIndex,
   setShowImageDetails,
-  closeImagePreview,
   setExportSettings,
   setShowExportPanel,
-  setExportProgress,
-  setExportTask,
-  clearExportTask,
-  setVersionCurrentImageId,
-  setShowVersionPanel,
-  setSelectedImageForVersioning,
-  setAutoCreateVersions,
-  addPendingVersionCreation,
-  removePendingVersionCreation,
-  clearPendingVersionCreation,
-  setLastGeneratedImageId,
-  openVersionPanel,
-  closeVersionPanel,
   setError,
   clearError,
-  setLoading,
-  resetVisualCreation,
 } = visualCreationSlice.actions;
 
 // 導出 reducer

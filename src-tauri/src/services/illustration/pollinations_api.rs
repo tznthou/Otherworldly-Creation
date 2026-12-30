@@ -208,55 +208,6 @@ impl PollinationsApiService {
         })
     }
 
-    /// 批次生成圖像
-    #[allow(dead_code)]
-    pub async fn generate_batch(&self, requests: Vec<PollinationsRequest>) -> Result<Vec<Result<PollinationsResponse>>> {
-        let mut results = Vec::new();
-        
-        let total_requests = requests.len();
-        
-        for request in requests {
-            let result = self.generate_image(request).await;
-            results.push(result);
-            
-            // 避免過於頻繁的請求
-            if results.len() < total_requests {
-                tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-            }
-        }
-        
-        Ok(results)
-    }
-
-    /// 測試API連接
-    pub async fn test_connection(&self) -> Result<bool> {
-        let test_request = PollinationsRequest {
-            prompt: "test image".to_string(),
-            width: Some(256),
-            height: Some(256),
-            model: Some(PollinationsModel::Flux),
-            ..Default::default()
-        };
-
-        match self.generate_image(test_request).await {
-            Ok(_) => Ok(true),
-            Err(e) => {
-                log::warn!("Pollinations連接測試失敗: {}", e);
-                Ok(false)
-            }
-        }
-    }
-
-    /// 取得支援的模型列表
-    pub fn get_supported_models(&self) -> Vec<(PollinationsModel, &str, &str)> {
-        vec![
-            (PollinationsModel::Flux, "Flux", "高品質通用模型，推薦使用"),
-            (PollinationsModel::GptImage, "GPT Image", "支援透明背景，適合UI元素"),
-            (PollinationsModel::Kontext, "Kontext", "支援圖像到圖像轉換"),
-            (PollinationsModel::Sdxl, "Stable Diffusion XL", "經典穩定模型"),
-        ]
-    }
-
     /// 建立請求URL
     fn build_request_url(&self, request: &PollinationsRequest) -> Result<String> {
         if request.prompt.trim().is_empty() {
@@ -319,92 +270,12 @@ impl PollinationsApiService {
         Ok(url)
     }
 
-    /// 驗證請求參數
-    #[allow(dead_code)]
-    fn validate_request(&self, request: &PollinationsRequest) -> Result<()> {
-        // 檢查提示詞
-        if request.prompt.trim().is_empty() {
-            return Err(IllustrationError::Config("提示詞不能為空".to_string()));
-        }
-
-        // 檢查尺寸限制
-        if let Some(width) = request.width {
-            if width < 64 || width > 2048 {
-                return Err(IllustrationError::Config("圖像寬度必須在64-2048之間".to_string()));
-            }
-        }
-
-        if let Some(height) = request.height {
-            if height < 64 || height > 2048 {
-                return Err(IllustrationError::Config("圖像高度必須在64-2048之間".to_string()));
-            }
-        }
-
-        // 檢查透明背景模型限制
-        if request.transparent.unwrap_or(false) {
-            if let Some(model) = &request.model {
-                if !matches!(model, PollinationsModel::GptImage) {
-                    return Err(IllustrationError::Config(
-                        "透明背景僅支援GptImage模型".to_string()
-                    ));
-                }
-            }
-        }
-
-        Ok(())
-    }
 }
 
 impl Default for PollinationsApiService {
     fn default() -> Self {
         Self::new().expect("Pollinations API服務初始化失敗")
     }
-}
-
-/// 便利函數：快速生成圖像
-#[allow(dead_code)]
-pub async fn quick_generate(
-    prompt: &str,
-    width: Option<u32>,
-    height: Option<u32>,
-) -> Result<PollinationsResponse> {
-    let service = PollinationsApiService::new()?;
-    
-    let request = PollinationsRequest {
-        prompt: prompt.to_string(),
-        width: width.or(Some(1024)),
-        height: height.or(Some(1024)),
-        model: Some(PollinationsModel::Flux),
-        ..Default::default()
-    };
-    
-    service.generate_image(request).await
-}
-
-/// 便利函數：為角色生成插畫
-#[allow(dead_code)]
-pub async fn generate_character_illustration(
-    character_name: &str,
-    character_description: &str,
-    style: &str,
-) -> Result<PollinationsResponse> {
-    let service = PollinationsApiService::new()?;
-    
-    let prompt = format!(
-        "{} - {}，{}風格，高品質插畫，專業美術",
-        character_name, character_description, style
-    );
-    
-    let request = PollinationsRequest {
-        prompt,
-        width: Some(768),
-        height: Some(1024),
-        model: Some(PollinationsModel::Flux),
-        enhance: Some(true),
-        ..Default::default()
-    };
-    
-    service.generate_image(request).await
 }
 
 #[cfg(test)]

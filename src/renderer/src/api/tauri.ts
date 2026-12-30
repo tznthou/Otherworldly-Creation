@@ -1,5 +1,4 @@
 import type { API } from './types';
-import type { NovelTemplate } from '../types/template';
 import type {
   Character,
   Relationship,
@@ -7,7 +6,6 @@ import type {
   CreateRelationshipRequest,
   DialogResult
 } from './models';
-import type { BatchRequest } from '../types/illustration';
 import type { Descendant } from 'slate';
 import { measureAsyncFunction } from '../utils/performanceLogger';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
@@ -478,18 +476,6 @@ export const tauriAPI: API = {
     getModelsInfo: () => safeInvoke('get_models_info'),
     checkModelAvailability: (modelName) => safeInvoke('check_model_availability', { modelName }),
     generateText: (prompt, model, params) => safeInvoke('generate_text', { prompt, model, params }),
-    generateWithContext: (projectId, chapterId, position, model, params, language) => {
-      log.debug('Tauri API: generateWithContext 被調用，參數:', { projectId, chapterId, position, model, params, language });
-      return safeInvoke('generate_with_context', { 
-        projectId: String(projectId), 
-        chapterId: String(chapterId), 
-        position: Number(position), 
-        model: String(model), 
-        params,
-        language: language || 'zh-TW'
-      });
-    },
-    updateOllamaConfig: (config) => safeInvoke('update_ollama_config', { config }),
   },
   // AI 提供者管理 (新多提供者系統)
   aiProviders: {
@@ -520,11 +506,6 @@ export const tauriAPI: API = {
   },
 
   context: {
-    buildContext: (projectId, chapterId, position) => 
-      safeInvoke('build_context', { projectId, chapterId, position }),
-    compressContext: (context, maxTokens) => 
-      safeInvoke('compress_context', { context, maxTokens }),
-    getContextStats: (projectId) => safeInvoke('get_context_stats', { projectId }),
     optimizeUltraLongContext: (params) => 
       safeInvoke('optimize_ultra_long_context_command', {
         originalContext: params.originalContext,
@@ -535,18 +516,6 @@ export const tauriAPI: API = {
   },
 
   settings: {
-    get: async (key) => {
-      const value = await safeInvoke('get_setting', { key });
-      // Tauri 後端返回字串，需要嘗試解析 JSON
-      if (value && typeof value === 'string') {
-        try {
-          return JSON.parse(value);
-        } catch {
-          return value; // 如果不是 JSON，返回原始字串
-        }
-      }
-      return value;
-    },
     set: (key, value) => {
       // 將值轉換為 JSON 字串（與 Tauri 後端一致）
       const stringValue = typeof value === 'string' ? value : JSON.stringify(value);
@@ -611,7 +580,6 @@ export const tauriAPI: API = {
       });
       return result?.canceled ? '' : (result?.filePaths?.[0] ?? '');
     },
-    quitApp: () => safeInvoke('quit_app'),
     reloadApp: () => safeInvoke('reload_app'),
     getImagePath: (filename: string) => safeInvoke('get_image_path', { filename }),
     // 🔧 Windows兼容性：新增Base64圖片獲取方法，不影響現有功能
@@ -640,14 +608,10 @@ export const tauriAPI: API = {
         throw new Error(`無法獲取圖片: ${filename}`);
       }
     },
-    getEnvironmentInfo: () => safeInvoke('get_environment_info'),
   },
 
   updates: {
     checkForUpdates: () => safeInvoke('check_for_updates'),
-    downloadUpdate: () => safeInvoke('download_update'),
-    installUpdate: () => safeInvoke('install_update'),
-    setAutoUpdate: (enabled) => safeInvoke('set_auto_update', { enabled }),
   },
 
   aiHistory: {
@@ -757,41 +721,6 @@ export const tauriAPI: API = {
       const { novelAnalysisService } = await import('../services/novelAnalysisService');
       return novelAnalysisService.analyzeNovel(parseResult, options, onProgress);
     },
-    
-    generateTemplate: async (title, analysis) => {
-      // 基於分析結果生成模板（主要在前端完成）
-      
-      // 基於分析結果創建模板（這個函數暫時未實現完整功能）
-      const template: NovelTemplate = {
-        id: `generated-${Date.now()}`,
-        name: title,
-        description: '基於分析生成的模板',
-        type: 'fantasy',
-        version: '1.0.0',
-        isCustom: true,
-        isActive: true,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        worldSetting: analysis.worldSetting,
-        characterArchetypes: analysis.characters,
-        plotFramework: analysis.plotStructure,
-        writingGuidelines: analysis.writingStyle,
-        aiPromptTemplate: {
-          context: '',
-          characterPrompts: [],
-          worldPrompts: [],
-          stylePrompts: [],
-          continuationPrompts: []
-        },
-        sampleContent: {
-          opening: '',
-          dialogue: [],
-          description: []
-        }
-      };
-      
-      return template;
-    }
   },
 
   // EPUB 電子書生成
@@ -847,149 +776,10 @@ export const tauriAPI: API = {
         }
       });
     },
-
-
-    getExports: async (_projectId) => {
-      // 注意：PDF V2 系統未來會支援匯出管理功能
-      throw new Error('PDF V2 匯出管理功能尚未實現，敬請期待');
-    },
-
-    deleteExport: async (_exportId) => {
-      // 注意：PDF V2 系統未來會支援匯出管理功能  
-      throw new Error('PDF V2 匯出刪除功能尚未實現，敬請期待');
-    }
   },
 
   // AI 插畫生成
   illustration: {
-    // 角色一致性管理
-    setupCharacterConsistency: async (characterId: string, characterName: string, description: string) => {
-      return safeInvoke('setup_character_consistency', {
-        characterId,
-        characterName,
-        description
-      });
-    },
-
-    generateConsistencyReport: async (characterId: string, characterName: string, strictMode?: boolean) => {
-      return safeInvoke('generate_consistency_report', {
-        characterId,
-        characterName,
-        strictMode: strictMode || false
-      });
-    },
-
-    setCharacterSeed: async (characterId: string, seedValue: number, reason: string) => {
-      return safeInvoke('set_character_seed', {
-        characterId,
-        seedValue,
-        reason
-      });
-    },
-
-    addReferenceImage: async (characterId: string, imageUrl: string, imageType: string, tags: string[]) => {
-      return safeInvoke('add_reference_image', {
-        characterId,
-        imageUrl,
-        imageType,
-        tags
-      });
-    },
-
-    getCharacterVisualTraits: async (characterId: string) => {
-      return safeInvoke('get_character_visual_traits', { characterId });
-    },
-
-    calculateSimilarityMatrix: async (projectId: string, characterIds: string[]) => {
-      return safeInvoke('calculate_character_similarity_matrix', {
-        projectId,
-        characterIds
-      });
-    },
-
-    batchCheckConsistency: async (projectId: string, strictMode?: boolean, minimumScore?: number) => {
-      return safeInvoke('batch_check_project_consistency', {
-        projectId,
-        strictMode: strictMode || false,
-        minimumScore: minimumScore ?? 0.7
-      });
-    },
-
-    // 插畫生成
-    generateIllustration: async (
-      projectId: string,
-      characterId: string | null,
-      sceneDescription: string,
-      templateId?: string,
-      translationStyle?: string,
-      optimizationLevel?: string,
-      aspectRatio?: string,
-      safetyLevel?: string,
-      customNegativePrompt?: string,
-      apiKey?: string
-    ) => {
-      return safeInvoke('generate_enhanced_illustration', {
-        projectId: projectId,
-        characterId: characterId,
-        sceneDescription: sceneDescription,
-        templateId: templateId,
-        translationStyle: translationStyle || 'anime',
-        optimizationLevel: optimizationLevel || 'standard',
-        aspectRatio: aspectRatio || 'square',
-        safetyLevel: safetyLevel || 'block_most',
-        customNegativePrompt: customNegativePrompt,
-        apiKey: apiKey
-      });
-    },
-
-    cancelGeneration: async (taskId: string) => {
-      return safeInvoke('cancel_illustration_generation', {
-        taskId: taskId
-      });
-    },
-
-    validateImagenConnection: async (apiKey: string) => {
-      return safeInvoke('validate_imagen_api_connection', {
-        apiKey: apiKey
-      });
-    },
-
-    // 批次生成管理
-    initializeBatchManager: async () => {
-      return safeInvoke('initialize_batch_manager', {});
-    },
-
-    submitBatchRequest: async (
-      batchName: string,
-      projectId: string,
-      requests: BatchRequest[],
-      priority?: string,
-      maxParallel?: number,
-      apiKey?: string,
-      provider?: string // 新增：圖片生成服務提供者 (預設 "pollinations")
-    ) => {
-      return safeInvoke('submit_batch_illustration_request', {
-        batchName: batchName,
-        projectId: projectId,
-        requests: requests,
-        priority: priority,
-        maxParallel: maxParallel,
-        apiKey: apiKey,
-        provider: provider // 添加提供者參數
-      });
-    },
-
-    getBatchStatus: async (batchId: string) => {
-      return safeInvoke('get_batch_status', {
-        batchId: batchId
-      });
-    },
-
-    cancelBatch: async (batchId: string) => {
-      return safeInvoke('cancel_batch', {
-        batchId: batchId
-      });
-    },
 
     getIllustrationHistory: async (projectId: string, characterId?: string, limit?: number, offset?: number) => {
       return safeInvoke('get_illustration_history', {
@@ -997,28 +787,6 @@ export const tauriAPI: API = {
         characterId: characterId,
         limit: limit,
         offset: offset
-      });
-    },
-
-    getAllBatchesSummary: async () => {
-      return safeInvoke('get_all_batches_summary', {});
-    },
-
-    retryFailedTasks: async (batchId: string) => {
-      return safeInvoke('retry_failed_tasks', {
-        batchId: batchId
-      });
-    },
-
-    pauseBatch: async (batchId: string) => {
-      return safeInvoke('pause_batch', {
-        batchId: batchId
-      });
-    },
-
-    resumeBatch: async (batchId: string) => {
-      return safeInvoke('resume_batch', {
-        batchId: batchId
       });
     },
 
@@ -1045,14 +813,6 @@ export const tauriAPI: API = {
         projectId: projectId,
         characterId: characterId
       });
-    },
-
-    testPollinationsConnection: async () => {
-      return safeInvoke('test_pollinations_connection', {});
-    },
-
-    getFreeIllustrationModels: async () => {
-      return safeInvoke('get_free_illustration_models', {});
     },
 
     // === 臨時圖像預覽管理 ===
@@ -1123,11 +883,6 @@ export const tauriAPI: API = {
 
     getDeletedIllustrations: async (projectId: string) => {
       return safeInvoke('get_deleted_illustrations', { projectId });
-    },
-
-    // === 收藏管理 ===
-    addToCollection: async (imageIds: string[]) => {
-      return safeInvoke('add_to_collection', { imageIds });
     },
     
     addToCollectionWithData: async (imageData: Array<{id: string, project_id?: string, character_id?: string, original_prompt?: string}>) => {

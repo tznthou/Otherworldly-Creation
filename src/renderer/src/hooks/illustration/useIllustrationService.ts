@@ -417,5 +417,3 @@ export const useIllustrationService = (
     configurationSummary,
   };
 };
-
-export default useIllustrationService;

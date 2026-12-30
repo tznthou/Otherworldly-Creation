@@ -90,15 +90,6 @@ const uiSlice = createSlice({
     toggleSidebar: (state) => {
       state.sidebarCollapsed = !state.sidebarCollapsed;
     },
-    setSidebarCollapsed: (state, action: PayloadAction<boolean>) => {
-      state.sidebarCollapsed = action.payload;
-    },
-    setCurrentView: (state, action: PayloadAction<UIState['currentView']>) => {
-      state.currentView = action.payload;
-    },
-    setTheme: (state, action: PayloadAction<UIState['theme']>) => {
-      state.theme = action.payload;
-    },
     
     // 模態框管理
     openModal: (state, action: PayloadAction<keyof UIState['modals']>) => {
@@ -124,19 +115,6 @@ const uiSlice = createSlice({
         });
       }
     },
-    closeAllModals: (state) => {
-      Object.keys(state.modals).forEach(key => {
-        state.modals[key as keyof UIState['modals']] = false;
-      });
-    },
-    
-    // 載入狀態管理
-    setLoading: (state, action: PayloadAction<{ key: keyof UIState['loading']; value: boolean }>) => {
-      state.loading[action.payload.key] = action.payload.value;
-    },
-    setGlobalLoading: (state, action: PayloadAction<boolean>) => {
-      state.loading.global = action.payload;
-    },
     
     // 模板管理
     setSelectedTemplate: (state, action: PayloadAction<NovelTemplate | null>) => {
@@ -147,14 +125,8 @@ const uiSlice = createSlice({
 
 export const {
   toggleSidebar,
-  setSidebarCollapsed,
-  setCurrentView,
-  setTheme,
   openModal,
   closeModal,
-  closeAllModals,
-  setLoading,
-  setGlobalLoading,
   setSelectedTemplate,
 } = uiSlice.actions;
 

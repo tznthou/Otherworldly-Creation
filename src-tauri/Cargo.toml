@@ -44,16 +44,11 @@ urlencoding = "2.1"
 regex = "1.10"
 async-trait = "0.1"
 base64 = "0.21"
-lazy_static = "1.4"
-aes-gcm = "0.10"
 html-escape = "0.2"
 url = "2"
 # EPUB generation dependencies
 zip = "0.6"
 tempfile = "3.8"
-mime_guess = "2.0"
-# PDF generation dependencies - 全部移除，現在使用Chrome Headless
-# printpdf, lopdf, image 等依賴已刪除 - Chrome Headless不需要這些庫
 
 [dev-dependencies]
 # EPUB 產出的 OPF 是嚴格 XML，驗證合法性必須真的解析而不是比對字串——

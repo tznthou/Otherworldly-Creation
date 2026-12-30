@@ -403,14 +403,6 @@ const aiSlice = createSlice({
       state.currentModel = null;
       state.availableModels = [];
     },
-    setProviderModels: (state, action: PayloadAction<{providerId: string; models: string[]}>) => {
-      const { providerId, models } = action.payload;
-      if (state.currentProviderId === providerId) {
-        state.availableModels = models;
-        // 🔧 修復：不自動選擇第一個模型，讓用戶手動選擇
-        // 移除自動選擇邏輯，保持currentModel為null直到用戶手動選擇
-      }
-    },
     
     // 預設提供者管理
     setDefaultProvider: (state, action: PayloadAction<string>) => {
@@ -447,28 +439,6 @@ const aiSlice = createSlice({
       if (state.autoUseDefault) {
         state.currentModel = action.payload;
       }
-    },
-    toggleAutoUseDefault: (state) => {
-      state.autoUseDefault = !state.autoUseDefault;
-      // 如果開啟自動使用且有預設提供者，立即切換
-      if (state.autoUseDefault && state.defaultProviderId) {
-        state.currentProviderId = state.defaultProviderId;
-        state.currentModel = null;
-        state.availableModels = [];
-      }
-    },
-    
-    // General reducers
-    clearError: (state) => {
-      state.error = null;
-    },
-    clearGenerationHistory: (state) => {
-      state.generationHistory = [];
-    },
-    removeGenerationResult: (state, action: PayloadAction<string>) => {
-      state.generationHistory = state.generationHistory.filter(
-        result => result.id !== action.payload
-      );
     },
   },
   extraReducers: (builder) => {
@@ -696,13 +666,8 @@ const aiSlice = createSlice({
 export const {
   setCurrentModel,
   setCurrentProvider,
-  setProviderModels,
   setDefaultProvider,
   setDefaultModel,
-  toggleAutoUseDefault,
-  clearError,
-  clearGenerationHistory,
-  removeGenerationResult,
 } = aiSlice.actions;
 
 export default aiSlice.reducer;

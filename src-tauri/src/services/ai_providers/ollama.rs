@@ -3,11 +3,9 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use std::collections::HashMap;
 
 use super::r#trait::{
-    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, 
-    AIGenerationParams, AIUsageInfo, ModelInfo
+    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo
 };
 use super::security::SecurityUtils;
 
@@ -168,16 +166,12 @@ fn filter_thinking_tags(text: &str) -> String {
 }
 
 /// Ollama AI 提供者
-#[allow(dead_code)]
 pub struct OllamaProvider {
-    name: String,
     endpoint: String,
-    model: String,
     client: Client,
     timeout: Duration,
     retry_attempts: u32,
     retry_delay: Duration,
-    settings: HashMap<String, serde_json::Value>,
 }
 
 impl OllamaProvider {
@@ -194,14 +188,11 @@ impl OllamaProvider {
             .replace("localhost", "127.0.0.1");
 
         Ok(Self {
-            name: config.name.clone(),
             endpoint,
-            model: config.model.clone(),
             client,
             timeout: Duration::from_secs(300),  // API 呼叫 timeout 設為 5 分鐘
             retry_attempts: 2,
             retry_delay: Duration::from_millis(500),
-            settings: config.settings.clone(),
         })
     }
 
@@ -249,14 +240,7 @@ impl OllamaProvider {
 
 #[async_trait]
 impl AIProvider for OllamaProvider {
-    fn name(&self) -> &str {
-        &self.name
-    }
     
-    fn provider_type(&self) -> &str {
-        "ollama"
-    }
-
     async fn check_availability(&self) -> Result<bool> {
         log::info!("[OllamaProvider] 開始檢查服務可用性...");
         
@@ -415,32 +399,4 @@ impl AIProvider for OllamaProvider {
         Err(anyhow!("生成文本失敗 ({} 次嘗試): {}", self.retry_attempts, last_error))
     }
 
-    async fn validate_api_key(&self, _api_key: &str) -> Result<bool> {
-        // Ollama 不需要 API 金鑰，直接檢查服務可用性
-        self.check_availability().await
-    }
-
-    async fn estimate_cost(&self, _request: &AIGenerationRequest) -> Result<Option<f64>> {
-        // Ollama 本地運行免費
-        Ok(Some(0.0))
-    }
-
-    fn default_params(&self) -> AIGenerationParams {
-        AIGenerationParams {
-            temperature: 0.7,
-            max_tokens: 2000,
-            top_p: Some(0.9),
-            presence_penalty: Some(0.0),
-            frequency_penalty: Some(0.0),
-            stop: None,
-        }
-    }
-
-    fn requires_api_key(&self) -> bool {
-        false // Ollama 不需要 API 金鑰
-    }
-
-    fn supports_custom_endpoint(&self) -> bool {
-        true // Ollama 支援自訂端點
-    }
 }

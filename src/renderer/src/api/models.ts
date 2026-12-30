@@ -114,24 +114,6 @@ export interface AIModelAvailability {
   error?: string;
 }
 
-export interface OllamaConfig {
-  baseUrl: string;
-  timeout: number;
-  retryAttempts: number;
-  retryDelay: number;
-  selectedModel: string;
-  host?: string;
-  port?: number;
-}
-
-// 上下文相關
-export interface ContextStats {
-  tokenCount: number;
-  chapterCount: number;
-  characterCount: number;
-  wordCount: number;
-}
-
 // 設定相關
 export interface Settings {
   theme?: 'light' | 'dark' | 'system';
@@ -213,13 +195,6 @@ export interface UpdateInfo {
   downloadUrl?: string;
   isAvailable: boolean;
   error?: string;
-}
-
-// 環境資訊
-export interface EnvironmentInfo {
-  isDevelopment: boolean;
-  imagesDir: string;
-  platform: string;
 }
 
 // AI 歷史查詢參數
@@ -403,18 +378,4 @@ export interface PDFResult {
   title: string;
   success: boolean;
   error_message?: string;
-}
-
-export interface PDFExportRecord {
-  id: string;
-  project_id: string;
-  title: string;
-  file_path: string;
-  file_size: number;
-  page_count: number;
-  chapter_count: number;
-  format_settings: string; // JSON string
-  export_status: string;
-  created_at: string;
-  downloaded_at?: string;
 }

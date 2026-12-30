@@ -383,23 +383,6 @@ export const categoryNames = {
   troubleshooting: '故障排除'
 };
 
-// 根據標籤搜尋 FAQ
-export const searchFAQByTags = (tags: string[]): FAQItem[] => {
-  return faqData.filter(item => 
-    item.tags?.some(tag => tags.includes(tag))
-  );
-};
-
-// 獲取相關問題
-export const getRelatedQuestions = (questionId: string): FAQItem[] => {
-  const question = faqData.find(item => item.id === questionId);
-  if (!question?.relatedQuestions) return [];
-  
-  return faqData.filter(item => 
-    question.relatedQuestions?.includes(item.id)
-  );
-};
-
 // 搜尋 FAQ
 export const searchFAQ = (query: string, category?: string): FAQItem[] => {
   const lowercaseQuery = query.toLowerCase();

@@ -62,11 +62,6 @@ pub fn get_app_version() -> String {
 }
 
 #[tauri::command]
-pub async fn quit_app(app: AppHandle) {
-    app.exit(0);
-}
-
-#[tauri::command]
 pub async fn reload_app(window: tauri::Window) -> Result<(), String> {
     // 在 Tauri v2 中使用 emit 來觸發前端的重載
     window.emit("reload-app", ()).map_err(|e| e.to_string())
@@ -276,21 +271,6 @@ pub async fn check_for_updates() -> Result<UpdateCheckResult, String> {
     }
 }
 
-#[tauri::command]
-pub async fn download_update() -> Result<String, String> {
-    Err("Tauri 版本的更新下載功能尚未實現".to_string())
-}
-
-#[tauri::command]
-pub async fn install_update() -> Result<(), String> {
-    Err("Tauri 版本的更新安裝功能尚未實現".to_string())
-}
-
-#[tauri::command]
-pub async fn set_auto_update(_enabled: bool) -> Result<(), String> {
-    Ok(()) // Tauri 版本暫時不實現自動更新設定
-}
-
 // 輔助函數：獲取最新版本
 async fn fetch_latest_version() -> Result<String, String> {
     use reqwest;
@@ -393,31 +373,6 @@ pub async fn get_image_path(filename: String) -> Result<String, String> {
         Err(e) => {
             let error_msg = format!("無法解析圖片路徑 {}: {}", filename, e);
             log::error!("[get_image_path] {}", error_msg);
-            Err(error_msg)
-        }
-    }
-}
-
-#[tauri::command]
-pub async fn get_environment_info() -> Result<EnvironmentInfo, String> {
-    use crate::utils::path_utils;
-
-    let is_development = path_utils::is_development_environment();
-
-    match path_utils::get_images_base_dir() {
-        Ok(images_dir) => {
-            let result = EnvironmentInfo {
-                is_development,
-                images_dir: images_dir.to_string_lossy().to_string(),
-                platform: std::env::consts::OS.to_string(),
-            };
-
-            log::info!("[get_environment_info] 環境資訊: {:?}", result);
-            Ok(result)
-        },
-        Err(e) => {
-            let error_msg = format!("無法獲取圖片目錄: {}", e);
-            log::error!("[get_environment_info] {}", error_msg);
             Err(error_msg)
         }
     }

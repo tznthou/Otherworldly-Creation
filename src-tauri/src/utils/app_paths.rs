@@ -67,10 +67,6 @@ pub fn data_root() -> &'static DataRoot {
     })
 }
 
-pub fn is_development() -> bool {
-    !matches!(data_root(), DataRoot::UserData)
-}
-
 fn user_data_dir() -> Result<PathBuf, Box<dyn Error>> {
     // 找不到就回報錯誤。退到系統暫存目錄的話，使用者會以為有存檔，重開機後作品就沒了。
     Ok(dirs::data_dir()

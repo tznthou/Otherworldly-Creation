@@ -14,12 +14,6 @@ export enum ChapterStatus {
   COMPLETED = 'completed'
 }
 
-// 擴展 Chapter 介面以確保類型安全
-export interface ChapterWithStatus extends Chapter {
-  status: ChapterStatus;
-  completedAt?: Date;
-}
-
 // ========== 統計相關型別 ==========
 
 export interface StatusDistribution {

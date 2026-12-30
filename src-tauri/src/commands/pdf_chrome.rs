@@ -3,15 +3,13 @@ use std::process::Command;
 use std::path::{Path, PathBuf};
 use std::fs;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use crate::commands::chapter::get_chapters_by_project_id;
 use crate::database::{get_db, models::Chapter};
 use html_escape;
 
 // PDF生成選項 (保持與現有V2選項兼容)
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
 pub struct PdfOptionsChrome {
-    pub page_size: Option<String>,
     pub font_size: Option<f64>,
     pub margins: Option<String>,
     pub include_cover: Option<bool>,
@@ -20,7 +18,6 @@ pub struct PdfOptionsChrome {
 impl Default for PdfOptionsChrome {
     fn default() -> Self {
         Self {
-            page_size: Some("A4".to_string()),
             font_size: Some(12.0),
             margins: Some("20mm".to_string()),
             include_cover: Some(true),
@@ -70,55 +67,6 @@ fn detect_chrome_path() -> Result<PathBuf, String> {
     }
 
     Err("未找到Chrome或Chromium瀏覽器，請安裝Google Chrome以使用PDF功能".to_string())
-}
-
-/// 將Slate.js JSON內容提取為純文字
-#[allow(dead_code)]
-fn extract_text_from_slate(slate_content: &Value) -> Result<String, String> {
-    fn extract_text_recursive(node: &Value) -> String {
-        match node {
-            Value::Object(obj) => {
-                // 提取文字內容
-                if let Some(text) = obj.get("text") {
-                    if let Some(text_str) = text.as_str() {
-                        return text_str.to_string();
-                    }
-                }
-                
-                // 遞歸處理子節點
-                if let Some(children) = obj.get("children") {
-                    if let Some(children_array) = children.as_array() {
-                        return children_array
-                            .iter()
-                            .map(extract_text_recursive)
-                            .collect::<Vec<_>>()
-                            .join("");
-                    }
-                }
-            }
-            Value::Array(arr) => {
-                return arr
-                    .iter()
-                    .map(extract_text_recursive)
-                    .collect::<Vec<_>>()
-                    .join("\n");
-            }
-            _ => {}
-        }
-        String::new()
-    }
-
-    if let Some(content_array) = slate_content.as_array() {
-        let text = content_array
-            .iter()
-            .map(extract_text_recursive)
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        
-        Ok(text)
-    } else {
-        Ok(extract_text_recursive(slate_content))
-    }
 }
 
 fn file_url(path: &Path) -> String {
@@ -308,20 +256,6 @@ pub(crate) fn create_html_content(title: &str, chapters: &[Chapter], options: &P
     Ok(html_content)
 }
 
-// 專案結構
-#[derive(Debug)]
-#[allow(dead_code)]
-struct Project {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-    pub r#type: Option<String>,
-    pub settings: Option<String>,
-    pub novel_length: Option<String>,
-    pub created_at: String,
-    pub updated_at: String,
-}
-
 /// 轉換Slate.js JSON內容為HTML
 fn convert_slate_to_html(slate_json: &str) -> Result<String, String> {
     println!("🔍 轉換Slate.js內容: {}", slate_json);
@@ -417,69 +351,16 @@ pub async fn generate_pdf_chrome(
         .map_err(|e| format!("Chrome檢測失敗: {}", e))?;
     
     // 從資料庫獲取專案和章節數據
-    let (project, chapters) = {
+    let project_name = {
         let db = get_db().map_err(|e| format!("資料庫連接失敗: {}", e))?;
         let conn = db.lock().unwrap();
-        
-        // 1. 獲取專案資料
-        let project = {
-            let mut stmt = conn
-                .prepare("SELECT id, name, description, type, settings, novel_length, created_at, updated_at FROM projects WHERE id = ?1")
-                .map_err(|e| format!("準備專案查詢失敗: {}", e))?;
-            
-            let project_result = stmt.query_row([&project_id], |row| {
-                Ok(Project {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    description: row.get::<_, Option<String>>(2)?,
-                    r#type: row.get::<_, Option<String>>(3)?,
-                    settings: row.get::<_, Option<String>>(4)?,
-                    novel_length: row.get::<_, Option<String>>(5)?,
-                    created_at: row.get(6)?,
-                    updated_at: row.get(7)?,
-                })
-            });
-            
-            match project_result {
-                Ok(project) => project,
-                Err(rusqlite::Error::QueryReturnedNoRows) => {
-                    return Err("專案不存在".to_string());
-                }
-                Err(e) => {
-                    return Err(format!("獲取專案失敗: {}", e));
-                }
-            }
-        };
-        
-        // 2. 獲取專案的所有章節
-        let chapters = {
-            let mut stmt = conn
-                .prepare("SELECT id, project_id, title, content, order_index, chapter_number, metadata, created_at, updated_at FROM chapters WHERE project_id = ?1 ORDER BY order_index")
-                .map_err(|e| format!("準備章節查詢失敗: {}", e))?;
-            
-            let chapter_iter = stmt.query_map([&project_id], |row| {
-                Ok(Chapter {
-                    id: row.get(0)?,
-                    project_id: row.get(1)?,
-                    title: row.get(2)?,
-                    content: row.get::<_, Option<String>>(3)?,
-                    order_index: row.get(4)?,
-                    chapter_number: row.get::<_, Option<i32>>(5)?,
-                    metadata: row.get::<_, Option<String>>(6)?,
-                    created_at: row.get(7)?,
-                    updated_at: row.get(8)?,
-                })
-            }).map_err(|e| format!("查詢章節失敗: {}", e))?;
-            
-            let mut chapters = Vec::new();
-            for chapter in chapter_iter {
-                chapters.push(chapter.map_err(|e| format!("處理章節資料失敗: {}", e))?);
-            }
-            chapters
-        };
-        
-        (project, chapters)
-    }; // conn在這裡被釋放
+        conn.query_row("SELECT name FROM projects WHERE id = ?1", [&project_id], |row| row.get::<_, String>(0))
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => "專案不存在".to_string(),
+                e => format!("獲取專案失敗: {}", e),
+            })?
+    };
+    let chapters = get_chapters_by_project_id(project_id.clone()).await?;
     
     if chapters.is_empty() {
         return Err("專案沒有章節內容".to_string());
@@ -488,7 +369,7 @@ pub async fn generate_pdf_chrome(
     println!("找到 {} 個章節", chapters.len());
     
     // 創建HTML內容
-    let html_content = create_html_content(&project.name, &chapters, &options, &project_id)?;
+    let html_content = create_html_content(&project_name, &chapters, &options, &project_id)?;
     
     // 創建臨時HTML文件
     let temp_dir = std::env::temp_dir();
@@ -538,7 +419,7 @@ pub async fn generate_pdf_chrome(
     let downloads_dir = crate::utils::app_paths::downloads_dir()
         .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
     
-    let safe_title = project.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+    let safe_title = project_name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
     let final_filename = format!("{}_PDF導出_{}.pdf", 
         safe_title, 
         chrono::Utc::now().format("%Y%m%d_%H%M%S")

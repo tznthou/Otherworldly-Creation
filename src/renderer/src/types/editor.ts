@@ -190,13 +190,3 @@ export interface EditorState {
   currentTheme: ThemeOption;
   customThemes: CustomTheme[];
 }
-
-// 編輯器動作類型
-export type EditorAction = 
-  | { type: 'UPDATE_SETTINGS'; payload: Partial<EditorSettings> }
-  | { type: 'TOGGLE_SETTINGS' }
-  | { type: 'TOGGLE_READING_MODE' }
-  | { type: 'SET_THEME'; payload: string }
-  | { type: 'ADD_CUSTOM_THEME'; payload: CustomTheme }
-  | { type: 'REMOVE_CUSTOM_THEME'; payload: string }
-  | { type: 'RESET_SETTINGS' };

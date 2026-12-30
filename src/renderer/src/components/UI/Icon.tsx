@@ -51,10 +51,3 @@ export const Icon: React.FC<IconProps> = ({
 
   return <IconComponent className={className} onClick={onClick} title={title} />;
 };
-
-// 常用圖標的便捷導出
-export const CheckIcon = (props: Omit<IconProps, 'name'>) => <Icon name="Check" {...props} />;
-export const XIcon = (props: Omit<IconProps, 'name'>) => <Icon name="XMark" {...props} />;
-export const AlertIcon = (props: Omit<IconProps, 'name'>) => <Icon name="ExclamationTriangle" {...props} />;
-export const InfoIcon = (props: Omit<IconProps, 'name'>) => <Icon name="InformationCircle" {...props} />;
-export const SettingsIcon = (props: Omit<IconProps, 'name'>) => <Icon name="Cog6Tooth" {...props} />;

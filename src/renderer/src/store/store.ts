@@ -12,7 +12,6 @@ import { errorReducer, progressReducer } from './slices/errorSlice';
 import notificationReducer from './slices/notificationSlice';
 import settingsReducer from './slices/settingsSlice';
 import visualCreationReducer from './slices/visualCreationSlice';
-import versionManagementReducer from './slices/versionManagementSlice';
 import ebookPreparationReducer from './slices/ebookPreparationSlice';
 
 const rootReducer = {
@@ -30,7 +29,6 @@ const rootReducer = {
   notification: notificationReducer,
   settings: settingsReducer,
   visualCreation: visualCreationReducer, // 新增視覺創作狀態管理
-  versionManagement: versionManagementReducer, // 新增版本管理狀態管理
   ebookPreparation: ebookPreparationReducer, // 新增電子書排版預備狀態管理
 };
 

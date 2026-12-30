@@ -531,15 +531,3 @@ export function getExportService(): ExportService {
   }
   return exportServiceInstance;
 }
-
-/**
- * 清理導出服務實例
- */
-export function cleanupExportService(): void {
-  if (exportServiceInstance) {
-    exportServiceInstance.cleanup();
-    exportServiceInstance = null;
-  }
-}
-
-export default ExportService;

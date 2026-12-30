@@ -102,10 +102,6 @@ pub async fn generate_gemini_illustration(
                 model: provider.clone(),
                 width: width.unwrap_or(1024),
                 height: height.unwrap_or(1024),
-                seed: None, // Gemini 不使用 seed
-                enhance: style.is_some(),
-                style_applied: style.clone(),
-                image_url: None, // Gemini 沒有外部 URL
                 local_file_path: storage_result.relative_path.clone(), // 🔧 使用StorageHandler返回的正確相對路徑
                 file_size_bytes: storage_result.file_size as i64,
                 generation_time_ms: response.generation_time_ms as i32,
@@ -149,33 +145,3 @@ pub async fn generate_gemini_illustration(
     }
 }
 
-/// 測試 Gemini API 連接
-#[tauri::command]
-pub async fn test_gemini_connection(apiKey: String, provider: String) -> Result<Value, String> {
-    log::info!("[GeminiGeneration] 測試 Gemini API 連接: {}", provider);
-    
-    if apiKey.trim().is_empty() {
-        return Err("需要提供 Gemini API Key".to_string());
-    }
-
-    let config = match provider.as_str() {
-        "gemini" => GeminiImageConfig::Free { api_key: apiKey },
-        "gemini-flash" => GeminiImageConfig::Paid { api_key: apiKey },
-        _ => return Err(format!("不支援的 provider: {}", provider)),
-    };
-
-    // 嘗試初始化服務來測試 API Key
-    match GeminiImageApiService::new(config) {
-        Ok(_) => {
-            Ok(serde_json::json!({
-                "success": true,
-                "message": format!("{} API 連接測試成功", provider),
-                "provider": provider
-            }))
-        },
-        Err(e) => {
-            log::error!("[GeminiGeneration] API 連接測試失敗: {:?}", e);
-            Err(format!("{} API 連接測試失敗: {:?}", provider, e))
-        }
-    }
-}

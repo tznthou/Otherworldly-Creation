@@ -257,20 +257,9 @@ jest 基礎設施修好後（`12a5823`），六個 suite 從「載入失敗」�
 
 ### 順帶挖出的產品缺口：Context Engineering 前端沒接
 
-Rust 後端實作並在 `lib.rs` 註冊了三個命令，前端 `api/tauri.ts` 完全沒有對應方法，
-`src/renderer` 底下也沒有任何地方 invoke 它們 —— 功能做好了但使用不到：
-
-| 後端命令 | 位置 | 前端 |
-|---|---|---|
-| `build_separated_context` | `commands/context.rs:715` | ❌ 未接 |
-| `estimate_separated_context_tokens` | `commands/context.rs` | ❌ 未接 |
-| `generate_with_separated_context` | `commands/ai.rs:156` | ❌ 未接 |
-
-相鄰的 `build_context` / `compress_context` / `get_context_stats` 都有接（`tauri.ts:720-723`），
-唯獨 separated 這組漏掉。刪掉的那個假測試「測」的正是這三個 API，
-它的綠燈讓缺口一直沒被看見。
-
-**現況：只記錄，未處理**。要接的話屬功能開發，且接完要驗證後端行為才算完整。
+刪掉的那個假測試「測」的三個命令，後端做了、前端從來沒接，綠燈讓缺口一直沒被看見。
+2026-12-30 連同其他沒人呼叫的命令一起移除，續寫走的是 `ai_providers.rs` 的 `build_context`。
+現在命令註冊了卻沒有畫面呼叫，契約測試會直接紅。
 
 ---
 

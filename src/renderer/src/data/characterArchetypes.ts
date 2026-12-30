@@ -156,11 +156,6 @@ export function getRecommendedArchetypes(projectType: string): CharacterArchetyp
   }
 }
 
-// 根據原型 ID 獲取模板
-export function getArchetypeTemplate(archetypeId: string): CharacterArchetypeTemplate | undefined {
-  return CHARACTER_ARCHETYPE_TEMPLATES.find(template => template.id === archetypeId);
-}
-
 // 根據原型名稱獲取模板
 export function getArchetypeTemplateByName(archetypeName: string): CharacterArchetypeTemplate | undefined {
   return CHARACTER_ARCHETYPE_TEMPLATES.find(template => template.name === archetypeName);

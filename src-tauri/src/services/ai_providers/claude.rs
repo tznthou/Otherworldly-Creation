@@ -3,11 +3,9 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use std::collections::HashMap;
 
 use super::r#trait::{
-    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, 
-    AIGenerationParams, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
+    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
 };
 use super::security::SecurityUtils;
 
@@ -68,15 +66,12 @@ struct ClaudeUsage {
 }
 
 /// Anthropic Claude API 提供者
-#[allow(dead_code)]
 pub struct ClaudeProvider {
-    name: String,
     api_key: String,
     endpoint: String,
     model: String,
     client: Client,
     timeout: Duration,
-    settings: HashMap<String, serde_json::Value>,
 }
 
 impl ClaudeProvider {
@@ -98,13 +93,11 @@ impl ClaudeProvider {
             .unwrap_or_else(|| "https://api.anthropic.com/v1".to_string());
 
         Ok(Self {
-            name: config.name.clone(),
             api_key,
             endpoint,
             model: config.model.clone(),
             client,
             timeout: Duration::from_secs(120),
-            settings: config.settings.clone(),
         })
     }
 
@@ -171,14 +164,7 @@ impl ClaudeProvider {
 
 #[async_trait]
 impl AIProvider for ClaudeProvider {
-    fn name(&self) -> &str {
-        &self.name
-    }
     
-    fn provider_type(&self) -> &str {
-        "claude"
-    }
-
     async fn check_availability(&self) -> Result<bool> {
         log::info!("[ClaudeProvider] 檢查 Claude API 可用性，API金鑰: {}...", SecurityUtils::mask_api_key(&self.api_key));
         
@@ -295,97 +281,6 @@ impl AIProvider for ClaudeProvider {
         }
     }
 
-    async fn validate_api_key(&self, api_key: &str) -> Result<bool> {
-        log::info!("[ClaudeProvider] 驗證 API 金鑰: {}...", SecurityUtils::mask_api_key(api_key));
-        
-        // 建立臨時客戶端來測試 API 金鑰
-        let temp_client = Client::new();
-        let url = format!("{}/messages", self.endpoint);
-        
-        let test_request = ClaudeRequest {
-            model: "claude-haiku-4-5".to_string(), // 使用最便宜的現役模型測試
-            max_tokens: 5,
-            messages: vec![
-                ClaudeMessage {
-                    role: "user".to_string(),
-                    content: "hi".to_string(),
-                }
-            ],
-            system: None,
-            temperature: None,
-            top_p: None,
-            stop_sequences: None,
-        };
-        
-        log::debug!("[ClaudeProvider] 驗證API金鑰，發送測試請求到: {}", url);
-        
-        let response = temp_client
-            .post(&url)
-            .header("x-api-key", api_key)
-            .header("anthropic-version", "2023-06-01")
-            .header("Content-Type", "application/json")
-            .json(&test_request)
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await?;
-
-        if response.status().is_success() {
-            log::info!("[ClaudeProvider] API 金鑰驗證成功");
-            Ok(true)
-        } else {
-            log::warn!("[ClaudeProvider] API 金鑰驗證失敗: {}", response.status());
-            Ok(false)
-        }
-    }
-
-    async fn estimate_cost(&self, request: &AIGenerationRequest) -> Result<Option<f64>> {
-        // Claude 的計費方式（每百萬tokens的價格）
-        let (input_cost_per_million, output_cost_per_million) = if request.model.starts_with("claude-opus-5") {
-            (5.0, 25.0)
-        } else if request.model.starts_with("claude-sonnet-5") {
-            (3.0, 15.0)
-        } else if request.model.starts_with("claude-haiku-4-5") {
-            (1.0, 5.0)
-        } else if request.model.contains("opus") {
-            (5.0, 25.0)
-        } else if request.model.contains("haiku") {
-            (1.0, 5.0)
-        } else {
-            (3.0, 15.0) // 預設值
-        };
-        
-        // 轉換為每token成本
-        let input_cost_per_token = input_cost_per_million / 1_000_000.0;
-        let output_cost_per_token = output_cost_per_million / 1_000_000.0;
-        
-        // 估算token數（大約每4個字符1個token）
-        let estimated_input_tokens = (request.prompt.len() / 4) as f64;
-        let estimated_output_tokens = request.params.max_tokens as f64;
-        
-        let estimated_cost = (estimated_input_tokens * input_cost_per_token) + 
-                           (estimated_output_tokens * output_cost_per_token);
-        
-        Ok(Some(estimated_cost))
-    }
-
-    fn default_params(&self) -> AIGenerationParams {
-        AIGenerationParams {
-            temperature: 1.0,
-            max_tokens: 2000,
-            top_p: None, // Claude 建議不要同時使用 temperature 和 top_p
-            presence_penalty: None, // Claude 不支援
-            frequency_penalty: None, // Claude 不支援
-            stop: None,
-        }
-    }
-
-    fn requires_api_key(&self) -> bool {
-        true
-    }
-
-    fn supports_custom_endpoint(&self) -> bool {
-        false // Claude 通常使用標準端點
-    }
 }
 
 #[cfg(test)]

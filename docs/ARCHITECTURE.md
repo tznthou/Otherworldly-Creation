@@ -17,7 +17,6 @@ services/         ──┘                          ├──▶ services/     
                                                │     ├── ai_providers/
                                                │     ├── illustration/
                                                │     ├── context/
-                                               │     ├── translation/
                                                │     └── keyring_service
                                                │
                                                └──▶ database/     SQLite v22
@@ -32,7 +31,7 @@ services/         ──┘                          ├──▶ services/     
 
 ### 命令層 `commands/`
 
-17 個模組，每個對應一組 Tauri command：
+每個模組對應一組 Tauri command。註冊了就要有畫面在用，`scripts/__tests__/tauri-contract.test.js` 會擋下沒人呼叫的命令：
 
 | 模組 | 職責 |
 |------|------|
@@ -40,16 +39,13 @@ services/         ──┘                          ├──▶ services/     
 | `ai_providers.rs` | 多供應商管理與切換 |
 | `ai_history.rs` | AI 生成歷史記錄 |
 | `illustration/` | 插畫生成（獨立子目錄） |
-| `batch_illustration.rs` | 批次插畫處理 |
 | `pollinations_auth.rs` | Pollinations 服務認證 |
 | `character.rs` | 角色 CRUD 與分析 |
 | `chapter.rs` | 章節管理 |
 | `project.rs` | 專案管理 |
 | `context.rs` | 上下文組裝 |
-| `prompt_templates.rs` | 提示詞模板 |
 | `epub.rs` | EPUB 3.0 導出 |
 | `pdf_chrome.rs` | PDF 導出（Chrome Headless） |
-| `translation.rs` | 中英翻譯 |
 | `database.rs` | 資料庫維護操作 |
 | `settings.rs` | 設定讀寫 |
 | `system.rs` | 系統層功能 |
@@ -59,9 +55,8 @@ services/         ──┘                          ├──▶ services/     
 | 模組 | 內容 |
 |------|------|
 | `ai_providers/` | `trait.rs` 定義供應商抽象，`ollama.rs` / `openai.rs` / `gemini.rs` / `claude.rs` / `openrouter.rs` 各自實作，`security.rs` 處理金鑰安全 |
-| `illustration/` | 風格解析、角色一致性、批次管理、視覺特徵 |
+| `illustration/` | Pollinations 與 Gemini／OpenRouter 的圖像 API |
 | `context/` | 超長上下文優化器，處理 10 萬字以上的文件壓縮 |
-| `translation/` | 翻譯引擎、提示詞優化、動漫詞彙庫 |
 | `keyring_service.rs` | 作業系統原生金鑰儲存（v1.2.8 加入） |
 
 ### AI 供應商抽象
@@ -93,14 +88,14 @@ SQLite，目前 schema 版本 **v22**（`migrations.rs` 的 `MIGRATIONS` 表）�
 
 | 層 | 檔案數 | 說明 |
 |----|--------|------|
-| `components/` | 270 | UI 元件，依功能分 18 個子目錄 |
-| `pages/` | 54 | 8 個頂層頁面 |
-| `hooks/` | 53 | 自訂 hooks，含 `illustration/`、`gallery/`、`visual-creation/` 三組 |
-| `services/` | 45 | 前端業務邏輯，含 `ai-generation/` 子系統 |
-| `store/` | 23 | Redux Toolkit |
-| `utils/` | 20 | 工具函式 |
-| `types/` | 11 | 型別定義 |
-| `api/` | 9 | Tauri IPC 封裝層 |
+| `components/` | 114 | UI 元件，依功能分 18 個子目錄 |
+| `pages/` | 22 | 8 個頂層頁面 |
+| `hooks/` | 19 | 自訂 hooks，含 `illustration/`、`gallery/`、`visual-creation/` 三組 |
+| `services/` | 23 | 前端業務邏輯，含 `ai-generation/` 子系統 |
+| `store/` | 16 | Redux Toolkit |
+| `utils/` | 10 | 工具函式 |
+| `types/` | 10 | 型別定義 |
+| `api/` | 6 | Tauri IPC 封裝層 |
 
 ### 頁面
 
@@ -108,13 +103,13 @@ SQLite，目前 schema 版本 **v22**（`migrations.rs` 的 `MIGRATIONS` 表）�
 
 ### 狀態管理
 
-Redux Toolkit，`store.ts` 註冊 16 個 reducer：
+Redux Toolkit，`store.ts` 註冊 15 個 reducer：
 
 ```
 projects  chapters  characters  templates
 ai        aiHistory  ui         editor
 editorStats  error   progress   notification
-settings  visualCreation  versionManagement  ebookPreparation
+settings  visualCreation  ebookPreparation
 ```
 
 **規則**：共用狀態一律走 Redux，不要用 local state。彈窗透過 `dispatch(openModal('name'))` 集中管理（`uiSlice.ts`），不要各自維護 `isOpen` 布林值。
@@ -157,16 +152,6 @@ API 金鑰透過 `SettingsService.getSecureApiKey()` / `setSecureApiKey()` 存�
 - Linux：Secret Service
 
 首次使用時自動從 localStorage 遷移。採雙寫策略（keyring 為主、localStorage 為備），keyring 不可用時自動降級，不會把使用者鎖在門外。
-
-## 已知技術債
-
-| 項目 | 位置 |
-|------|------|
-| `.backup-console` / `.backup-20250831` 備份檔仍在版控中 | `src/renderer/src/store/slices/` |
-| `components/Debug/` 目錄 | `src/renderer/src/components/Debug/` |
-| 根目錄殘留 `batch*.py` / `fix-*.py` 等一次性腳本 | 專案根目錄 |
-| `README_zh_TW.md.backup-1760676216` | 專案根目錄 |
-| 開發資料庫與 WAL 檔（2.2MB）被追蹤 | `genesis-chronicle-dev.db*` |
 
 ## 相關文件
 

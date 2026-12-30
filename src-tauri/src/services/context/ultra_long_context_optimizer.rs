@@ -149,6 +149,8 @@ pub struct ContentBlock {
     pub dependencies: Vec<String>, // 依賴的其他塊ID
 }
 
+impl Eq for ContentBlock {}
+
 impl Ord for ContentBlock {
     fn cmp(&self, other: &Self) -> Ordering {
         self.importance_score.partial_cmp(&other.importance_score)
@@ -168,7 +170,6 @@ impl PartialEq for ContentBlock {
     }
 }
 
-impl Eq for ContentBlock {}
 
 impl UltraLongContextOptimizer {
     pub fn new(max_tokens: usize) -> Self {
@@ -179,12 +180,6 @@ impl UltraLongContextOptimizer {
             context_cache: ContextCache::new(),
             attention_mechanism: AttentionMechanism::new(),
         }
-    }
-
-    /// 獲取快取統計資訊
-    #[allow(dead_code)]
-    pub fn get_cache_stats(&self) -> (usize, usize) {
-        (self.context_cache.cache_entries.len(), self.context_cache.max_cache_size)
     }
 
     /// 獲取注意力權重

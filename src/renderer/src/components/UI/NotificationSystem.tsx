@@ -316,5 +316,3 @@ export const useNotification = () => {
     clear: NotificationService.clear
   };
 };
-
-export default NotificationContainer;

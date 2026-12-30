@@ -1,4 +1,4 @@
-import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk, } from '@reduxjs/toolkit';
 import { api } from '../../api';
 import { Character, Relationship } from '../../api/models';
 
@@ -122,45 +122,6 @@ const charactersSlice = createSlice({
   name: 'characters',
   initialState,
   reducers: {
-    setCurrentCharacter: (state, action: PayloadAction<Character | null>) => {
-      state.currentCharacter = action.payload;
-    },
-    setSearchQuery: (state, action: PayloadAction<string>) => {
-      state.searchQuery = action.payload;
-      state.filteredCharacters = filterCharacters(state.characters, action.payload);
-    },
-    clearError: (state) => {
-      state.error = null;
-    },
-    // 角色原型模板
-    applyCharacterArchetype: (state, action: PayloadAction<{
-      characterId: string;
-      archetype: {
-        name: string;
-        personality: string;
-        appearance?: string;
-        background?: string;
-      };
-    }>) => {
-      const { characterId, archetype } = action.payload;
-      const character = state.characters.find(c => c.id === characterId);
-      
-      if (character) {
-        character.archetype = archetype.name;
-        character.personality = archetype.personality;
-        if (archetype.appearance) character.appearance = archetype.appearance;
-        if (archetype.background) character.background = archetype.background;
-        character.updatedAt = new Date().toISOString();
-        
-        // 更新當前角色
-        if (state.currentCharacter?.id === characterId) {
-          state.currentCharacter = { ...character };
-        }
-        
-        // 更新過濾結果
-        state.filteredCharacters = filterCharacters(state.characters, state.searchQuery);
-      }
-    },
   },
   extraReducers: (builder) => {
     builder
@@ -250,12 +211,5 @@ const charactersSlice = createSlice({
       });
   },
 });
-
-export const {
-  setCurrentCharacter,
-  setSearchQuery,
-  clearError,
-  applyCharacterArchetype,
-} = charactersSlice.actions;
 
 export default charactersSlice.reducer;

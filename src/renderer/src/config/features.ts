@@ -92,13 +92,6 @@ class FeatureFlagsManager {
 
 // 創建全域實例
 const featureFlagsManager = new FeatureFlagsManager();
-
-// 導出功能開關和管理器
-export const FEATURE_FLAGS = featureFlagsManager.flags;
-export const reloadFeatureFlags = () => featureFlagsManager.reload();
-export const isFeatureEnabled = (feature: keyof typeof FEATURE_FLAGS): boolean => {
-  return featureFlagsManager.isEnabled(feature);
-};
 export const debugLog = (message: string, ...args: unknown[]) => {
   featureFlagsManager.debugLog(message, ...args);
 };

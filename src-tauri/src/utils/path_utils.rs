@@ -11,10 +11,6 @@ use crate::utils::app_paths;
 
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 
-pub fn is_development_environment() -> bool {
-    app_paths::is_development()
-}
-
 pub fn get_images_base_dir() -> Result<PathBuf, Box<dyn Error>> {
     app_paths::images_dir()
 }

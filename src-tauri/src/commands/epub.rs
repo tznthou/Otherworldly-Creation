@@ -105,10 +105,6 @@ pub struct EPubExportRecord {
 pub struct IllustrationFile {
     pub file_path: PathBuf,
     pub filename: String,
-    #[allow(dead_code)]
-    pub character_names: Vec<String>,
-    #[allow(dead_code)]
-    pub generation_time: Option<String>,
 }
 
 /// 將字串跳脫為可安全插入 XML/XHTML 的文字
@@ -219,8 +215,6 @@ pub(crate) fn scan_project_illustrations(project_id: &str) -> Result<Vec<Illustr
         illustrations.push(IllustrationFile {
             file_path: path.clone(),
             filename: filename_str,
-            character_names: Vec::new(), // 暫時為空，後續可以從檔名或元資料解析
-            generation_time: None,
         });
     }
 
@@ -1463,14 +1457,10 @@ mod tests {
             IllustrationFile {
                 file_path: PathBuf::from("/tmp/圖 & 片.PNG"),
                 filename: "圖 & 片.PNG".to_string(),
-                character_names: Vec::new(),
-                generation_time: None,
             },
             IllustrationFile {
                 file_path: PathBuf::from("/tmp/b.webp"),
                 filename: "b.webp".to_string(),
-                character_names: Vec::new(),
-                generation_time: None,
             },
         ];
 

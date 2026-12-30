@@ -14,11 +14,13 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - A trash view in the gallery. Deleted images can be listed, restored, or removed for good after a confirmation. Until now, "move to trash" was a one-way trip
 - Restoring a backup asks first and keeps a copy of your current data, so picking the wrong file is recoverable
 - A copy of the database is kept before every schema upgrade
+- A larger view of any gallery image, with arrow keys to move between them
 
 ### Changed
 - Renaming an illustration changes only its display name. The file on disk and the original prompt stay as they were
 - The gallery no longer stops at the latest 100 images
 - Removed the "virtual e-book filenames" switch; renaming never touches the original file now, so the switch did nothing
+- Removed about 46,000 lines nothing could reach: illustration version management, character consistency, the backend batch queue, and 11 npm packages. 43 commands the interface never called are gone too
 
 ### Fixed
 - Upgrading from very old versions deleted every chapter
@@ -28,7 +30,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Gemini images could not be deleted although the app said they were, and deleting several at once only removed the last one
 - "Batch rename" did nothing when clicked
 - PDF export included illustrations from other projects
-- More than ten features (character consistency, illustration restore, temporary images and others) failed on click because the two sides disagreed on argument names
+- More than ten features (illustration restore, temporary images and others) failed on click because the two sides disagreed on argument names
 - "Incremental cleanup" never freed any space
 - Data was read from the wrong place when the Windows user name contained `dev`, or when the app was opened straight from Downloads
 - Most notifications never appeared: exports, backups, deletions and failed saves all reported to a list nothing displayed
@@ -36,6 +38,9 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - When a chapter list could not be read, the app showed an empty project instead of an error
 - Opening the illustration center kept one CPU core busy, looking up the API key about a thousand times a second
 - The gallery's search box was squeezed to a few pixels and image names were nearly invisible
+- Sorting the gallery by service or model had no effect
+- "Create variant", "Switch character" and "Manage versions" did nothing useful when clicked, so they are gone
+- When the gallery cannot be read, it says why and offers a retry instead of looking empty
 
 ## [2.0.1] - 2025-11-05
 

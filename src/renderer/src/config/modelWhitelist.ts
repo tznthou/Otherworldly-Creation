@@ -205,16 +205,6 @@ export const MODEL_WHITELIST: ProviderModels = {
 };
 
 /**
- * 驗證模型 ID 是否有效
- * 🔥 修復：信任API返回的模型，移除白名單限制
- */
-export function isValidModelId(_providerId: string, _modelId: string): boolean {
-  // 信任 API 返回的所有模型都是有效的
-  // 如果模型無效，API 會返回錯誤，由錯誤處理機制處理
-  return true;
-}
-
-/**
  * 獲取模型資訊
  * 🔥 修復：智能推斷模型參數，不依賴硬編碼白名單
  */
@@ -342,110 +332,5 @@ function inferModelInfo(modelId: string): ModelInfo {
     contextWindow: 8192,
     costLevel: 'medium'
   };
-}
-
-/**
- * 獲取 Provider 的推薦模型
- */
-export function getRecommendedModels(providerId: string): ModelInfo[] {
-  const providerModels = MODEL_WHITELIST[providerId];
-  if (!providerModels) return [];
-  
-  return providerModels.filter(model => model.isRecommended);
-}
-
-/**
- * 獲取所有支援的 Provider ID
- */
-export function getSupportedProviders(): string[] {
-  return Object.keys(MODEL_WHITELIST);
-}
-
-/**
- * 根據 Token 需求推薦模型
- * 🔥 修復：先從白名單搜尋，找不到則返回通用推薦
- */
-export function recommendModelForTokens(providerId: string, requiredTokens: number): ModelInfo | null {
-  const providerModels = MODEL_WHITELIST[providerId];
-  
-  if (providerModels) {
-    // 找到符合 Token 需求的模型，優先推薦版本
-    const suitable = providerModels.filter(model => model.maxTokens >= requiredTokens);
-    const recommended = suitable.filter(model => model.isRecommended);
-    
-    if (recommended.length > 0) {
-      // 從推薦模型中選擇成本最低的
-      return recommended.reduce((best, current) => {
-        const costOrder = { low: 1, medium: 2, high: 3 };
-        return costOrder[current.costLevel] < costOrder[best.costLevel] ? current : best;
-      });
-    }
-    
-    if (suitable.length > 0) {
-      // 如果沒有推薦的，選擇成本最低的
-      return suitable.reduce((best, current) => {
-        const costOrder = { low: 1, medium: 2, high: 3 };
-        return costOrder[current.costLevel] < costOrder[best.costLevel] ? current : best;
-      });
-    }
-  }
-  
-  // 如果白名單中沒有合適的模型，返回基於 provider 的通用推薦
-  return getGenericRecommendation(providerId, requiredTokens);
-}
-
-/**
- * 獲取通用推薦模型
- * 當白名單中沒有合適模型時的備選方案
- */
-function getGenericRecommendation(providerId: string, requiredTokens: number): ModelInfo | null {
-  switch (providerId) {
-    case 'openai':
-      return {
-        id: 'gpt-4o-mini',
-        name: 'GPT-4o Mini (推薦)',
-        description: '通用推薦：平衡性能與成本',
-        maxTokens: Math.max(4096, requiredTokens),
-        contextWindow: 128000,
-        costLevel: 'low',
-        isRecommended: true
-      };
-      
-    case 'claude':
-      return {
-        id: 'claude-3-5-sonnet-20241022',
-        name: 'Claude 3.5 Sonnet (推薦)',
-        description: '通用推薦：適合創意寫作',
-        maxTokens: Math.max(8192, requiredTokens),
-        contextWindow: 200000,
-        costLevel: 'medium',
-        isRecommended: true
-      };
-      
-    case 'gemini':
-      return {
-        id: 'gemini-1.5-flash',
-        name: 'Gemini 1.5 Flash (推薦)',
-        description: '通用推薦：快速且經濟',
-        maxTokens: Math.max(8192, requiredTokens),
-        contextWindow: 1000000,
-        costLevel: 'low',
-        isRecommended: true
-      };
-      
-    case 'openrouter':
-      return {
-        id: 'openai/gpt-4o-mini',
-        name: 'GPT-4o Mini via OpenRouter (推薦)',
-        description: '通用推薦：OpenRouter上的經濟選擇',
-        maxTokens: Math.max(4096, requiredTokens),
-        contextWindow: 128000,
-        costLevel: 'low',
-        isRecommended: true
-      };
-      
-    default:
-      return null;
-  }
 }
 

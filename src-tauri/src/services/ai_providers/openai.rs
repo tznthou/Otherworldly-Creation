@@ -3,11 +3,9 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use std::collections::HashMap;
 
 use super::r#trait::{
-    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, 
-    AIGenerationParams, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
+    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
 };
 use super::security::SecurityUtils;
 
@@ -79,15 +77,11 @@ struct OpenAIModelData {
 }
 
 /// OpenAI API 提供者
-#[allow(dead_code)]
 pub struct OpenAIProvider {
-    name: String,
     api_key: String,
     endpoint: String,
-    model: String,
     client: Client,
     timeout: Duration,
-    settings: HashMap<String, serde_json::Value>,
 }
 
 /// 檢測模型是否需要使用新的參數格式
@@ -125,13 +119,10 @@ impl OpenAIProvider {
             .unwrap_or_else(|| "https://api.openai.com/v1".to_string());
 
         Ok(Self {
-            name: config.name.clone(),
             api_key,
             endpoint,
-            model: config.model.clone(),
             client,
             timeout: Duration::from_secs(120),
-            settings: config.settings.clone(),
         })
     }
 
@@ -286,14 +277,7 @@ impl OpenAIProvider {
 
 #[async_trait]
 impl AIProvider for OpenAIProvider {
-    fn name(&self) -> &str {
-        &self.name
-    }
     
-    fn provider_type(&self) -> &str {
-        "openai"
-    }
-
     async fn check_availability(&self) -> Result<bool> {
         log::info!("[OpenAIProvider] 檢查 OpenAI API 可用性，使用金鑰: {}...", SecurityUtils::mask_api_key(&self.api_key));
         
@@ -500,70 +484,4 @@ impl AIProvider for OpenAIProvider {
         }
     }
 
-    async fn validate_api_key(&self, api_key: &str) -> Result<bool> {
-        log::info!("[OpenAIProvider] 驗證 API 金鑰: {}...", SecurityUtils::mask_api_key(api_key));
-        
-        // 建立臨時客戶端來測試 API 金鑰
-        let temp_client = Client::new();
-        let url = format!("{}/models", self.endpoint);
-        let auth_header = format!("Bearer {}", api_key);
-        
-        let response = temp_client
-            .get(&url)
-            .header("Authorization", auth_header)
-            .header("Content-Type", "application/json")
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await?;
-
-        if response.status().is_success() {
-            log::info!("[OpenAIProvider] API 金鑰驗證成功");
-            Ok(true)
-        } else {
-            log::warn!("[OpenAIProvider] API 金鑰驗證失敗: {}", response.status());
-            Ok(false)
-        }
-    }
-
-    async fn estimate_cost(&self, request: &AIGenerationRequest) -> Result<Option<f64>> {
-        // 粗略估算：輸入 + 輸出 token 成本
-        // 這是一個簡化的估算，實際成本可能有所不同
-        let input_cost_per_token = if request.model.contains("gpt-4o-mini") {
-            0.00000015
-        } else if request.model.contains("gpt-4") {
-            0.00003
-        } else {
-            0.0000015
-        };
-        
-        let output_cost_per_token = input_cost_per_token * 2.0; // 輸出通常比輸入貴
-        
-        // 估算輸入 token 數（大約每4個字符1個token）
-        let estimated_input_tokens = (request.prompt.len() / 4) as f64;
-        let estimated_output_tokens = request.params.max_tokens as f64;
-        
-        let estimated_cost = (estimated_input_tokens * input_cost_per_token) + 
-                           (estimated_output_tokens * output_cost_per_token);
-        
-        Ok(Some(estimated_cost))
-    }
-
-    fn default_params(&self) -> AIGenerationParams {
-        AIGenerationParams {
-            temperature: 0.7,
-            max_tokens: 2000,
-            top_p: Some(1.0),
-            presence_penalty: Some(0.0),
-            frequency_penalty: Some(0.0),
-            stop: None,
-        }
-    }
-
-    fn requires_api_key(&self) -> bool {
-        true
-    }
-
-    fn supports_custom_endpoint(&self) -> bool {
-        true // 支援自訂端點，適用於 Azure OpenAI 等
-    }
 }

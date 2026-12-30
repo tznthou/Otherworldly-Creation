@@ -9,8 +9,6 @@ import type {
   AIModelInfo,
   AIModelAvailability,
   AIGenerationParams,
-  OllamaConfig,
-  ContextStats,
   Settings,
   DatabaseStats,
   DatabaseHealth,
@@ -18,7 +16,6 @@ import type {
   OpenDialogOptions,
   DialogResult,
   UpdateInfo,
-  EnvironmentInfo,
   AIHistoryQueryParams,
   CreateAIProviderRequest,
   UpdateAIProviderRequest,
@@ -31,26 +28,17 @@ import type {
   EPubExportRecord,
   PDFGenerationOptions,
   PDFResult,
-  PDFExportRecord
 } from './models';
 
 // 小說分析相關類型
 import type { NovelParseResult } from '../services/novelParserService';
-import type { 
-  DetailedAnalysis,
+import type {
   AnalysisOptions,
   AnalysisProgress
 } from '../services/novelAnalysisService';
 import type { NovelTemplate } from '../types/template';
-import type { 
-  BatchRequest,
+import type {
   IllustrationHistoryItem,
-  BatchListResponse,
-  BatchStatusResponse,
-  VisualTraitsApiResponse,
-  ConsistencyCheckResponse,
-  IllustrationGenerationResponse,
-  TranslationValidationResponse,
 } from '../types/illustration';
 
 export interface API {
@@ -92,8 +80,6 @@ export interface API {
     getModelsInfo: () => Promise<AIModelInfo[]>;
     checkModelAvailability: (modelName: string) => Promise<AIModelAvailability>;
     generateText: (prompt: string, model: string, params: AIGenerationParams) => Promise<string>;
-    generateWithContext: (projectId: string, chapterId: string, position: number, model: string, params: AIGenerationParams, language?: string) => Promise<string>;
-    updateOllamaConfig: (config: OllamaConfig) => Promise<OllamaConfig>;
   };
 
   // AI 提供者管理 (新多提供者系統)
@@ -110,15 +96,11 @@ export interface API {
 
   // 上下文管理
   context: {
-    buildContext: (projectId: string, chapterId: string, position: number) => Promise<string>;
-    compressContext: (context: string, maxTokens: number) => Promise<string>;
-    getContextStats: (projectId: string) => Promise<ContextStats>;
     optimizeUltraLongContext: (params: UltraLongContextOptimizationParams) => Promise<OptimizedContextResult>;
   };
 
   // 設定管理
   settings: {
-    get: <T = unknown>(key: string) => Promise<T>;
     set: <T = unknown>(key: string, value: T) => Promise<void>;
     getAll: () => Promise<Settings>;
     reset: () => Promise<void>;
@@ -148,19 +130,14 @@ export interface API {
     showSaveDialog: (options: SaveDialogOptions) => Promise<DialogResult>;
     showOpenDialog: (options: OpenDialogOptions) => Promise<DialogResult>;
     selectDirectory: (title?: string) => Promise<string>;
-    quitApp: () => Promise<void>;
     reloadApp: () => Promise<void>;
     getImagePath: (filename: string) => Promise<string>;
     getImageDataUrl: (filename: string) => Promise<string>;
-    getEnvironmentInfo: () => Promise<EnvironmentInfo>;
   };
 
   // 更新管理
   updates: {
     checkForUpdates: () => Promise<UpdateInfo>;
-    downloadUpdate: () => Promise<void>;
-    installUpdate: () => Promise<void>;
-    setAutoUpdate: (enabled: boolean) => Promise<void>;
   };
 
   // AI 歷史記錄管理
@@ -176,7 +153,6 @@ export interface API {
   novelAnalysis: {
     parseNovel: (text: string, filename?: string) => Promise<NovelParseResult>;
     analyzeNovel: (parseResult: NovelParseResult, options?: AnalysisOptions, onProgress?: (progress: AnalysisProgress) => void) => Promise<NovelTemplate>;
-    generateTemplate: (title: string, analysis: DetailedAnalysis) => Promise<NovelTemplate>;
   };
 
   // EPUB 電子書生成
@@ -189,43 +165,11 @@ export interface API {
   // PDF 文檔生成
   pdf: {
     generate: (projectId: string, options?: PDFGenerationOptions) => Promise<PDFResult>;
-    getExports: (projectId: string) => Promise<PDFExportRecord[]>;
-    deleteExport: (exportId: string) => Promise<void>;
   };
 
   // AI 插畫生成
   illustration: {
-    // 角色一致性管理
-    setupCharacterConsistency: (characterId: string, characterName: string, description: string) => Promise<{ success: boolean; message?: string }>;
-    generateConsistencyReport: (characterId: string, characterName: string, strictMode?: boolean) => Promise<ConsistencyCheckResponse>;
-    setCharacterSeed: (characterId: string, seedValue: number, reason: string) => Promise<VisualTraitsApiResponse>;
-    addReferenceImage: (characterId: string, imageUrl: string, imageType: string, tags: string[]) => Promise<{ success: boolean; message?: string }>;
-    getCharacterVisualTraits: (characterId: string) => Promise<VisualTraitsApiResponse>;
-
-    // 插畫生成
-    generateIllustration: (
-      projectId: string, characterId: string | null, sceneDescription: string,
-      styleTemplateId: string, translationStyle: string, optimizationLevel: string,
-      aspectRatio: string, safetyLevel: string, customNegativePrompt?: string,
-      apiKey?: string
-    ) => Promise<IllustrationGenerationResponse>;
     getIllustrationHistory: (projectId: string, characterId?: string, limit?: number, offset?: number) => Promise<IllustrationHistoryItem[]>;
-    cancelGeneration: (taskId: string) => Promise<void>;
-    validateImagenConnection: (apiKey: string) => Promise<TranslationValidationResponse>;
-
-    // 批次管理
-    initializeBatchManager: () => Promise<{ success: boolean; message?: string }>;
-    submitBatchRequest: (name: string, projectId: string, requests: BatchRequest[], priority: string, maxParallel: number, apiKey: string, provider?: string) => Promise<{ batchId: string }>;
-    getBatchStatus: (batchId: string) => Promise<BatchStatusResponse>;
-    cancelBatch: (batchId: string) => Promise<{ success: boolean; message?: string }>;
-    getAllBatchesSummary: () => Promise<BatchListResponse>;
-    retryFailedTasks: (batchId: string) => Promise<{ success: boolean; message?: string }>;
-    pauseBatch: (batchId: string) => Promise<{ success: boolean; message?: string }>;
-    resumeBatch: (batchId: string) => Promise<{ success: boolean; message?: string }>;
-
-    // 相似度分析
-    calculateSimilarityMatrix: (projectId: string, characterIds: string[]) => Promise<{ success: boolean; character_ids?: string[]; similarity_matrix?: number[][]; message?: string }>;
-    batchCheckConsistency: (projectId: string, strictMode: boolean, minScore: number) => Promise<{ success: boolean; reports?: { characterId: string; score: number; issues: string[] }[]; message?: string }>;
 
     // === 免費插畫生成 (Pollinations.AI) ===
     generateFreeIllustration: (
@@ -256,25 +200,6 @@ export interface API {
       provider?: string;
       is_free?: boolean;
       message?: string;
-    }>;
-    testPollinationsConnection: () => Promise<{
-      success: boolean;
-      connected?: boolean;
-      message?: string;
-      provider?: string;
-      is_free?: boolean;
-    }>;
-    getFreeIllustrationModels: () => Promise<{
-      success: boolean;
-      models?: Array<{
-        id: string;
-        name: string;
-        description: string;
-        is_free: boolean;
-        provider: string;
-      }>;
-      provider?: string;
-      total_count?: number;
     }>;
 
     // === 臨時圖像預覽管理 ===
@@ -345,13 +270,6 @@ export interface API {
     deleteIllustrations: (request: DeleteIllustrationRequest) => Promise<DeleteIllustrationResponse>;
     restoreIllustrations: (imageIds: string[]) => Promise<DeleteIllustrationResponse>;
     getDeletedIllustrations: (projectId: string) => Promise<DeletedImageInfo[]>;
-
-    // === 收藏管理 ===
-    addToCollection: (imageIds: string[]) => Promise<{
-      success: boolean;
-      collected_count?: number;
-      message?: string;
-    }>;
     
     addToCollectionWithData: (imageData: Array<{id: string, project_id?: string, character_id?: string, original_prompt?: string}>) => Promise<{
       success: boolean;

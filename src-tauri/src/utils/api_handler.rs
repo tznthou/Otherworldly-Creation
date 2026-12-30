@@ -17,8 +17,6 @@ use crate::services::illustration::pollinations_api::{
 pub struct ApiGenerationRequest {
     pub prompt: String,
     pub model: Option<String>,
-    pub width: Option<u32>,
-    pub height: Option<u32>,
     pub seed: Option<u32>,
     pub enhance: Option<bool>,
     pub style: Option<String>,
@@ -37,7 +35,6 @@ pub struct ApiGenerationResult {
     pub generation_time_ms: i32,
     pub error_message: Option<String>,
     pub fallback_used: bool,
-    pub model_used: String,
 }
 
 #[derive(Debug, Clone)]
@@ -60,7 +57,6 @@ impl ApiGenerationResult {
         generation_time_ms: i32,
         fallback_used: bool,
     ) -> Self {
-        let model_used = parameters.model.clone();
         Self {
             success: true,
             id,
@@ -71,7 +67,6 @@ impl ApiGenerationResult {
             generation_time_ms,
             error_message: None,
             fallback_used,
-            model_used,
         }
     }
 
@@ -93,7 +88,6 @@ impl ApiGenerationResult {
             generation_time_ms: 0,
             error_message: Some(error_message),
             fallback_used: false,
-            model_used: "unknown".to_string(),
         }
     }
 }
@@ -323,58 +317,6 @@ impl PollinationsApiHandler {
         ApiGenerationResult::error(error_message)
     }
 
-    /// 簡化的生成方法（不使用備用機制）
-    pub async fn generate_simple(request: ApiGenerationRequest) -> ApiGenerationResult {
-        log::info!("[ApiHandler] 🎨 簡單生成圖片: {}", request.prompt);
-        
-        // 基本驗證
-        if request.prompt.trim().is_empty() {
-            return ApiGenerationResult::error("提示詞不能為空".to_string());
-        }
-
-        // 初始化服務
-        let service = match Self::initialize_service().await {
-            Ok(service) => service,
-            Err(e) => return ApiGenerationResult::error(e),
-        };
-
-        // 解析模型並建構請求
-        let model = Self::parse_model(request.model.as_deref());
-        let api_request = Self::build_request(&request, model);
-        
-        let start_time = Instant::now();
-
-        match service.generate_image(api_request).await {
-            Ok(response) => {
-                let generation_time = start_time.elapsed().as_millis() as i32;
-                log::info!("[ApiHandler] ✅ 簡單生成成功，耗時: {}ms", generation_time);
-
-                let parameters = ApiGenerationParameters {
-                    model: format!("{:?}", model).to_lowercase(),
-                    width: response.parameters.width,
-                    height: response.parameters.height,
-                    seed: response.parameters.seed,
-                    enhance: response.parameters.enhance,
-                    style: request.style.clone(),
-                };
-
-                ApiGenerationResult::success(
-                    response.id,
-                    response.prompt,
-                    response.image_data,
-                    response.image_url,
-                    parameters,
-                    generation_time,
-                    false, // fallback_used = false
-                )
-            },
-            Err(e) => {
-                let error_message = format!("圖片生成失敗: {:?}", e);
-                log::error!("[ApiHandler] ❌ {}", error_message);
-                ApiGenerationResult::error(error_message)
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -427,8 +369,6 @@ mod tests {
         let request = ApiGenerationRequest {
             prompt: "test prompt".to_string(),
             model: Some("flux".to_string()),
-            width: Some(512),
-            height: Some(512),
             seed: Some(12345),
             enhance: Some(true),
             style: Some("anime".to_string()),

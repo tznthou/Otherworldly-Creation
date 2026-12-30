@@ -28,17 +28,6 @@ export interface BackupData {
   };
 }
 
-// 備份檔案資訊
-export interface BackupFileInfo {
-  id: string;
-  filename: string;
-  path: string;
-  size: number;
-  timestamp: Date;
-  version: string;
-  metadata: BackupData['metadata'];
-}
-
 // 備份驗證結果
 export interface BackupValidationResult {
   isValid: boolean;

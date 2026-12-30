@@ -172,34 +172,6 @@ export const measureAsyncFunction = async <T>(
   }
 };
 
-// 輔助函數：測量同步函數執行時間
-export const measureFunction = <T>(
-  name: string,
-  category: PerformanceLog['category'],
-  fn: () => T
-): T => {
-  const start = performance.now();
-  try {
-    const result = fn();
-    const duration = performance.now() - start;
-    
-    performanceLogger.log(category, name, {
-      duration,
-      severity: duration > 50 ? 'warning' : 'info'
-    });
-    
-    return result;
-  } catch (error) {
-    const duration = performance.now() - start;
-    performanceLogger.log(category, `${name} (failed)`, {
-      duration,
-      severity: 'error',
-      metadata: { error: error instanceof Error ? error.message : String(error) }
-    });
-    throw error;
-  }
-};
-
 // 開發環境下自動啟用
 if (process.env.NODE_ENV === 'development') {
   integratePerformanceMonitoring();

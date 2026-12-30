@@ -232,5 +232,3 @@ export function useBatchExportProcessor(
     isProcessorActive: processingRef.current
   };
 }
-
-export default useBatchExportProcessor;

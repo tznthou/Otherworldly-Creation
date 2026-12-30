@@ -14,7 +14,6 @@ const baseConfig = {
     // 與 tsconfig.json 的 "@/*": ["src/renderer/src/*"] 及
     // vite.config.ts 的 resolve(__dirname, 'src/renderer/src') 對齊
     '^@/(.*)': '<rootDir>/src/renderer/src/$1',
-    '\\.(css|less|scss|sass)$': 'identity-obj-proxy',
   },
   setupFiles: ['<rootDir>/src/__tests__/setup-import-meta.js'],
   testEnvironmentOptions: {

@@ -85,12 +85,6 @@ const aiHistorySlice = createSlice({
   name: 'aiHistory',
   initialState,
   reducers: {
-    setCurrentProjectHistories: (state, action: PayloadAction<AIGenerationHistory[]>) => {
-      state.currentProjectHistories = action.payload;
-    },
-    setSelectedHistory: (state, action: PayloadAction<AIGenerationHistory | null>) => {
-      state.selectedHistory = action.payload;
-    },
     setPagination: (state, action: PayloadAction<{ page?: number; pageSize?: number }>) => {
       if (action.payload.page !== undefined) {
         state.pagination.page = action.payload.page;
@@ -202,8 +196,6 @@ const aiHistorySlice = createSlice({
 
 // 導出 actions 和 reducer
 export const {
-  setCurrentProjectHistories,
-  setSelectedHistory,
   setPagination,
   clearError,
 } = aiHistorySlice.actions;

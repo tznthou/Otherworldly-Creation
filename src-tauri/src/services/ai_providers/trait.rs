@@ -80,33 +80,15 @@ pub fn detect_model_characteristics(model_name: &str) -> ModelCharacteristics {
         ResponseFormat::Standard
     };
     
-    // 檢測提示詞格式偏好
-    let prompt_format = if model_lower.contains("claude") {
-        PromptFormat::Conversational
-    } else if model_lower.contains("gemini") {
-        PromptFormat::Parts
-    } else if model_lower.contains("llama") || model_lower.contains("qwen") {
-        PromptFormat::Instruct
-    } else {
-        PromptFormat::Standard
-    };
-    
     ModelCharacteristics {
         response_format,
-        prompt_format,
-        requires_system_prompt: !model_lower.contains("gemini"),
-        supports_streaming: true,
     }
 }
 
 /// 模型特徵描述
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct ModelCharacteristics {
     pub response_format: ResponseFormat,
-    pub prompt_format: PromptFormat,
-    pub requires_system_prompt: bool,
-    pub supports_streaming: bool,
 }
 
 /// 響應格式類型
@@ -116,15 +98,6 @@ pub enum ResponseFormat {
     ThinkingField, // Ollama特殊模型: thinking字段
     ContentArray,  // Claude風格: content[0].text
     CandidatesArray, // Gemini風格: candidates[0].content.parts[0].text
-}
-
-/// 提示詞格式類型
-#[derive(Debug, Clone)]
-pub enum PromptFormat {
-    Standard,       // 基本提示詞
-    Conversational, // 對話格式
-    Instruct,       // 指令格式
-    Parts,          // Gemini的parts格式
 }
 
 /// AI 提供者配置
@@ -142,13 +115,8 @@ pub struct ProviderConfig {
 
 /// AI 提供者統一介面
 #[async_trait]
-#[allow(dead_code)]
 pub trait AIProvider: Send + Sync {
-    /// 獲取提供者名稱
-    fn name(&self) -> &str;
     
-    /// 獲取提供者類型
-    fn provider_type(&self) -> &str;
     
     /// 檢查服務是否可用
     async fn check_availability(&self) -> Result<bool>;
@@ -159,26 +127,10 @@ pub trait AIProvider: Send + Sync {
     /// 生成文本
     async fn generate_text(&self, request: AIGenerationRequest) -> Result<AIGenerationResponse>;
     
-    /// 驗證 API 金鑰（如果需要）
-    async fn validate_api_key(&self, api_key: &str) -> Result<bool>;
     
-    /// 估算請求成本（如果適用）
-    async fn estimate_cost(&self, request: &AIGenerationRequest) -> Result<Option<f64>>;
     
-    /// 獲取預設參數
-    fn default_params(&self) -> AIGenerationParams {
-        AIGenerationParams::default()
-    }
     
-    /// 是否需要 API 金鑰
-    fn requires_api_key(&self) -> bool {
-        true
-    }
     
-    /// 獲取設定模式（URL或預定義）
-    fn supports_custom_endpoint(&self) -> bool {
-        false
-    }
 }
 
 /// AI 提供者工廠

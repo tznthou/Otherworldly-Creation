@@ -161,4 +161,3 @@ class SoundManager {
 
 // 導出單例實例
 export const soundManager = new SoundManager();
-export default soundManager;

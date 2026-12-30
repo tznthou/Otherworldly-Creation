@@ -3,11 +3,9 @@ use async_trait::async_trait;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-use std::collections::HashMap;
 
 use super::r#trait::{
-    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, 
-    AIGenerationParams, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
+    AIProvider, ProviderConfig, AIGenerationRequest, AIGenerationResponse, AIUsageInfo, ModelInfo, detect_model_characteristics, ResponseFormat
 };
 use super::security::SecurityUtils;
 
@@ -94,15 +92,11 @@ struct OpenRouterPricing {
 }
 
 /// OpenRouter API 提供者
-#[allow(dead_code)]
 pub struct OpenRouterProvider {
-    name: String,
     api_key: String,
     endpoint: String,
-    model: String,
     client: Client,
     timeout: Duration,
-    settings: HashMap<String, serde_json::Value>,
 }
 
 impl OpenRouterProvider {
@@ -122,13 +116,10 @@ impl OpenRouterProvider {
             .unwrap_or_else(|| "https://openrouter.ai/api/v1".to_string());
 
         Ok(Self {
-            name: config.name.clone(),
             api_key,
             endpoint,
-            model: config.model.clone(),
             client,
             timeout: Duration::from_secs(180),
-            settings: config.settings.clone(),
         })
     }
 
@@ -266,14 +257,7 @@ impl OpenRouterProvider {
 
 #[async_trait]
 impl AIProvider for OpenRouterProvider {
-    fn name(&self) -> &str {
-        &self.name
-    }
     
-    fn provider_type(&self) -> &str {
-        "openrouter"
-    }
-
     async fn check_availability(&self) -> Result<bool> {
         log::info!("[OpenRouterProvider] 檢查 OpenRouter API 可用性...");
         
@@ -538,69 +522,4 @@ impl AIProvider for OpenRouterProvider {
         }
     }
 
-    async fn validate_api_key(&self, api_key: &str) -> Result<bool> {
-        log::info!("[OpenRouterProvider] 驗證 API 金鑰...");
-        
-        // 建立臨時客戶端來測試 API 金鑰
-        let temp_client = Client::new();
-        let url = format!("{}/models", self.endpoint);
-        
-        let response = temp_client
-            .get(&url)
-            .header("Authorization", format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json")
-            .timeout(Duration::from_secs(30))
-            .send()
-            .await?;
-
-        if response.status().is_success() {
-            log::info!("[OpenRouterProvider] API 金鑰驗證成功");
-            Ok(true)
-        } else {
-            log::warn!("[OpenRouterProvider] API 金鑰驗證失敗: {}", response.status());
-            Ok(false)
-        }
-    }
-
-    async fn estimate_cost(&self, request: &AIGenerationRequest) -> Result<Option<f64>> {
-        // OpenRouter 的成本取決於具體模型，這裡提供粗略估算
-        let base_cost_per_token = if request.model.contains("claude") {
-            0.000008
-        } else if request.model.contains("gpt-4") {
-            0.00003
-        } else if request.model.contains("gemini") {
-            0.0000025
-        } else if request.model.contains("llama") {
-            0.0000004
-        } else {
-            0.000001 // 預設值
-        };
-        
-        // 估算token數
-        let estimated_input_tokens = (request.prompt.len() / 4) as f64;
-        let estimated_output_tokens = request.params.max_tokens as f64;
-        
-        let estimated_cost = (estimated_input_tokens + estimated_output_tokens) * base_cost_per_token;
-        
-        Ok(Some(estimated_cost))
-    }
-
-    fn default_params(&self) -> AIGenerationParams {
-        AIGenerationParams {
-            temperature: 0.7,
-            max_tokens: 2000,
-            top_p: Some(1.0),
-            presence_penalty: Some(0.0),
-            frequency_penalty: Some(0.0),
-            stop: None,
-        }
-    }
-
-    fn requires_api_key(&self) -> bool {
-        true
-    }
-
-    fn supports_custom_endpoint(&self) -> bool {
-        false // OpenRouter 使用標準端點
-    }
 }

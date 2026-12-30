@@ -19,14 +19,20 @@ use serde::{Deserialize, Serialize};
 use reqwest::Client;
 use uuid::Uuid;
 use std::time::Instant;
-use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose};
 
 use super::{Result, IllustrationError};
-use super::provider_trait::{
-    ImageProvider, UnifiedImageRequest, UnifiedImageResponse, 
-    UnifiedImageParameters, CostInfo, ModelInfo
-};
+
+/// 成本資訊
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CostInfo {
+    /// 成本（USD）
+    pub cost_usd: Option<f64>,
+    /// 是否免費
+    pub is_free: bool,
+    /// 提供者類型
+    pub provider_type: String, // "free", "freemium", "paid"
+}
 
 /// 錯誤類型分類，用於生成使用者友善的錯誤訊息
 #[derive(Debug, Clone, PartialEq)]
@@ -136,7 +142,6 @@ pub fn generate_user_friendly_message(error_type: ErrorType, provider: &str) -> 
 
 /// Gemini Image API 服務配置
 #[derive(Debug, Clone)]
-#[allow(dead_code)]  // 為未來 API 預留
 pub enum GeminiImageConfig {
     /// 免費版：使用 Google AI Studio
     Free {
@@ -229,17 +234,13 @@ struct Part {
 
 /// Google AI Studio API 響應結構
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]  // API 響應結構，保留完整性
 struct GoogleAIStudioResponse {
     candidates: Vec<Candidate>,
-    usage_metadata: Option<UsageMetadata>,
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]  // API 響應結構，保留完整性
 struct Candidate {
     content: ContentResponse,
-    finish_reason: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -254,20 +255,12 @@ struct PartResponse {
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]  // API 響應結構，保留完整性
 struct InlineData {
-    #[serde(rename = "mimeType")]
-    mime_type: String,
     data: String, // base64 encoded image
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]  // API 響應結構，保留完整性
 struct UsageMetadata {
-    #[serde(rename = "promptTokenCount")]
-    prompt_token_count: Option<i32>,
-    #[serde(rename = "candidatesTokenCount")]
-    candidates_token_count: Option<i32>,
 }
 
 /// OpenRouter API 請求結構（Chat Completions 格式）
@@ -290,9 +283,7 @@ struct OpenRouterMessage {
 
 /// OpenRouter API 響應結構（Chat Completions 格式）
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]  // API 響應結構，保留完整性
 struct OpenRouterResponse {
-    id: String,
     choices: Vec<OpenRouterChoice>,
     usage: Option<OpenRouterUsage>,
 }
@@ -322,15 +313,10 @@ struct OpenRouterImageUrl {
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]  // API 響應結構，保留完整性
 struct OpenRouterUsage {
-    prompt_tokens: Option<i32>,
-    completion_tokens: Option<i32>,
-    total_tokens: Option<i32>,
     total_cost: Option<f64>,
 }
 
-#[allow(dead_code)]  // 為未來 API 預留
 impl GeminiImageApiService {
     /// 創建新的服務實例
     pub fn new(config: GeminiImageConfig) -> Result<Self> {
@@ -658,133 +644,5 @@ impl GeminiImageApiService {
         Ok(image_bytes)
     }
 
-    /// 健康檢查
-    pub async fn health_check(&self) -> Result<bool> {
-        // 根據配置類型進行不同的健康檢查
-        match &self.config {
-            GeminiImageConfig::Free { api_key: _ } => {
-                // 簡化的健康檢查 - 檢查 Google AI Studio 端點是否可達
-                Ok(true) // 暫時返回 true，實際實現可以發送測試請求
-            }
-            GeminiImageConfig::Paid { api_key: _ } => {
-                // 簡化的健康檢查 - 檢查 OpenRouter 端點是否可達
-                Ok(true) // 暫時返回 true，實際實現可以發送測試請求
-            }
-        }
-    }
 }
 
-/// 實現統一的 ImageProvider trait
-#[async_trait]
-impl ImageProvider for GeminiImageApiService {
-    fn name(&self) -> &str {
-        match &self.config {
-            GeminiImageConfig::Free { .. } => "gemini-free",
-            GeminiImageConfig::Paid { .. } => "gemini-paid",
-        }
-    }
-
-    fn description(&self) -> &str {
-        match &self.config {
-            GeminiImageConfig::Free { .. } => "Gemini 2.5 Flash Image 免費版 (Google AI Studio)",
-            GeminiImageConfig::Paid { .. } => "Gemini 2.5 Flash Image 付費版 (OpenRouter)",
-        }
-    }
-
-    fn is_free(&self) -> bool {
-        match &self.config {
-            GeminiImageConfig::Free { .. } => true,
-            GeminiImageConfig::Paid { .. } => false,
-        }
-    }
-
-    fn max_dimensions(&self) -> (u32, u32) {
-        (2048, 2048) // Gemini 2.5 Flash Image 支援的最大尺寸
-    }
-
-    fn features(&self) -> Vec<String> {
-        vec![
-            "Text-to-Image".to_string(),
-            "High Quality".to_string(),
-            "Fast Generation".to_string(),
-            "Character Consistency".to_string(),
-            "Style Control".to_string(),
-            "Safety Filtering".to_string(),
-        ]
-    }
-
-    async fn generate_image(&self, request: UnifiedImageRequest) -> Result<UnifiedImageResponse> {
-        // 轉換統一請求為 Gemini 特定請求
-        let gemini_request = GeminiImageRequest {
-            prompt: request.prompt.clone(),
-            width: request.width,
-            height: request.height,
-            seed: request.seed,
-            negative_prompt: request.negative_prompt.clone(),
-            quality: request.quality.clone(),
-            style: request.style.clone(),
-            safety_level: request.safety_level.clone(),
-        };
-
-        // 呼叫 Gemini 特定的生成方法
-        let gemini_response = self.generate_image(gemini_request).await?;
-
-        // 轉換為統一響應格式
-        Ok(UnifiedImageResponse {
-            id: gemini_response.id,
-            image_data: gemini_response.image_data,
-            prompt: gemini_response.prompt,
-            parameters: UnifiedImageParameters {
-                model: gemini_response.model.clone(),
-                width: request.width.unwrap_or(1024),
-                height: request.height.unwrap_or(1024),
-                seed: request.seed,
-                enhance: request.enhance.unwrap_or(false),
-                quality: request.quality.unwrap_or_else(|| "standard".to_string()),
-                style: request.style.unwrap_or_else(|| "anime".to_string()),
-                safety_level: request.safety_level.unwrap_or_else(|| "block_most".to_string()),
-            },
-            generation_time_ms: gemini_response.generation_time_ms,
-            image_url: None,
-            provider: self.name().to_string(),
-            model: gemini_response.model,
-            cost_info: gemini_response.cost_info,
-        })
-    }
-
-    async fn health_check(&self) -> Result<bool> {
-        self.health_check().await
-    }
-
-    fn available_models(&self) -> Vec<ModelInfo> {
-        match &self.config {
-            GeminiImageConfig::Free { .. } => vec![
-                ModelInfo {
-                    id: "gemini-2.5-flash".to_string(),
-                    name: "Gemini 2.5 Flash Image".to_string(),
-                    description: "免費版 Gemini 圖像生成模型".to_string(),
-                    is_default: true,
-                    features: vec![
-                        "Text-to-Image".to_string(),
-                        "Fast".to_string(),
-                        "Free".to_string(),
-                    ],
-                }
-            ],
-            GeminiImageConfig::Paid { .. } => vec![
-                ModelInfo {
-                    id: "gemini-2.5-flash-image-preview".to_string(),
-                    name: "Gemini 2.5 Flash Image Preview".to_string(),
-                    description: "付費版 Gemini 圖像生成模型 ($0.039/image)".to_string(),
-                    is_default: true,
-                    features: vec![
-                        "Text-to-Image".to_string(),
-                        "High Quality".to_string(),
-                        "No Limits".to_string(),
-                        "Advanced Features".to_string(),
-                    ],
-                }
-            ],
-        }
-    }
-}

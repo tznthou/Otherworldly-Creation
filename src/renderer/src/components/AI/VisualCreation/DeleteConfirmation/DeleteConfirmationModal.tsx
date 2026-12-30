@@ -47,8 +47,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
       count: selectedImages.length,
       totalSize,
       totalSizeMB: (totalSize / (1024 * 1024)).toFixed(1),
-      byProvider,
-      hasVersions: selectedImages.some(img => img.totalVersions && img.totalVersions > 1)
+      byProvider
     };
   }, [selectedImages]);
 
@@ -100,7 +99,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
         <div className="p-4 max-h-96 overflow-y-auto">
           {/* 統計資訊 */}
           <div className="mb-6">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
               <div className="bg-bg-light/50 backdrop-blur-sm/50 rounded-lg p-3 text-center">
                 <div className="text-2xl font-bold text-red-400">{stats.count}</div>
                 <div className="text-sm text-text-secondary/80">張圖片</div>
@@ -112,12 +111,6 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
               <div className="bg-bg-light/50 backdrop-blur-sm/50 rounded-lg p-3 text-center">
                 <div className="text-2xl font-bold text-clay-orange">{Object.keys(stats.byProvider).length}</div>
                 <div className="text-sm text-text-secondary/80">個提供商</div>
-              </div>
-              <div className="bg-bg-light/50 backdrop-blur-sm/50 rounded-lg p-3 text-center">
-                <div className="text-2xl font-bold text-warm-gold">
-                  {stats.hasVersions ? '有' : '無'}
-                </div>
-                <div className="text-sm text-text-secondary/80">多版本</div>
               </div>
             </div>
 
@@ -271,22 +264,6 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
             </div>
           )}
 
-          {stats.hasVersions && (
-            <div className="bg-warm-gold/10 border border-warm-gold rounded-lg p-3 mb-6">
-              <div className="flex items-start space-x-2">
-                <svg className="w-5 h-5 text-warm-gold flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <div>
-                  <div className="font-medium text-warm-gold">版本管理提醒</div>
-                  <div className="text-sm text-warm-gold mt-1">
-                    部分圖片具有多個版本。刪除操作將影響所有相關版本。
-                    請確認您要刪除整個版本樹，還是只刪除當前選中的版本。
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* 底部操作區 */}
