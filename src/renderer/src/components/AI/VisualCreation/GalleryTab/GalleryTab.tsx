@@ -12,7 +12,7 @@ import {
   setSelectedImageIds,
   setActiveTab,
 } from '../../../../store/slices/visualCreationSlice';
-import { addNotification } from '../../../../store/slices/uiSlice';
+import { addNotification } from '../../../../store/slices/notificationSlice';
 import { api } from '../../../../api';
 import { formatDateTime } from '../../../../utils/dateUtils';
 import { logger } from '../../../../services/logService';
@@ -996,7 +996,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       {showEbookPreparationPanel && currentProject && createPortal(
         <div
           className="fixed inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          style={{ zIndex: 999999 }}
+          style={{ zIndex: 99999 }}
           onClick={handleCloseEbookPreparation}
         >
           <div

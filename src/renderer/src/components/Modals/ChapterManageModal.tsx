@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
 import { updateChapter, deleteChapter, Chapter } from '../../store/slices/chaptersSlice';
-import { closeModal, addNotification } from '../../store/slices/uiSlice';
+import { closeModal } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import ConfirmDialog from '../UI/ConfirmDialog';
 import { createLogger } from '../../utils/logger';
 

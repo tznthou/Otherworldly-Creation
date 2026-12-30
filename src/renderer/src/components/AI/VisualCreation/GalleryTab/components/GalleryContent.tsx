@@ -311,7 +311,7 @@ export const GalleryContent: React.FC<GalleryContentProps> = ({
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <h3 className="text-sm font-medium text-text-secondary/20 mb-2 truncate">
+                      <h3 className="text-sm font-medium text-text-primary mb-2 truncate">
                         {illustrationName(item)}
                       </h3>
                       

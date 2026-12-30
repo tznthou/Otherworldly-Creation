@@ -31,6 +31,11 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - More than ten features (character consistency, illustration restore, temporary images and others) failed on click because the two sides disagreed on argument names
 - "Incremental cleanup" never freed any space
 - Data was read from the wrong place when the Windows user name contained `dev`, or when the app was opened straight from Downloads
+- Most notifications never appeared: exports, backups, deletions and failed saves all reported to a list nothing displayed
+- Failure messages now say why. The real reason was dropped on the way to the screen and replaced with "please try again later"
+- When a chapter list could not be read, the app showed an empty project instead of an error
+- Opening the illustration center kept one CPU core busy, looking up the API key about a thousand times a second
+- The gallery's search box was squeezed to a few pixels and image names were nearly invisible
 
 ## [2.0.1] - 2025-11-05
 

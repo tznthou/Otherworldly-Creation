@@ -9,7 +9,7 @@ import ConfirmDialog from '../../components/UI/ConfirmDialog';
 import RestoreCompleteDialog from '../../components/UI/RestoreCompleteDialog';
 // 🔥 Tauri v2 dialog API - 正確語法
 import { save, open } from '@tauri-apps/plugin-dialog';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { AppDispatch } from '../../store/store';
 import api from '../../api';
 
@@ -232,7 +232,7 @@ const DatabaseMaintenance: React.FC = () => {
           message: currentIsWal 
             ? 'WAL 模式啟用後很難在運行時關閉。建議重新啟動應用程式以釋放所有資料庫連接，然後再嘗試切換模式。'
             : '請等待所有資料庫維護操作完成後再試。如果沒有其他操作在進行，可能需要重新啟動應用程式以釋放資料庫鎖定。',
-          autoClose: false
+          duration: 0
         }));
       } else {
         dispatch(addNotification({

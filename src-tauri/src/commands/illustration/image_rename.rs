@@ -111,9 +111,6 @@ pub async fn batch_rename_illustrations(operations: Vec<RenameRequest>) -> Resul
     if operations.is_empty() {
         return Err("批次操作列表不能為空".to_string());
     }
-    if operations.len() > 100 {
-        return Err("單次批次操作不能超過100個項目".to_string());
-    }
     let conn = create_connection().map_err(|e| format!("資料庫連接失敗: {}", e))?;
     Ok(json!({ "success": true, "data": rename_all(&conn, operations) }))
 }

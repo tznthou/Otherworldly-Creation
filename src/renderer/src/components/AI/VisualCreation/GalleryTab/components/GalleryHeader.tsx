@@ -63,11 +63,11 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
 }) => {
   return (
     <div className="flex-shrink-0 bg-bg-light/50 backdrop-blur-sm/30 rounded-lg p-4 mb-4 border border-warm-gold/10">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         {/* 搜索和過濾器 */}
-        <div className="flex flex-col sm:flex-row gap-2 flex-1">
+        <div className="flex flex-wrap gap-2 flex-1 basis-96">
           {/* 搜索框 */}
-          <div className="flex-1">
+          <div className="flex-1 min-w-56">
             <input
               type="text"
               value={searchTerm}
@@ -78,7 +78,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
           </div>
           
           {/* 過濾器 */}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <select
               value={filterProvider}
               onChange={(e) => setFilterProvider(e.target.value as 'all' | 'pollinations' | 'imagen')}

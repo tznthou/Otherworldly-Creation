@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { setCurrentModel, fetchAvailableModels, checkOllamaService } from '../../store/slices/aiSlice';
 import { startProgress, updateProgress, completeProgress, failProgress, removeProgress, selectProgressById } from '../../store/slices/errorSlice';
 import { createAIHistory } from '../../store/slices/aiHistorySlice';

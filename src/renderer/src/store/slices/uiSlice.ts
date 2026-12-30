@@ -9,7 +9,6 @@ interface UIState {
   sidebarCollapsed: boolean;
   currentView: 'dashboard' | 'editor' | 'characters' | 'settings';
   theme: 'cosmic' | 'light' | 'dark';
-  notifications: Notification[];
   selectedTemplate: NovelTemplate | null; // 儲存選中的模板
   modals: {
     createProject: boolean;
@@ -45,21 +44,10 @@ interface UIState {
   };
 }
 
-interface Notification {
-  id: string;
-  type: 'success' | 'error' | 'warning' | 'info';
-  title: string;
-  message: string;
-  timestamp: Date;
-  autoClose?: boolean;
-  duration?: number;
-}
-
 const initialState: UIState = {
   sidebarCollapsed: false,
   currentView: 'dashboard',
   theme: 'cosmic',
-  notifications: [],
   selectedTemplate: null,
   modals: {
     createProject: false,
@@ -112,24 +100,6 @@ const uiSlice = createSlice({
       state.theme = action.payload;
     },
     
-    // 通知管理
-    addNotification: (state, action: PayloadAction<Omit<Notification, 'id' | 'timestamp'>>) => {
-      const notification: Notification = {
-        ...action.payload,
-        id: Date.now().toString(),
-        timestamp: new Date(),
-        autoClose: action.payload.autoClose ?? true,
-        duration: action.payload.duration ?? 5000,
-      };
-      state.notifications.push(notification);
-    },
-    removeNotification: (state, action: PayloadAction<string>) => {
-      state.notifications = state.notifications.filter(n => n.id !== action.payload);
-    },
-    clearNotifications: (state) => {
-      state.notifications = [];
-    },
-    
     // 模態框管理
     openModal: (state, action: PayloadAction<keyof UIState['modals']>) => {
       log.debug('🔄 [uiSlice] openModal reducer 被調用:', {
@@ -180,9 +150,6 @@ export const {
   setSidebarCollapsed,
   setCurrentView,
   setTheme,
-  addNotification,
-  removeNotification,
-  clearNotifications,
   openModal,
   closeModal,
   closeAllModals,
@@ -192,28 +159,3 @@ export const {
 } = uiSlice.actions;
 
 export default uiSlice.reducer;
-
-// 輔助函數：創建通知
-export const createNotification = {
-  success: (title: string, message: string): Omit<Notification, 'id' | 'timestamp'> => ({
-    type: 'success',
-    title,
-    message,
-  }),
-  error: (title: string, message: string): Omit<Notification, 'id' | 'timestamp'> => ({
-    type: 'error',
-    title,
-    message,
-    autoClose: false, // 錯誤通知不自動關閉
-  }),
-  warning: (title: string, message: string): Omit<Notification, 'id' | 'timestamp'> => ({
-    type: 'warning',
-    title,
-    message,
-  }),
-  info: (title: string, message: string): Omit<Notification, 'id' | 'timestamp'> => ({
-    type: 'info',
-    title,
-    message,
-  }),
-};

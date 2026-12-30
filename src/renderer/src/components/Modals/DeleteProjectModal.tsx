@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { deleteProject } from '../../store/slices/projectsSlice';
-import { closeModal, addNotification } from '../../store/slices/uiSlice';
+import { closeModal } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger

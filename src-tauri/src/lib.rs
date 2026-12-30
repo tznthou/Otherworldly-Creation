@@ -2,6 +2,8 @@ mod commands;
 mod database;
 mod services;
 mod utils;
+#[cfg(test)]
+mod end_to_end_tests;
 
 use commands::system::{
     get_app_version, quit_app, reload_app, show_save_dialog, show_open_dialog, open_external,

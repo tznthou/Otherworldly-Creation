@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '../hooks/redux';
-import { addNotification } from '../store/slices/uiSlice';
+import { addNotification } from '../store/slices/notificationSlice';
 import { setCurrentModel, fetchAvailableModels } from '../store/slices/aiSlice';
 import api from '../api';
 import { createLogger } from '../utils/logger';

@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import BackupService, { BackupValidationResult, RestoreOptions, BackupData } from '../../services/backupService';
 
 interface BackupManagerProps {

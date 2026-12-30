@@ -263,7 +263,8 @@ fn list_trash(conn: &Connection, dirs: &ImageDirs, project_id: &str) -> Result<V
                     "id": id,
                     "name": name,
                     "file_path": current.as_ref().map(|p| p.to_string_lossy()),
-                    "deleted_at": deleted_at,
+                    // 資料庫存的是 UTC，標明時區前端才不會當成本地時間
+                    "deleted_at": format!("{}Z", deleted_at.replacen(' ', "T", 1)),
                     "deleted_reason": reason,
                     "can_restore": current.is_some(),
                 }),
@@ -330,6 +331,9 @@ mod tests {
             assert!(!path.exists(), "{:?}: 檔案沒有離開圖片目錄", table);
             assert_eq!(std::fs::read(f.dirs.trash.join("img.jpg")).unwrap(), b"img");
             assert_eq!(f.trash_ids(), ["img"]);
+            let deleted_at = list_trash(&f.conn, &f.dirs, "p1").unwrap()[0]["deleted_at"].clone();
+            let deleted_at = chrono::DateTime::parse_from_rfc3339(deleted_at.as_str().unwrap()).unwrap();
+            assert!((chrono::Utc::now() - deleted_at.to_utc()).num_seconds().abs() < 60);
 
             restore_from_trash(&f.conn, &f.dirs, "img").unwrap();
             assert_eq!(std::fs::read(&path).unwrap(), b"img");

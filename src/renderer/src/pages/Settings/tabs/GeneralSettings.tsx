@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAppDispatch } from '../../../hooks/redux';
-import { openModal, addNotification } from '../../../store/slices/uiSlice';
+import { openModal } from '../../../store/slices/uiSlice';
+import { addNotification } from '../../../store/slices/notificationSlice';
 import { updateSettings, updateAISettings } from '../../../store/slices/settingsSlice';
 import { SettingsComponentProps } from '../types';
 import { useI18n } from '../../../hooks/useI18n';

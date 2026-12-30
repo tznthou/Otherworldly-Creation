@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
 import { Chapter, updateChapter, setCurrentChapter, deleteChapter } from '../../store/slices/chaptersSlice';
-import { openModal, addNotification } from '../../store/slices/uiSlice';
+import { openModal } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { Menu, MenuItem } from '../UI/Menu';
 import ChapterBatchActions from './ChapterBatchActions';
 import ConfirmDialog from '../UI/ConfirmDialog';

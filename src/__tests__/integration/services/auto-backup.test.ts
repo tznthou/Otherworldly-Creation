@@ -5,7 +5,7 @@
  * 指示器，而 initialize() 全 codebase 零呼叫，setInterval 從未註冊。
  * 所以這裡守的第一件事不是備份內容對不對，是「時間到了到底會不會動」。
  *
- * 資料一律走 Tauri 命令通道（api 層 → enhancedSafeInvoke → invoke），
+ * 資料一律走 Tauri 命令通道（api 層 → safeInvoke → invoke），
  * 用 mockTauriCommand 攔截；設定來源用 spyOn 覆寫單一方法，
  * 不整個換掉 SettingsService 模組。
  */

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAppDispatch } from '../../hooks/redux';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { Card, CardContent } from '../../components/UI/Card';
 import { chapterStatusService, ChapterStatus } from '../../services/chapterStatusService';
 import { Chapter } from '../../api/models';

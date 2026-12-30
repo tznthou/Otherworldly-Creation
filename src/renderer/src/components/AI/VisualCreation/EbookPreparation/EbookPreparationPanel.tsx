@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../../../../store/store';
-import { addNotification } from '../../../../store/slices/uiSlice';
+import { addNotification } from '../../../../store/slices/notificationSlice';
 import { illustrationAPI, RenameRequest } from '../../../../api/illustration';
 import { IllustrationHistoryItem } from '../../../../types/illustration';
 import BatchRenamePanel from './components/BatchRenamePanel';

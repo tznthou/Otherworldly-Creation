@@ -145,7 +145,7 @@ it('should build context', async () => {
 
 ### ✅ 要餵資料給元件，走 Tauri 命令通道
 
-元件的資料一律經過 api 層 → `enhancedSafeInvoke` → `invoke`，
+元件的資料一律經過 api 層 → `safeInvoke` → `invoke`，
 所以唯一有效的入口是 `mockTauriCommand()`：
 
 ```typescript

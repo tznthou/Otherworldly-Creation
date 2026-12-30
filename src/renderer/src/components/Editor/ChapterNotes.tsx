@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
 import { Chapter, updateChapter } from '../../store/slices/chaptersSlice';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger

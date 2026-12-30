@@ -2,6 +2,7 @@ import React from 'react';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockTauriCommand } from '../setup';
+import { NotificationContainer } from '../../../renderer/src/components/UI/NotificationSystem';
 import GalleryTab from '../../../renderer/src/components/AI/VisualCreation/GalleryTab/GalleryTab';
 
 /**
@@ -99,20 +100,21 @@ function fakeBackend(ids: string[], undeletable: string[] = []) {
 }
 
 async function openGallery(count: number) {
-  const view = renderWithProviders(<GalleryTab />, { preloadedState });
+  const view = renderWithProviders(<><GalleryTab /><NotificationContainer /></>, { preloadedState });
   await screen.findByText(`總共 ${count} 張插畫`);
   // 列表檢視不走虛擬化，jsdom 沒有版面尺寸也看得到每一張
   fireEvent.click(screen.getByText('📋 列表'));
   return view;
 }
 
-const notifications = (view: Awaited<ReturnType<typeof openGallery>>) =>
-  view.store.getState().ui.notifications.map(n => `${n.type}:${n.title}`);
+// 看畫面上真的顯示的通知標題，不看 store
+const notifications = () =>
+  screen.queryAllByTitle('關閉').map(button => button.closest('.shadow-lg')?.querySelector('h4')?.textContent);
 
 describe('圖庫刪除與垃圾桶', () => {
   it('刪除後可以從垃圾桶救回來', async () => {
     const calls = fakeBackend(['a', 'b']);
-    const view = await openGallery(2);
+    await openGallery(2);
 
     fireEvent.click(screen.getByText('提示詞 a'));
     fireEvent.click(screen.getByText('🗑️ 刪除選中'));
@@ -120,7 +122,7 @@ describe('圖庫刪除與垃圾桶', () => {
 
     await screen.findByText('總共 1 張插畫');
     expect(screen.queryByText('提示詞 a')).not.toBeInTheDocument();
-    expect(notifications(view)).toEqual(['success:刪除完成']);
+    expect(notifications()).toEqual(['刪除完成']);
     expect(calls[0]).toEqual([
       'delete_illustrations',
       expect.objectContaining({ imageIds: ['a'], deleteType: 'soft' }),
@@ -147,7 +149,7 @@ describe('圖庫刪除與垃圾桶', () => {
 
     await screen.findByText('總共 1 張插畫');
     expect(screen.getByText('提示詞 b')).toBeInTheDocument();
-    expect(notifications(view)).toEqual(['error:有圖片沒刪掉']);
+    expect(notifications()).toEqual(['有圖片沒刪掉']);
     expect(view.store.getState().visualCreation.selectedImageIds).toEqual(['b']);
   });
 
@@ -176,13 +178,13 @@ describe('圖庫刪除與垃圾桶', () => {
 describe('批次改名', () => {
   it('套用後圖庫顯示新名稱', async () => {
     const calls = fakeBackend(['a']);
-    const view = await openGallery(1);
+    await openGallery(1);
 
     fireEvent.click(screen.getByText('提示詞 a'));
     fireEvent.click(screen.getByText(/電子書排版 \(1\)/));
     fireEvent.click(await screen.findByText(/套用名稱/));
 
-    await waitFor(() => expect(notifications(view)).toEqual(['success:重新命名完成']));
+    await waitFor(() => expect(notifications()).toEqual(['重新命名完成']));
     const [, args] = calls.find(([command]) => command === 'batch_rename_illustrations')!;
     const [{ id, new_name }] = args!.operations as Array<{ id: string; new_name: string }>;
     expect(id).toBe('a');

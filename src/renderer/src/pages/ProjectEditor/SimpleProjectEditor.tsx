@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { fetchProjectById } from '../../store/slices/projectsSlice';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { api } from '../../api';
 import SimpleAIWritingPanel from '../../components/Editor/SimpleAIWritingPanel';
 import { Chapter } from '../../api/models';

@@ -73,7 +73,7 @@ export const createMockTauriCharacter = (overrides: Record<string, unknown> = {}
 
 // === Tauri 命令的可覆寫回應 ===
 //
-// 元件的資料一律走 Tauri invoke（api 層 → enhancedSafeInvoke → invoke），
+// 元件的資料一律走 Tauri invoke（api 層 → safeInvoke → invoke），
 // 所以測試要餵資料給畫面，唯一的入口就是這裡。
 //
 // 用 mockTauriCommand() 覆寫單一命令，afterEach 會自動還原成預設值。
@@ -110,7 +110,13 @@ jest.mock('@tauri-apps/api/core', () => {
     invoke: jest.fn(async (command: string, args?: Record<string, unknown>) => {
       const override = mockCommandOverrides[command];
       if (override) {
-        return override(args);
+        try {
+          return await override(args);
+        } catch (error) {
+          // 真的 Tauri 用純文字拒絕，不是 Error 物件。替身要一樣，
+          // 不然「畫面讀不到失敗原因」這種問題測不出來
+          throw error instanceof Error ? error.message : error;
+        }
       }
 
       switch (command) {

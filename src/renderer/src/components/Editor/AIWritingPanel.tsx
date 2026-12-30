@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Editor, Transforms } from 'slate';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { setCurrentModel, fetchAvailableModels, checkOllamaService, generateTextWithProvider } from '../../store/slices/aiSlice';
 import { api } from '../../api';
 import AIHistoryPanel from '../AI/AIHistoryPanel';

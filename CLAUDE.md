@@ -183,7 +183,7 @@ npm run setup              # Quick project setup
 
 **Scope**: TDD applies **forward only**. New code gets tests first; existing code gets tests only when you touch it. Never retrofit tests across the codebase.
 
-**Baseline (must stay green)**: frontend 69 passed / Rust 122 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
+**Baseline (must stay green)**: frontend 79 passed / Rust 126 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
 
 ```bash
 npm test                                          # jest (unit + integration projects)
@@ -202,7 +202,7 @@ Three ways fake green happens here — all three have already bitten this repo:
 
 ### How to write one that counts
 
-- **Feed data through the Tauri command channel** — `mockTauriCommand('get_all_projects', () => [...])` from `src/__tests__/integration/setup.ts`. Components read via api layer → `enhancedSafeInvoke` → `invoke`. Setting `window.electronAPI` does **nothing** (Electron leftover; only 3 optional-chaining sites remain)
+- **Feed data through the Tauri command channel** — `mockTauriCommand('get_all_projects', () => [...])` from `src/__tests__/integration/setup.ts`. Components read via api layer → `safeInvoke` → `invoke`. Setting `window.electronAPI` does **nothing** (Electron leftover; only 3 optional-chaining sites remain)
 - **Build the store with `createAppStore()`** from `store/store.ts`, never hand-roll a reducer list — the old helper did and silently lost 4 slices
 - **Verify the UI actually looks like that before asserting on it.** The deleted suites passed `isOpen`/`onClose` to a modal that takes no props (it dispatches `closeModal()`), queried a `modal-backdrop` testId that never existed, and drove `ProjectGrid` — a component nothing imports
 - **When a test fails, get evidence before theorizing.** Insert a log and confirm which function actually runs. `validates age range` sat skipped for months because everyone assumed a JS validation path that HTML5 `min`/`max` preempts — submit never dispatches, so `handleSubmit` never runs

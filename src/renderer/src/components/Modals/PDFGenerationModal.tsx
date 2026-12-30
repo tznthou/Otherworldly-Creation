@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
-import { addNotification } from '../../store/slices/uiSlice';
+import { addNotification } from '../../store/slices/notificationSlice';
 import { api } from '../../api';
 import type { PDFGenerationOptions, PageSizeType, PDFResult } from '../../api/models';
 import { Icon } from '../UI/Icon';

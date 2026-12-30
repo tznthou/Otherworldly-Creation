@@ -669,6 +669,55 @@ mod backup_tests {
         assert_eq!(contents(&t.live), ["原稿"]);
     }
 
+    /// 別的程式只是短暫占用時，等它放開就好，不該直接報錯
+    #[test]
+    fn copy_waits_for_a_short_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("busy.db");
+        let blocker = Connection::open(&path).unwrap();
+        blocker.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES (7); BEGIN EXCLUSIVE").unwrap();
+        let source = Connection::open(&path).unwrap();
+        source.busy_timeout(Duration::ZERO).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            blocker.execute_batch("ROLLBACK").unwrap();
+        });
+
+        let mut dest = Connection::open_in_memory().unwrap();
+        copy_database(&source, &mut dest, 100).unwrap();
+        release.join().unwrap();
+        assert_eq!(dest.query_row("SELECT x FROM t", [], |r| r.get::<_, i64>(0)).unwrap(), 7);
+    }
+
+    /// 蓋掉舊備份時，旁邊殘留的 -wal 會被 SQLite 套到新備份上，內容就錯了
+    #[test]
+    fn replacing_a_backup_clears_its_leftover_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.db");
+        let dest = dir.path().join("backup.db");
+        drop(open_db_with_uncheckpointed_rows(&source, 1));
+        for suffix in ["-wal", "-shm"] {
+            fs::write(sidecar_path(&dest, suffix), "殘留").unwrap();
+        }
+
+        backup_db_file(&source, &dest).unwrap();
+
+        for suffix in ["-wal", "-shm"] {
+            assert!(!sidecar_path(&dest, suffix).exists(), "{} 還在", suffix);
+        }
+    }
+
+    #[test]
+    fn zero_limit_means_unlimited() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.db");
+        drop(open_db_with_uncheckpointed_rows(&source, 1));
+
+        let backup = create_backup_in_dir(&source, dir.path(), "20260101-000000", Some(0)).unwrap();
+
+        assert!(backup.is_file(), "剛建好的備份不能被自己的輪替刪掉");
+    }
+
     #[test]
     fn safety_copies_are_limited_and_survive_daily_rotation() {
         let dir = tempfile::tempdir().unwrap();

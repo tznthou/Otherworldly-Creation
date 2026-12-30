@@ -9,8 +9,8 @@ import type {
 } from './models';
 import type { BatchRequest } from '../types/illustration';
 import type { Descendant } from 'slate';
-import { measureAsyncFunction, performanceLogger } from '../utils/performanceLogger';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { measureAsyncFunction } from '../utils/performanceLogger';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { createLogger } from '../utils/logger';
 
 // 創建模組專用 logger
@@ -40,235 +40,38 @@ interface TauriChapter {
   updated_at: string;
 }
 
-// 動態導入 Tauri API
-type TauriInvokeFunction = <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-let tauriInvoke: TauriInvokeFunction | null = null;
+// Tauri 用純文字（或純物件）拒絕，畫面各處卻是照 Error 在讀，原因就這樣不見了。
+// 統一在這裡轉成 Error；toString 不帶 "Error:" 前綴，直接印給使用者看也讀得順。
+class BackendError extends Error {
+  constructor(reason: unknown) {
+    const message = typeof reason === 'object' && reason !== null && 'message' in reason
+      ? String(reason.message)
+      : String(reason);
+    super(message);
+    this.name = 'BackendError';
+  }
 
-const waitForTauri = (): Promise<void> => {
-  return new Promise((resolve) => {
-    let attempts = 0;
-    const maxAttempts = 100; // 最多等待 10 秒
-    
-    const checkTauri = () => {
-      attempts++;
-      
-      // 檢查 Tauri API 是否可用
-      if (typeof window !== 'undefined') {
-        // 檢查各種可能的 Tauri API
-        if (window.__TAURI_INVOKE__ || 
-            (window.__TAURI__ && window.__TAURI__.invoke) ||
-            (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke)) {
-          log.debug('Tauri API detected after attempts', { attempts });
-          resolve();
-          return;
-        }
-        
-        // 在開發模式中，也嘗試檢查是否能動態載入
-        if (attempts === 1) {
-          try {
-            import('@tauri-apps/api/core').then(() => {
-              log.debug('Tauri API module available');
-              resolve();
-            }).catch(() => {
-              // 繼續等待
-              if (attempts < maxAttempts) {
-                setTimeout(checkTauri, 100);
-              } else {
-                log.warn('Tauri API not available after waiting, proceeding anyway');
-                resolve(); // 不拒絕，讓後續代碼處理
-              }
-            });
-            return;
-          } catch {
-            // 繼續等待
-          }
-        }
-      }
-      
-      if (attempts < maxAttempts) {
-        setTimeout(checkTauri, 100);
-      } else {
-        log.warn('Tauri API not detected after maximum attempts, proceeding anyway');
-        resolve(); // 不拒絕，讓後續代碼處理
-      }
-    };
-    
-    checkTauri();
+  override toString() {
+    return this.message;
+  }
+}
+
+// 失敗就是失敗，不拿空資料頂替：「讀不到章節」顯示成「沒有章節」會讓人以為稿子不見了
+const safeInvoke = async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> =>
+  measureAsyncFunction(`tauri_${command}`, 'api', async () => {
+    try {
+      return await invoke<T>(command, args ?? {});
+    } catch (error) {
+      log.error('Tauri command failed', { command, error });
+      throw error instanceof Error ? error : new BackendError(error);
+    }
   });
-};
-
-const loadTauriAPI = async (): Promise<TauriInvokeFunction> => {
-  if (tauriInvoke) return tauriInvoke;
-  
-  // 等待 Tauri 初始化
-  await waitForTauri();
-  
-  try {
-    // 檢查全域對象是否存在（優先檢查）
-    if (typeof window !== 'undefined') {
-      // Tauri v2 的標準方式
-      if (window.__TAURI_INVOKE__) {
-        log.debug('使用 window.__TAURI_INVOKE__');
-        tauriInvoke = window.__TAURI_INVOKE__ as TauriInvokeFunction;
-        return window.__TAURI_INVOKE__ as TauriInvokeFunction;
-      }
-      
-      // 嘗試從 __TAURI__ 對象獲取
-      if (window.__TAURI__ && window.__TAURI__.invoke) {
-        log.debug('使用 window.__TAURI__.invoke');
-        tauriInvoke = window.__TAURI__.invoke as TauriInvokeFunction;
-        return window.__TAURI__.invoke as TauriInvokeFunction;
-      }
-    }
-    
-    // 最後嘗試動態導入
-    log.debug('嘗試動態導入 @tauri-apps/api/core');
-    const { invoke } = await import('@tauri-apps/api/core');
-    tauriInvoke = invoke as TauriInvokeFunction;
-    return invoke as TauriInvokeFunction;
-  } catch (_error) {
-    log.warn('無法載入 Tauri API:', _error);
-    throw new Error('無法找到 Tauri invoke 函數 - 請確保在 Tauri 環境中運行');
-  }
-};
-
-// 安全的 invoke 函數 - 使用標準 Tauri API 並整合性能監控
-const safeInvoke = async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> => {
-  return measureAsyncFunction(
-    `tauri_${command}`,
-    'api',
-    async () => {
-      try {
-        log.debug('調用 Tauri 命令', { command, args });
-        
-        const invoke = await loadTauriAPI();
-        if (!invoke) {
-          const errorMsg = 'Tauri invoke 函數不可用 - 可能不在 Tauri 環境中運行';
-          log.error(errorMsg);
-          throw new Error(errorMsg);
-        }
-        
-        // 使用獲取到的 invoke 函數，確保參數格式正確
-        const invokeArgs = args || {};
-        const result = await invoke<T>(command, invokeArgs);
-        
-        log.debug('Tauri 命令成功', { command, result });
-        
-        // 記錄 API 調用成功
-        performanceLogger.log('api', `tauri_${command}_success`, {
-          metadata: { command, success: true }
-        });
-        
-        return result as T;
-        
-      } catch (_error) {
-        log.error('Tauri command failed', { command, error: _error });
-        
-        // 記錄 API 調用失敗
-        performanceLogger.log('api', `tauri_${command}_error`, {
-          severity: 'error',
-          metadata: { command, error: _error instanceof Error ? _error.message : String(_error) }
-        });
-        
-        // 特別處理 callbackId 相關錯誤
-        if (_error && typeof _error === 'object' && 'message' in _error && typeof _error.message === 'string' && _error.message.includes('callbackId')) {
-          log.error('檢測到 Tauri 回調錯誤，可能是版本不匹配問題');
-          throw new Error(`Tauri 回調機制錯誤 - 命令: ${command}`);
-        }
-        
-        // 提供更詳細的錯誤信息
-        if (_error && typeof _error === 'object' && 'message' in _error && typeof _error.message === 'string' && _error.message.includes('not available')) {
-          throw new Error(`Tauri 命令 ${command} 不可用 - 請確保在 Tauri 環境中運行`);
-        }
-        
-        throw _error;
-      }
-    }
-  );
-};
-
-// 臨時的模擬資料回退
-const createFallbackData = (commandName: string) => {
-  log.warn('使用模擬資料回退', { commandName });
-  
-  switch (commandName) {
-    case 'get_all_projects':
-      log.error('get_all_projects fallback 被觸發 - 這表示 Tauri API 連接有問題');
-      throw new Error('Tauri API 連接失敗，無法獲取專案資料');
-    case 'get_all_settings':
-      return Promise.resolve([]);
-    case 'check_ollama_service':
-      return Promise.resolve(false);
-    case 'get_service_status':
-      return Promise.resolve({
-        service: { available: false, error: 'Tauri API 不可用' },
-        models: { count: 0, list: [] },
-        last_checked: new Date().toISOString()
-      });
-    case 'list_models':
-      return Promise.resolve([]);
-    case 'get_models_info':
-      return Promise.resolve({ success: false, models: [], error: 'Tauri API 不可用' });
-    case 'get_chapters_by_project_id':
-      return Promise.resolve([]);
-    case 'get_characters_by_project_id':
-      return Promise.resolve([]);
-    default:
-      log.warn('命令沒有模擬資料，返回空結果', { commandName });
-      return Promise.resolve(null);
-  }
-};
-
-// 增強的 safeInvoke，在開發模式下提供回退並整合性能監控
-const enhancedSafeInvoke = async <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> => {
-  return measureAsyncFunction(
-    `enhanced_tauri_${command}`,
-    'api',
-    async () => {
-      try {
-        const result = await safeInvoke(command, args);
-        log.debug('✅ Tauri 命令成功', { command, result });
-        return result as T;
-      } catch (_error) {
-        log.error('❌ enhancedSafeInvoke 錯誤', { command, error: _error });
-        
-        // 特別處理 callbackId 相關錯誤
-        if (_error && typeof _error === 'object' && 'message' in _error && typeof _error.message === 'string' && (
-          _error.message.includes('callbackId') || 
-          _error.message.includes('undefined is not an object')
-        )) {
-          log.warn('檢測到 Tauri 回調機制錯誤，使用模擬資料', { command });
-          performanceLogger.log('api', `tauri_fallback_${command}`, {
-            severity: 'warning',
-            metadata: { command, reason: 'callback_error' }
-          });
-          return createFallbackData(command) as T;
-        }
-        
-        // 在開發模式下，如果是特定的命令錯誤，提供模擬資料
-        if (_error && typeof _error === 'object' && 'message' in _error && typeof _error.message === 'string' && (
-          _error.message.includes('不可用') || 
-          _error.message.includes('not available') ||
-          _error.message.includes('無法找到 Tauri invoke')
-        )) {
-          log.warn('Tauri 命令失敗，嘗試使用模擬資料', { command });
-          performanceLogger.log('api', `tauri_fallback_${command}`, {
-            severity: 'warning',
-            metadata: { command, reason: 'api_unavailable' }
-          });
-          return createFallbackData(command) as T;
-        }
-        throw _error;
-      }
-    }
-  );
-};
 
 // Tauri API 實現
 export const tauriAPI: API = {
   projects: {
     getAll: async () => {
-      const projects = await enhancedSafeInvoke<TauriProject[]>('get_all_projects');
+      const projects = await safeInvoke<TauriProject[]>('get_all_projects');
       
       // 檢查返回值是否為有效陣列
       if (!Array.isArray(projects)) {
@@ -669,10 +472,10 @@ export const tauriAPI: API = {
   },
 
   ai: {
-    checkOllamaService: () => enhancedSafeInvoke('check_ollama_service'),
-    getServiceStatus: () => enhancedSafeInvoke('get_service_status'),
-    listModels: () => enhancedSafeInvoke('list_models'),
-    getModelsInfo: () => enhancedSafeInvoke('get_models_info'),
+    checkOllamaService: () => safeInvoke('check_ollama_service'),
+    getServiceStatus: () => safeInvoke('get_service_status'),
+    listModels: () => safeInvoke('list_models'),
+    getModelsInfo: () => safeInvoke('get_models_info'),
     checkModelAvailability: (modelName) => safeInvoke('check_model_availability', { modelName }),
     generateText: (prompt, model, params) => safeInvoke('generate_text', { prompt, model, params }),
     generateWithContext: (projectId, chapterId, position, model, params, language) => {
@@ -733,7 +536,7 @@ export const tauriAPI: API = {
 
   settings: {
     get: async (key) => {
-      const value = await enhancedSafeInvoke('get_setting', { key });
+      const value = await safeInvoke('get_setting', { key });
       // Tauri 後端返回字串，需要嘗試解析 JSON
       if (value && typeof value === 'string') {
         try {
@@ -754,7 +557,7 @@ export const tauriAPI: API = {
         key: string;
         value: string;
       }
-      const settingsArray = await enhancedSafeInvoke<TauriSettingEntry[]>('get_all_settings');
+      const settingsArray = await safeInvoke<TauriSettingEntry[]>('get_all_settings');
       // 將 SettingEntry[] 轉換為物件格式
       const settings: Record<string, unknown> = {};
       for (const entry of settingsArray || []) {
