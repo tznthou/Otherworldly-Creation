@@ -175,7 +175,7 @@ fn write_order(conn: &mut Connection, project_id: &str, chapter_ids: &[String]) 
         .and_then(|mut stmt| stmt.query_map([project_id], |row| row.get(0))?.collect())
         .map_err(failed)?;
     let asked: HashSet<String> = chapter_ids.iter().cloned().collect();
-    if asked != in_book || asked.len() != chapter_ids.len() || asked.is_empty() {
+    if asked != in_book || asked.len() != chapter_ids.len() {
         return Err("章節清單和資料庫裡的不一樣，請重新打開這本書再排".to_string());
     }
     for (index, id) in chapter_ids.iter().enumerate() {
@@ -314,6 +314,19 @@ mod tests {
             assert!(write_order(&mut conn, "p", &ids(wrong)).is_err(), "應拒絕 {:?}", wrong);
             assert_eq!(order(&conn), before, "{:?} 被拒絕後順序卻變了", wrong);
         }
+    }
+
+    #[test]
+    fn a_failure_halfway_leaves_the_old_order() {
+        let mut conn = three_chapters();
+        conn.execute_batch(
+            "CREATE TRIGGER full BEFORE UPDATE ON chapters WHEN NEW.id = 'b' BEGIN SELECT RAISE(ABORT, '磁碟滿了'); END;",
+        )
+        .unwrap();
+        let before = order(&conn);
+        let error = write_order(&mut conn, "p", &ids(&["c", "a", "b"])).unwrap_err();
+        assert!(error.contains("磁碟滿了"), "{error}");
+        assert_eq!(order(&conn), before);
     }
 
     #[test]
