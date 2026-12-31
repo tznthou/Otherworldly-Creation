@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> 新 session 開始前，先讀取 `.claude/RESUME.md`
+> 新 session 開始前，先讀自動記憶目錄裡的 `RESUME.md`（`MEMORY.md` 第一條）。專案內的 `.claude/RESUME.md` 是舊檔，不代表現況
 
 ## 📐 動工前必讀
 
