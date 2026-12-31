@@ -120,8 +120,11 @@ pub fn move_file_safe(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
         }
         .into());
     }
-    std::fs::remove_file(from)?;
-    Ok(())
+    // 來源刪不掉（例如 Windows 上被別的程式開著）就不算搬成，留下複本會擋住下一次
+    std::fs::remove_file(from).map_err(|e| {
+        let _ = std::fs::remove_file(to);
+        format!("搬移檔案失敗，來源刪不掉: {}", e).into()
+    })
 }
 
 #[cfg(test)]
@@ -219,6 +222,27 @@ mod tests {
         assert!(moved.is_err());
         assert_eq!(std::fs::read(&from).unwrap(), b"image");
         assert!(!locked.join("b.jpg").exists());
+    }
+
+    /// 來源刪不掉就不算搬成。留下複本的話，下次會說「已有同名檔案」，永遠搬不了
+    #[cfg(unix)]
+    #[test]
+    fn a_source_that_cannot_be_removed_leaves_no_copy_behind() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (locked, to) = (dir.path().join("locked"), dir.path().join("b.jpg"));
+        let from = locked.join("a.jpg");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(&from, b"image").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        let moved = move_file_safe(&from, &to);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(moved.is_err());
+        assert!(!to.exists());
+        move_file_safe(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"image");
     }
 
     #[test]

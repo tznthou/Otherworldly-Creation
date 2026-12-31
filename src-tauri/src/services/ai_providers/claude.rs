@@ -13,6 +13,7 @@ use super::security::validate;
 use super::story_text::{story_text, Ending};
 use crate::services::http;
 
+pub(super) const OFFICIAL: &str = "https://api.anthropic.com/v1";
 const TIMEOUT: Duration = Duration::from_secs(180);
 /// Claude 的創意度上限比其他家低
 const MAX_TEMPERATURE: f64 = 1.0;
@@ -91,7 +92,7 @@ impl ClaudeProvider {
     pub fn new(config: &ProviderConfig) -> Result<Self> {
         Ok(Self {
             api_key: config.required_key("Claude")?,
-            endpoint: config.address("https://api.anthropic.com/v1"),
+            endpoint: config.address(OFFICIAL),
             client: http::client(TIMEOUT).map_err(|e| anyhow!(e))?,
         })
     }

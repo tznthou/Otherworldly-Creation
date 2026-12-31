@@ -1,13 +1,12 @@
 use std::path::{Path, PathBuf};
 use rusqlite::Connection;
+use super::recovery::restore_unopened;
 use crate::database::backup::{
-    backup_db_file, backup_dir_for_db, check_integrity, create_backup_in_dir, restore_into, sidecar_path,
+    backup_db_file, backup_dir_for_db, check_integrity, create_backup_in_dir, restore_into, sidecar_path, PreviousData,
 };
 use crate::database::connection::get_db_path;
-use crate::services::key_store::{
-    drop_missing_markers, has_table, move_plaintext_secrets, service_addresses, system_store,
-    withhold_keys_from_new_addresses, Prefer, SecretStore,
-};
+use crate::database::{get_db, init_database};
+use crate::services::key_store::{has_table, settle_backup_keys, system_store, RestoredKeys};
 
 /// 手動備份到使用者選的位置
 #[tauri::command]
@@ -56,60 +55,53 @@ pub async fn create_auto_backup(
 pub struct RestoreResult {
     /// 還原前的資料放在哪，選錯檔案時還救得回來
     pub safety_copy: String,
+    /// 那一份檢查過，可以拿來再還原。原本的資料庫壞掉或打不開時沒辦法保證
+    pub can_restore_again: bool,
     /// 備份裡不帶金鑰，這台電腦也沒有的，要請使用者重新輸入
     pub keys_to_reenter: Vec<String>,
-    /// 備份裡的連線位址和還原前不同，金鑰沒有跟著沿用的服務
-    pub address_changed: Vec<String>,
+    /// 同上，而且連到自訂的位址，要先請使用者確認位址
+    pub addresses_to_check: Vec<String>,
 }
 
-/// 舊備份可能帶著明文金鑰，還原後立刻搬進鑰匙圈
-fn settle_restored_secrets(conn: &Connection, store: &dyn SecretStore) -> Vec<String> {
-    match move_plaintext_secrets(conn, store, Prefer::Keychain) {
-        Ok(report) => report
-            .failed
-            .iter()
-            .for_each(|e| log::warn!("備份裡的金鑰還沒搬進鑰匙圈，下次啟動再試。{}", e)),
-        Err(e) => log::warn!("檢查備份裡的金鑰失敗: {}", e),
+impl RestoreResult {
+    /// 資料已經換上去了，把備份自己帶著的金鑰收進鑰匙圈，整理成要告訴使用者的事
+    pub(super) fn finish(live: &rusqlite::Connection, previous: PreviousData, mut keys: RestoredKeys) -> Self {
+        keys.put_away(live, system_store());
+        Self {
+            safety_copy: previous.path.to_string_lossy().to_string(),
+            can_restore_again: previous.can_restore_again,
+            keys_to_reenter: keys.to_reenter,
+            addresses_to_check: keys.to_check,
+        }
     }
-    drop_missing_markers(conn, store).unwrap_or_else(|e| {
-        log::warn!("無法確認鑰匙圈裡有沒有金鑰: {}", e);
-        Vec::new()
-    })
 }
 
-/// 從備份還原
+/// 從備份還原。資料庫開得起來就寫進使用中的連線，打不開就換掉檔案
 #[tauri::command]
 pub async fn restore_database(path: String) -> Result<RestoreResult, String> {
     let db_path = get_db_path().map_err(|e| e.to_string())?;
-    let db = crate::database::get_db().map_err(|e| e.to_string())?;
+    // 還原前的那份用時間命名，同名的不會蓋掉，所以要細到毫秒
+    let now = || chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
+    // 沒打開的話先再試一次。原因已經排除，檔案就是好的，不必換掉
+    if let Err(error) = init_database() {
+        return restore_unopened(&error, &db_path, Path::new(&path), &now());
+    }
+    let db = get_db().map_err(|e| e.to_string())?;
     let mut live = db
         .lock()
         .map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
 
-    let addresses = service_addresses(&live)?;
-    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let safety = restore_into(
+    let (previous, keys) = restore_into(
         &mut live,
         &db_path,
         Path::new(&path),
         &backup_dir_for_db(&db_path),
-        &timestamp,
+        &now(),
+        |backup| settle_backup_keys(backup, system_store()),
     )?;
 
-    log::info!("資料庫已從備份還原: {}，還原前的資料在 {}", path, safety.display());
-    let keys_to_reenter = settle_restored_secrets(&live, system_store());
-    let address_changed = withhold_keys_from_new_addresses(&live, &addresses).map_err(|e| {
-        format!(
-            "資料已還原，但無法確認備份裡的服務位址。使用 AI 功能之前，請先到 AI 設定檢查每個服務的位址。還原前的資料在 {}。原因：{}",
-            safety.display(),
-            e
-        )
-    })?;
-    Ok(RestoreResult {
-        safety_copy: safety.to_string_lossy().to_string(),
-        keys_to_reenter,
-        address_changed,
-    })
+    log::info!("資料庫已從備份還原: {}，還原前的資料在 {}", path, previous.path.display());
+    Ok(RestoreResult::finish(&live, previous, keys))
 }
 
 const REQUIRED_TABLES: [&str; 5] = ["projects", "chapters", "characters", "character_relationships", "settings"];

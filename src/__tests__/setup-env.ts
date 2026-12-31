@@ -147,6 +147,7 @@ Object.defineProperty(window, 'webkitAudioContext', {
 Object.defineProperty(window, '__TAURI_INTERNALS__', {
   writable: true,
   value: {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
     transformCallback: jest.fn((callback?: (payload: unknown) => void) => {
       const id = Math.floor(Math.random() * 1_000_000);
       if (callback) {
@@ -157,6 +158,12 @@ Object.defineProperty(window, '__TAURI_INTERNALS__', {
     invoke: jest.fn().mockResolvedValue(null),
     convertFileSrc: jest.fn((path: string) => `asset://localhost/${path}`),
   },
+});
+
+// 停止監聽視窗事件時會用到，例如 onCloseRequested
+Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', {
+  writable: true,
+  value: { unregisterListener: jest.fn() },
 });
 
 // === @tauri-apps/plugin-store ===

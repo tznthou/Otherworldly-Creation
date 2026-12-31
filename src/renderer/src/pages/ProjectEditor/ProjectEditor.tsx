@@ -30,6 +30,7 @@ import { OperationStatus } from '../../components/UI/StatusIndicator';
 import { SimpleProgressBar } from '../../components/UI/ProgressIndicator';
 import { MiniErrorFallback } from '../../components/UI/ErrorFallback';
 import { PROJECT_TYPES } from '../../types/template';
+import ReadFailure from '../../components/UI/ReadFailure';
 
 const ProjectEditorContent: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -49,6 +50,8 @@ const ProjectEditorContent: React.FC = () => {
   const position = useAppSelector(selectCurrentPosition);
   const [showAIPanel, setShowAIPanel] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [currentEditor, setCurrentEditor] = useState<Editor | undefined>(undefined); // 新增：存儲當前編輯器實例
   
   // 編輯器統計數據
@@ -85,6 +88,8 @@ const ProjectEditorContent: React.FC = () => {
 
   // 載入專案和章節資料
   useEffect(() => {
+    let isCurrent = true;
+    setLoadFailure(null);
     const loadProjectData = async () => {
       if (!id) return;
       
@@ -100,16 +105,13 @@ const ProjectEditorContent: React.FC = () => {
         setLoadingProgress(100);
       } catch (error) {
         ErrorHandler.handleDatabaseError(error, { projectId: id });
-        notification.error('載入失敗', '無法載入專案資料，請重試');
-        
-        // 如果載入失敗，返回首頁
-        setTimeout(() => navigate('/'), 3000);
+        if (isCurrent) setLoadFailure((error as Error).message);
       }
     };
 
     loadProjectData();
-    // 移除 notification 依賴項，避免因為 notification 對象變化導致重複載入
-  }, [id, dispatch, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { isCurrent = false; };
+  }, [id, dispatch, attempt]);
 
   useEffect(() => {
     if (currentChapter || chapters.length === 0) return;
@@ -160,7 +162,17 @@ const ProjectEditorContent: React.FC = () => {
     dispatch(openModal('characterAnalysis'));
   }, [dispatch]);
 
-  if (loading) {
+  if (loadFailure !== null) {
+    return (
+      <div className="mx-auto max-w-2xl p-8">
+        <ReadFailure title="讀不到這本書" reason={loadFailure} onRetry={() => setAttempt(n => n + 1)}>
+          <button type="button" className="btn-secondary" onClick={() => navigate('/')}>回專案總覽</button>
+        </ReadFailure>
+      </div>
+    );
+  }
+
+  if (loading || !currentProject) {
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center max-w-md">
@@ -182,16 +194,6 @@ const ProjectEditorContent: React.FC = () => {
           />
         </div>
       </div>
-    );
-  }
-
-  if (!currentProject) {
-    return (
-      <MiniErrorFallback
-        error={new Error('專案不存在或載入失敗')}
-        resetError={() => navigate('/')}
-        title="專案不存在"
-      />
     );
   }
 

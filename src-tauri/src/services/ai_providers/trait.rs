@@ -2,6 +2,7 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 
 use super::{claude, gemini, ollama, openai, openrouter};
+use crate::services::http::site_of;
 
 /// AI 生成參數
 #[derive(Debug, Clone)]
@@ -92,6 +93,24 @@ pub trait AIProvider: Send + Sync {
 
 pub const SUPPORTED_PROVIDERS: [&str; 5] = ["ollama", "openai", "gemini", "claude", "openrouter"];
 
+fn official_address(provider_type: &str) -> &str {
+    match provider_type {
+        "ollama" => ollama::OFFICIAL,
+        "openai" => openai::OFFICIAL,
+        "gemini" => gemini::OFFICIAL,
+        "claude" => claude::OFFICIAL,
+        "openrouter" => openrouter::OFFICIAL,
+        // 不支援的服務連不出去，名稱本身就夠分辨
+        other => other,
+    }
+}
+
+/// 金鑰會送去哪裡，不含路徑。沒有填位址的，就是那個服務的官方位址
+pub fn destination(provider_type: &str, endpoint: Option<&str>) -> String {
+    let typed = endpoint.map(str::trim).filter(|text| !text.is_empty());
+    site_of(typed.unwrap_or_else(|| official_address(provider_type)))
+}
+
 pub fn create_provider(config: &ProviderConfig) -> Result<Box<dyn AIProvider>> {
     Ok(match config.provider_type.as_str() {
         "ollama" => Box::new(ollama::OllamaProvider::new(config)?),
@@ -137,6 +156,21 @@ mod tests {
         }
         for model in ["gpt-4o", "gemini-1.5-pro", "claude-haiku-4-5", "claude-3-opus", "llama3.2", "gemma3"] {
             assert_eq!(length_limit(model, 600), 600, "{}", model);
+        }
+    }
+
+    /// 金鑰的帳號名稱靠這個分辨是給誰的，寫錯就會把一家的金鑰給另一家
+    #[test]
+    fn each_service_has_its_own_destination() {
+        for (provider_type, official) in [
+            ("ollama", "http://127.0.0.1:11434"),
+            ("openai", "https://api.openai.com"),
+            ("gemini", "https://generativelanguage.googleapis.com"),
+            ("claude", "https://api.anthropic.com"),
+            ("openrouter", "https://openrouter.ai"),
+        ] {
+            assert_eq!(destination(provider_type, None), official);
+            assert_eq!(destination(provider_type, Some("https://mine.example/v1")), "https://mine.example");
         }
     }
 

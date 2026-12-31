@@ -1,9 +1,13 @@
 import api from '../api';
 import { SettingsService } from './settingsService';
+import { store } from '../store/store';
+import { addNotification, removeNotification } from '../store/slices/notificationSlice';
 import { createLogger } from '../utils/logger';
 
 // 創建模組專用 logger
 const log = createLogger('autoBackupService');
+
+const FAILURE_NOTICE = 'auto-backup-failed';
 
 export interface AutoBackupStatus {
   enabled: boolean;
@@ -15,6 +19,8 @@ export interface AutoBackupStatus {
 
 class AutoBackupServiceClass {
   private intervalId: NodeJS.Timeout | null = null;
+  /** 通知裡說過的失敗原因。同一個只說一次，不然每個間隔都會多一則；手動備份的失敗當場就看得到，不算 */
+  private toldReason: string | null = null;
   private status: AutoBackupStatus = {
     enabled: false,
     lastBackup: null,
@@ -122,6 +128,11 @@ class AutoBackupServiceClass {
     return { path, intervalHours: backupInterval };
   }
 
+  private forgetFailure(): void {
+    this.toldReason = null;
+    store.dispatch(removeNotification(FAILURE_NOTICE));
+  }
+
   /**
    * 執行自動備份
    */
@@ -140,20 +151,28 @@ class AutoBackupServiceClass {
         backupCount: this.status.backupCount + 1,
         error: null,
       });
+      this.forgetFailure();
 
       this.saveBackupHistory();
 
       log.debug(`自動備份完成: ${path}`);
     } catch (error) {
       log.error('自動備份失敗:', error);
+      const reason = error instanceof Error ? error.message : '自動備份失敗';
 
-      this.updateStatus({
-        error: error instanceof Error ? error.message : '自動備份失敗',
-      });
+      if (this.toldReason !== reason) {
+        store.dispatch(removeNotification(FAILURE_NOTICE));
+        store.dispatch(addNotification({
+          id: FAILURE_NOTICE,
+          type: 'error',
+          title: '自動備份沒有成功',
+          message: `原因：${reason}。\n最近寫的還沒有備份，請到「設定 → 備份」處理。`,
+          duration: 0,
+        }));
+        this.toldReason = reason;
+      }
 
-      // 通知用戶備份失敗
-      // TODO: 實現跨平台通知系統
-      log.error('自動備份失敗 - 請檢查應用程式狀態或手動創建備份');
+      this.updateStatus({ error: reason });
     }
   }
 
@@ -169,6 +188,7 @@ class AutoBackupServiceClass {
         backupCount: this.status.backupCount + 1,
         error: null,
       });
+      this.forgetFailure();
 
       this.saveBackupHistory();
 
@@ -349,6 +369,7 @@ class AutoBackupServiceClass {
    */
   destroy(): void {
     this.stopAutoBackup();
+    this.toldReason = null;
     this.listeners = [];
     this.status = {
       enabled: false,

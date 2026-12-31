@@ -5,11 +5,12 @@ import { BrowserRouter as Router, Routes, Route, useNavigate } from 'react-route
 import { store } from './store/store';
 import { useAppDispatch } from './hooks/redux';
 import { useSettings } from './hooks/useSettings';
-import { useSaveBeforeClose } from './hooks/useSaveBeforeClose';
 import { connectAI } from './store/slices/aiSlice';
 import { fetchProjects } from './store/slices/projectsSlice';
 import { AutoBackupService } from './services/autoBackupService';
 import { ignoreDroppedFiles } from './utils/ignoreDroppedFiles';
+import RestoreGate from './components/Startup/RestoreGate';
+import StartupGate from './components/Startup/StartupGate';
 import Layout from './components/Layout/Layout';
 import Dashboard from './pages/Dashboard/Dashboard';
 import ModalContainer from './components/UI/ModalContainer';
@@ -54,11 +55,8 @@ const NotFound: React.FC = () => {
 const App: React.FC = () => {
   const dispatch = useAppDispatch();
   useSettings();
-  useSaveBeforeClose();
 
   useEffect(() => {
-    document.getElementById('loading')?.remove();
-
     dispatch(fetchProjects());
     dispatch(connectAI()).unwrap().catch(error => log.warn('AI 服務沒有載入', error));
     AutoBackupService.initialize().catch(error => log.error('自動備份沒有啟動', error));
@@ -88,6 +86,10 @@ const App: React.FC = () => {
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <Provider store={store}>
-    <App />
+    <RestoreGate>
+      <StartupGate>
+        <App />
+      </StartupGate>
+    </RestoreGate>
   </Provider>
 );

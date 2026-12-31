@@ -24,6 +24,7 @@ interface ProjectsState {
   projects: Project[];
   currentProject: Project | null;
   loading: boolean;
+  /** 讀不到清單的原因。這時 projects 是空的，不代表沒有書 */
   error: string | null;
 }
 
@@ -104,6 +105,7 @@ const projectsSlice = createSlice({
       })
       .addCase(fetchProjects.fulfilled, (state, action) => {
         state.loading = false;
+        state.error = null;
         state.projects = action.payload;
       })
       .addCase(fetchProjects.rejected, (state, action) => {
@@ -114,15 +116,13 @@ const projectsSlice = createSlice({
       // createProject
       .addCase(createProject.pending, (state) => {
         state.loading = true;
-        state.error = null;
       })
       .addCase(createProject.fulfilled, (state, action) => {
         state.loading = false;
         state.projects.unshift(action.payload);
       })
-      .addCase(createProject.rejected, (state, action) => {
+      .addCase(createProject.rejected, (state) => {
         state.loading = false;
-        state.error = action.error.message || '創建專案失敗';
       })
       
       // updateProject

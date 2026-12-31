@@ -14,6 +14,8 @@ import { mockTauriCommand } from '../setup';
 import { AutoBackupService } from '../../../renderer/src/services/autoBackupService';
 import { SettingsService } from '../../../renderer/src/services/settingsService';
 import type { AppSettings } from '../../../renderer/src/store/slices/settingsSlice';
+import { store } from '../../../renderer/src/store/store';
+import { clearNotifications } from '../../../renderer/src/store/slices/notificationSlice';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -165,6 +167,64 @@ describe('自動備份', () => {
     expect(status.error).toContain('磁碟空間不足');
     expect(status.lastBackup).toBeNull();
     expect(status.enabled).toBe(true);
+  });
+
+  // 只寫在設定頁的狀態列等於沒說：使用者以為每天都有備份，等到要用才發現沒有
+  it('備份失敗要跳出通知，同一個原因只說一次，換了原因要再說，好了就收起來', async () => {
+    const said = () => store.getState().notification.notifications;
+    const failBecause = (reason: string) => mockTauriCommand('create_auto_backup', () => { throw new Error(reason); });
+    store.dispatch(clearNotifications());
+    failBecause('磁碟空間不足');
+    stubBackupSettings({ backupInterval: 1 });
+
+    await AutoBackupService.initialize();
+    expect(said()).toHaveLength(1);
+    expect(said()[0]).toMatchObject({ type: 'error', title: '自動備份沒有成功', duration: 0 });
+    expect(said()[0].message).toContain('磁碟空間不足');
+
+    store.dispatch(clearNotifications());
+    await jest.advanceTimersByTimeAsync(3 * HOUR_MS);
+    expect(said()).toHaveLength(0);
+
+    failBecause('資料庫內容已經損壞');
+    await jest.advanceTimersByTimeAsync(1 * HOUR_MS);
+    expect(said()).toHaveLength(1);
+    expect(said()[0].message).toContain('資料庫內容已經損壞');
+
+    failBecause('磁碟空間不足');
+    await jest.advanceTimersByTimeAsync(1 * HOUR_MS);
+    expect(said().map(n => n.message)).toEqual([expect.stringContaining('磁碟空間不足')]);
+
+    captureBackupCalls();
+    await jest.advanceTimersByTimeAsync(1 * HOUR_MS);
+    expect(said()).toHaveLength(0);
+
+    failBecause('磁碟空間不足');
+    await jest.advanceTimersByTimeAsync(1 * HOUR_MS);
+    expect(said()).toHaveLength(1);
+
+    captureBackupCalls();
+    await AutoBackupService.triggerManualBackup();
+    expect(said()).toHaveLength(0);
+
+    failBecause('磁碟空間不足');
+    await jest.advanceTimersByTimeAsync(1 * HOUR_MS);
+    expect(said()).toHaveLength(1);
+  });
+
+  it('中間手動備份失敗過，自動備份換了原因照樣要說', async () => {
+    const said = () => store.getState().notification.notifications;
+    const failBecause = (reason: string) => mockTauriCommand('create_auto_backup', () => { throw new Error(reason); });
+    store.dispatch(clearNotifications());
+    failBecause('磁碟空間不足');
+    stubBackupSettings({ backupInterval: 1 });
+    await AutoBackupService.initialize();
+
+    failBecause('資料庫內容已經損壞');
+    await expect(AutoBackupService.triggerManualBackup()).rejects.toThrow('資料庫內容已經損壞');
+    await jest.advanceTimersByTimeAsync(1 * HOUR_MS);
+
+    expect(said().map(n => n.message)).toEqual([expect.stringContaining('資料庫內容已經損壞')]);
   });
 
   it('間隔設定會反映在排程上，而不是永遠用 24 小時', async () => {

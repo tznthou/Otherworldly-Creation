@@ -6,6 +6,7 @@ import { addNotification } from '../../store/slices/notificationSlice';
 import { api } from '../../api';
 import type { Chapter, ExportedBook } from '../../api/models';
 import { Icon, type IconName } from '../UI/Icon';
+import ProjectListFailure from '../UI/ProjectListFailure';
 import { createLogger } from '../../utils/logger';
 
 const log = createLogger('ExportBookDialog');
@@ -137,6 +138,7 @@ const ExportBookDialog: React.FC<ExportBookDialogProps> = ({
               ))}
             </select>
           </label>
+          <ProjectListFailure />
 
           {problem && (
             <p

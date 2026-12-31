@@ -105,6 +105,7 @@ release/
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
 *.sqlite
 *.sqlite3
 *.sqlite-shm
@@ -200,6 +201,8 @@ user_data/
 **/user_data/
 backups/
 **/backups/
+# 還原時換下來、有問題的原檔，裡面可能有稿子和金鑰
+**/originals/
 exports/
 **/exports/
 

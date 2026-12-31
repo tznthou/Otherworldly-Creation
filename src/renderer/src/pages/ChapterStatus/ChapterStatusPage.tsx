@@ -93,7 +93,7 @@ const ChapterStatusPage: React.FC = () => {
         
       } catch (err) {
         log.error('載入章節失敗:', err);
-        setError('載入章節資料失敗，請稍後再試');
+        setError(`讀不到章節：${(err as Error).message}`);
       } finally {
         setLoading(false);
       }

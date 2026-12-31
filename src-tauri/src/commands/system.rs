@@ -30,6 +30,9 @@ pub struct SaveDialogOptions {
 #[derive(Serialize, Deserialize)]
 pub struct OpenDialogOptions {
     pub title: Option<String>,
+    /// 視窗一開始停在哪個資料夾
+    #[serde(rename = "defaultPath")]
+    pub default_path: Option<String>,
     pub filters: Option<Vec<DialogFilter>>,
     pub properties: Option<Vec<String>>,
 }
@@ -132,6 +135,10 @@ pub async fn show_open_dialog(
     
     if let Some(title) = options.title {
         builder = builder.set_title(&title);
+    }
+
+    if let Some(folder) = options.default_path.map(PathBuf::from).filter(|folder| folder.is_dir()) {
+        builder = builder.set_directory(folder);
     }
     
     if let Some(filters) = options.filters {

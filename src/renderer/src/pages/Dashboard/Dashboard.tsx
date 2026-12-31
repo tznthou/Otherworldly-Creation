@@ -6,6 +6,7 @@ import { connectAI, setActiveProvider } from '../../store/slices/aiSlice';
 import { useAIConnection, useTakingLong } from '../../hooks/useAIConnection';
 import { openModal } from '../../store/slices/uiSlice';
 import { Icon } from '../../components/UI/Icon';
+import ReadFailure from '../../components/UI/ReadFailure';
 import type { Chapter } from '../../api/models';
 // import { initStatusManager } from '../../modules/chapterStatus';
 // import { useStatusStatistics } from '../../modules/chapterStatus/hooks';
@@ -18,7 +19,7 @@ const log = createLogger('Dashboard');
 const Dashboard: React.FC = () => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const { projects, loading } = useAppSelector(state => state.projects);
+  const { projects, loading, error: projectsFailure } = useAppSelector(state => state.projects);
   const { availableModels, currentProviderId, providers } = useAppSelector(state => state.ai);
   
   // 章節統計狀態
@@ -29,6 +30,9 @@ const Dashboard: React.FC = () => {
     statusDistribution: { draft: 0, writing: 0, reviewing: 0, completed: 0 }
   });
   
+  // 讀不到的時候記下原因，數字改顯示「—」
+  const [chaptersFailure, setChaptersFailure] = useState<{ books: string[]; reason: string } | null>(null);
+
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
   
@@ -44,6 +48,8 @@ const Dashboard: React.FC = () => {
       
       // 獲取所有專案的章節並統一狀態解析
       let allChapters: Array<{ id: string; title: string; status: string; content?: unknown; projectId: string; order: number; createdAt: string; updatedAt: string }> = [];
+      const unreadable: string[] = [];
+      let reason = '';
       for (const project of projects) {
         try {
           const chapters = await api.chapters.getByProjectId(project.id);
@@ -72,9 +78,13 @@ const Dashboard: React.FC = () => {
           allChapters = [...allChapters, ...chaptersWithStatus];
         } catch (error) {
           log.warn(`無法載入專案 ${project.name} 的章節:`, error);
+          unreadable.push(project.name);
+          reason ||= (error as Error).message;
         }
       }
       
+      setChaptersFailure(unreadable.length > 0 ? { books: unreadable, reason } : null);
+
       // 計算統計數據
       const totalChapters = allChapters.length;
       // 確保章節數據符合 Chapter 類型
@@ -117,6 +127,10 @@ const Dashboard: React.FC = () => {
     }
   }, [projects]);
 
+  const loadProjects = useCallback(() => {
+    void dispatch(fetchProjects());
+  }, [dispatch]);
+
   useEffect(() => {
     // 初始化狀態管理系統
     const initStatusSystem = async () => {
@@ -128,35 +142,20 @@ const Dashboard: React.FC = () => {
       }
     };
     
-    // 載入專案列表，添加錯誤處理
-    const loadProjects = async () => {
-      try {
-        log.debug('Dashboard: 開始載入專案...');
-        const result = await dispatch(fetchProjects()).unwrap();
-        log.debug('Dashboard: 專案載入成功，數量:', result.length);
-      } catch (error) {
-        log.error('Dashboard: 專案載入失敗:', error);
-      }
-    };
-    
     initStatusSystem();
     loadProjects();
-  }, [dispatch]);
+  }, [loadProjects]);
 
-  // 當專案列表變化時，重新計算章節統計
+  // 當專案列表變化時，重新計算章節統計。最後一本刪掉之後也要算，數字才會歸零
   useEffect(() => {
-    if (projects.length > 0) {
-      calculateChapterStats();
-    }
+    calculateChapterStats();
   }, [projects, calculateChapterStats]);
 
   // 🔄 監聽全局統計更新通知
   useEffect(() => {
     const handleStatsRefresh = () => {
       log.debug('📊 [Dashboard] 收到全局統計更新通知，重新計算統計...');
-      if (projects.length > 0) {
-        calculateChapterStats();
-      }
+      calculateChapterStats();
     };
 
     // 使用自定義事件來實現跨組件通信
@@ -178,6 +177,8 @@ const Dashboard: React.FC = () => {
     );
   }
 
+  const chaptersUnknown = projectsFailure !== null || chaptersFailure !== null;
+
   return (
     <div className="h-screen overflow-y-auto force-scrollbar p-6 pb-16 relative">
       {/* 主要內容區域 */}
@@ -192,6 +193,18 @@ const Dashboard: React.FC = () => {
           </p>
         </div>
 
+      {chaptersUnknown && (
+        <div className="mb-12">
+          <ReadFailure
+            title={projectsFailure !== null
+              ? '讀不到作品清單'
+              : `讀不到${chaptersFailure?.books.map(name => `《${name}》`).join('')}的章節`}
+            reason={projectsFailure ?? chaptersFailure?.reason ?? ''}
+            onRetry={loadProjects}
+          />
+        </div>
+      )}
+
       {/* 統計卡片區域 */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
         {/* 專案統計卡片 */}
@@ -200,7 +213,7 @@ const Dashboard: React.FC = () => {
             <Icon name="ChartBar" variant="outline" className="w-8 h-8 text-warm-gold" />
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">總專案數</p>
-          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{projects.length}</p>
+          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{projectsFailure !== null ? '—' : projects.length}</p>
         </div>
 
         {/* 章節統計卡片 */}
@@ -209,7 +222,7 @@ const Dashboard: React.FC = () => {
             <Icon name="DocumentText" variant="outline" className="w-8 h-8 text-warm-gold" />
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">總章節數</p>
-          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{chapterStats.totalChapters}</p>
+          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{chaptersUnknown ? '—' : chapterStats.totalChapters}</p>
         </div>
 
         {/* 完成章節卡片 */}
@@ -218,7 +231,7 @@ const Dashboard: React.FC = () => {
             <Icon name="CheckCircle" variant="solid" className="w-8 h-8 text-green-500" />
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">完成章節</p>
-          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{chapterStats.completedCount}</p>
+          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{chaptersUnknown ? '—' : chapterStats.completedCount}</p>
         </div>
 
         {/* 完成率卡片 */}
@@ -228,7 +241,7 @@ const Dashboard: React.FC = () => {
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">完成率</p>
           <p className="font-serif-tc text-4xl font-bold text-warm-gold">
-            {(chapterStats.completionRate * 100).toFixed(1)}%
+            {chaptersUnknown ? '—' : `${(chapterStats.completionRate * 100).toFixed(1)}%`}
           </p>
         </div>
       </div>
