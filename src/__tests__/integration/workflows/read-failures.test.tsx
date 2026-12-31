@@ -1,12 +1,12 @@
 import React from 'react';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Link, Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { createMockTauriChapter, createMockTauriProject, mockTauriCommand } from '../setup';
 import Dashboard from '../../../renderer/src/pages/Dashboard/Dashboard';
 import ProjectEditor from '../../../renderer/src/pages/ProjectEditor/ProjectEditor';
 import { ChapterStatusPage } from '../../../renderer/src/pages/ChapterStatus';
-import { fetchProjects } from '../../../renderer/src/store/slices/projectsSlice';
+import { createProject, fetchProjects } from '../../../renderer/src/store/slices/projectsSlice';
 
 const MALFORMED = 'database disk image is malformed';
 
@@ -65,6 +65,83 @@ describe('讀不到的時候要說讀不到', () => {
       await waitFor(() => expect(figures()).toEqual(['2', '2', '0', '0.0%']));
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
+  });
+
+  /** 總覽已經說讀不到了，點進去卻說「還沒有任何一本書，建立新書」，會以為作品真的沒了 */
+  describe.each([
+    ['英靈召喚', '霧港'],
+    ['幻想具現', '霧港'],
+    ['次元物語・零式記錄', '霧港'],
+    ['絕對文書・完全具現化', '霧港'],
+  ])('作品清單讀不到時點「%s」', (entry, book) => {
+    it('也說讀不到，重新讀取之後可以選書', async () => {
+      broken.add('get_all_projects');
+      const { container } = renderWithProviders(<Dashboard />);
+      await screen.findByRole('alert');
+      fireEvent.click(screen.getByText(entry));
+      await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+
+      const inWindow = screen.getAllByRole('alert')[1];
+      expect(inWindow).toHaveTextContent('讀不到作品清單');
+      expect(inWindow).toHaveTextContent('存放作品的檔案已經損壞');
+      expect(container.parentElement).not.toHaveTextContent(/還沒有任何一本書|還沒有書/);
+
+      broken.clear();
+      fireEvent.click(within(inWindow).getByRole('button', { name: '重新讀取' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(screen.getAllByText(book).length).toBeGreaterThan(1);
+    });
+  });
+
+  describe('讀不到清單和建立新書是兩件事', () => {
+    const NEW_BOOK = { name: '新書', description: '', type: 'blank' as const, settings: {} };
+    const create = async (store: ReturnType<typeof renderWithProviders>['store']) => {
+      await act(async () => { await store.dispatch(createProject(NEW_BOOK)); });
+    };
+
+    it('清單讀不到時建立了一本，不會變成只有這一本', async () => {
+      broken.add('get_all_projects');
+      answer('create_project', () => 'p1');
+      const { store } = renderWithProviders(<Dashboard />);
+      await screen.findByRole('alert');
+      await create(store);
+      expect(await screen.findByRole('alert')).toHaveTextContent('讀不到作品清單');
+      expect(figure('總專案數')).toBe('—');
+    });
+
+    it('建立失敗不會說成清單讀不到', async () => {
+      broken.add('create_project');
+      answer('create_project', () => 'p1');
+      const { store } = renderWithProviders(<Dashboard />);
+      await screen.findByText('霧港');
+      await create(store);
+      await waitFor(() => expect(figure('總專案數')).toBe('2'));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  it.each(['英靈召喚', '幻想具現'])('「%s」重新讀取還沒回來時，不先說沒有書', async entry => {
+    broken.add('get_all_projects');
+    renderWithProviders(<Dashboard />);
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByText(entry));
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+
+    let reply = (_: unknown[]) => {};
+    mockTauriCommand('get_all_projects', () => new Promise(resolve => { reply = resolve; }));
+    fireEvent.click(within(screen.getAllByRole('alert')[1]).getByRole('button', { name: '重新讀取' }));
+    await screen.findByText('載入專案中...');
+    expect(screen.queryByText(/還沒有任何一本書|還沒有書/)).not.toBeInTheDocument();
+    await act(async () => reply([]));
+    expect(await screen.findByText(/還沒有任何一本書|還沒有書/)).toBeInTheDocument();
+  });
+
+  it('真的一本都沒有時，照樣請人建立新書', async () => {
+    answer('get_all_projects', () => []);
+    renderWithProviders(<Dashboard />);
+    fireEvent.click(await screen.findByText('英靈召喚'));
+    expect(await screen.findByText('還沒有任何一本書。')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('最後一本刪掉之後，總覽的數字跟著歸零', async () => {

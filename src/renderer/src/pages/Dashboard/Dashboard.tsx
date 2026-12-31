@@ -19,7 +19,7 @@ const log = createLogger('Dashboard');
 const Dashboard: React.FC = () => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const { projects, loading } = useAppSelector(state => state.projects);
+  const { projects, loading, error: projectsFailure } = useAppSelector(state => state.projects);
   const { availableModels, currentProviderId, providers } = useAppSelector(state => state.ai);
   
   // 章節統計狀態
@@ -31,7 +31,6 @@ const Dashboard: React.FC = () => {
   });
   
   // 讀不到的時候記下原因，數字改顯示「—」
-  const [projectsFailure, setProjectsFailure] = useState<string | null>(null);
   const [chaptersFailure, setChaptersFailure] = useState<{ books: string[]; reason: string } | null>(null);
 
   // 將 useRef 移到組件頂層
@@ -131,14 +130,8 @@ const Dashboard: React.FC = () => {
     }
   }, [projects]);
 
-  const loadProjects = useCallback(async () => {
-    try {
-      await dispatch(fetchProjects()).unwrap();
-      setProjectsFailure(null);
-    } catch (error) {
-      log.error('Dashboard: 專案載入失敗:', error);
-      setProjectsFailure((error as Error).message);
-    }
+  const loadProjects = useCallback(() => {
+    void dispatch(fetchProjects());
   }, [dispatch]);
 
   useEffect(() => {

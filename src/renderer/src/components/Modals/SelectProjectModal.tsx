@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal, openModal } from '../../store/slices/uiSlice';
+import ProjectListFailure from '../UI/ProjectListFailure';
 
 const PURPOSES = {
   selectProjectForCharacters: { title: '要管理哪一本書的角色？', path: (id: string) => `/characters/${id}` },
@@ -11,7 +12,7 @@ const PURPOSES = {
 const SelectProjectModal: React.FC<{ purpose: keyof typeof PURPOSES }> = ({ purpose }) => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const { projects } = useAppSelector(state => state.projects);
+  const { projects, loading, error } = useAppSelector(state => state.projects);
   const { title, path } = PURPOSES[purpose];
 
   const close = () => dispatch(closeModal(purpose));
@@ -24,7 +25,8 @@ const SelectProjectModal: React.FC<{ purpose: keyof typeof PURPOSES }> = ({ purp
           <button type="button" onClick={close} aria-label="關閉" className="text-gray-400 hover:text-white">✕</button>
         </header>
         <div className="space-y-3 overflow-y-auto p-6">
-          {projects.length === 0 && (
+          <ProjectListFailure />
+          {projects.length === 0 && !loading && error === null && (
             <div className="space-y-4 py-8 text-center">
               <p className="text-text-secondary">還沒有任何一本書。</p>
               <button
