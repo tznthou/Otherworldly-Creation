@@ -35,7 +35,7 @@ fn move_secrets_to_keychain(db: &Connection) {
     match move_plaintext_secrets(db, system_store()) {
         Ok(report) => {
             if report.moved > 0 {
-                log::info!("已把 {} 組金鑰從資料庫搬進系統鑰匙圈", report.moved);
+                log::info!("已把 {} 組金鑰收進系統鑰匙圈", report.moved);
             }
             for reason in report.failed {
                 log::warn!("金鑰還沒搬進鑰匙圈，下次啟動再試。{}", reason);

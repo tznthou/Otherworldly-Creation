@@ -11,6 +11,7 @@ use super::request::{is_missing_endpoint, send};
 use super::security::validate;
 use crate::services::http;
 
+pub(super) const OFFICIAL: &str = "https://openrouter.ai/api/v1";
 const TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Deserialize)]
@@ -35,7 +36,7 @@ impl OpenRouterProvider {
     pub fn new(config: &ProviderConfig) -> Result<Self> {
         Ok(Self {
             api_key: config.required_key("OpenRouter")?,
-            endpoint: config.address("https://openrouter.ai/api/v1"),
+            endpoint: config.address(OFFICIAL),
             client: http::client(TIMEOUT).map_err(|e| anyhow!(e))?,
         })
     }

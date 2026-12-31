@@ -115,7 +115,7 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(titles(&old), ["第一章", "第二章"]);
 
     // 金鑰已經搬走，升級前的副本裡也不能有
-    let account = provider_account("kept", None);
+    let account = provider_account("kept", "https://api.openai.com");
     assert_eq!(system_store().get(&account).unwrap().as_deref(), Some(KEY));
     for key in [KEY, OTHER_KEY] {
         assert!(!contains(&before_upgrade[0], &STANDARD.encode(key)));
@@ -476,7 +476,8 @@ fn a_library_that_will_not_open_comes_back_from_a_backup() {
     assert!(backups_starting_with("damaged").is_empty(), "備份資料夾會被整個複製走，壞掉的原檔不能放進去");
 
     // 明文金鑰搬進鑰匙圈；連到自訂位址的那個不沿用，因為看不到原本連去哪
-    assert_eq!(system_store().get(&provider_account("kept", None)).unwrap().as_deref(), Some(KEY));
+    let kept = provider_account("kept", "https://api.openai.com");
+    assert_eq!(system_store().get(&kept).unwrap().as_deref(), Some(KEY));
     assert_eq!(restored.addresses_to_check, ["deleted"]);
     let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
     let with_key: Vec<_> = providers.iter().filter(|p| p.has_api_key).map(|p| p.id.as_str()).collect();

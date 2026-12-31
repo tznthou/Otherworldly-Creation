@@ -1,11 +1,13 @@
 use crate::commands::ai_history::create_ai_history;
 use crate::database::{connection::create_connection, models::*};
 use crate::services::ai_providers::{
-    create_provider, AIGenerationParams, AIGenerationRequest, ModelInfo, ProviderConfig, SUPPORTED_PROVIDERS,
+    create_provider, destination, AIGenerationParams, AIGenerationRequest, ModelInfo, ProviderConfig,
+    SUPPORTED_PROVIDERS,
 };
-use crate::services::http::{check_endpoint, site_of};
+use crate::services::http::check_endpoint;
 use crate::services::key_store::{
-    keep_key_if_saved, provider_account, provider_key, system_store, SecretStore, IN_KEYCHAIN,
+    account_in_use, is_in_keychain, keep_key_if_saved, provider_account, provider_key, system_store, SecretStore,
+    IN_KEYCHAIN_BOUND,
 };
 use crate::services::story_prompt::{continuation_prompt, Continuation, SYSTEM_PROMPT};
 use chrono::Utc;
@@ -79,7 +81,7 @@ fn provider_from_row(row: &Row) -> rusqlite::Result<(AIProvider, Option<String>)
         name: row.get("name")?,
         provider_type: row.get("provider_type")?,
         has_api_key: stored.is_some(),
-        key_needs_move: stored.as_deref().is_some_and(|value| value != IN_KEYCHAIN),
+        key_needs_move: stored.as_deref().is_some_and(|value| !is_in_keychain(value)),
         endpoint: row.get("endpoint")?,
         model: row.get("model")?,
         is_enabled: row.get("is_enabled")?,
@@ -120,9 +122,9 @@ fn load_config(
     id: &str,
 ) -> Result<ProviderConfig, String> {
     let (provider, stored) = find_provider(conn, id)?;
-    let account = provider_account(id, provider.endpoint.as_deref());
+    let goes_to = destination(&provider.provider_type, provider.endpoint.as_deref());
     Ok(ProviderConfig {
-        api_key: provider_key(store, &account, stored.as_deref())?,
+        api_key: provider_key(store, id, &goes_to, stored.as_deref())?,
         endpoint: check_endpoint(provider.endpoint.as_deref(), sends_key(&provider.provider_type))?,
         provider_type: provider.provider_type,
         is_enabled: provider.is_enabled,
@@ -163,6 +165,7 @@ fn insert_provider(
     let now = Utc::now();
     let key = request.api_key.as_deref().map(str::trim).filter(|key| !key.is_empty());
     let endpoint = check_endpoint(request.endpoint.as_deref(), sends_key(&request.provider_type))?;
+    let account = provider_account(&id, &destination(&request.provider_type, endpoint.as_deref()));
 
     let save = || {
         conn.execute(
@@ -174,7 +177,7 @@ fn insert_provider(
                 id,
                 request.name,
                 request.provider_type,
-                key.map(|_| IN_KEYCHAIN),
+                key.map(|_| IN_KEYCHAIN_BOUND),
                 endpoint,
                 request.model,
                 request.is_enabled.unwrap_or(true),
@@ -185,7 +188,7 @@ fn insert_provider(
         .map_err(|e| e.to_string())
     };
     match key {
-        Some(key) => keep_key_if_saved(store, &provider_account(&id, endpoint.as_deref()), key, save)?,
+        Some(key) => keep_key_if_saved(store, &account, key, save)?,
         None => save()?,
     };
 
@@ -199,7 +202,8 @@ fn change_provider(
 ) -> Result<(), String> {
     let (current, stored) = find_provider(conn, &request.id)?;
     let new_key = request.api_key.as_deref().map(str::trim);
-    let old_account = provider_account(&request.id, current.endpoint.as_deref());
+    let went_to = destination(&current.provider_type, current.endpoint.as_deref());
+    let old_account = account_in_use(&request.id, &went_to, stored.as_deref());
 
     let endpoint = match &request.endpoint {
         Some(endpoint) => {
@@ -207,7 +211,7 @@ fn change_provider(
             // 換了位址就等於把金鑰交給另一個服務，要使用者自己再輸入一次才算數
             if current.has_api_key
                 && new_key.is_none()
-                && site_of(current.endpoint.as_deref()) != site_of(endpoint.as_deref())
+                && went_to != destination(&current.provider_type, endpoint.as_deref())
             {
                 return Err("服務位址換了，請重新輸入金鑰，避免舊金鑰被送到別的地方".to_string());
             }
@@ -218,8 +222,9 @@ fn change_provider(
     let marker = match new_key {
         None => stored,
         Some("") => None,
-        Some(_) => Some(IN_KEYCHAIN.to_string()),
+        Some(_) => Some(IN_KEYCHAIN_BOUND.to_string()),
     };
+    let account = provider_account(&request.id, &destination(&current.provider_type, endpoint.as_deref()));
 
     let save = || {
         let changed = conn
@@ -244,15 +249,14 @@ fn change_provider(
         }
         Ok(())
     };
-    let account = provider_account(&request.id, endpoint.as_deref());
     match new_key {
         None => save(),
-        Some("") => store.delete(&old_account).and_then(|_| save()),
+        Some("") => old_account.map_or(Ok(()), |old| store.delete(&old)).and_then(|_| save()),
         Some(key) => {
             keep_key_if_saved(store, &account, key, save)?;
             // 給舊位址的那組用不到了。新的已經存好，刪不掉也不算失敗
-            if account != old_account {
-                if let Err(e) = store.delete(&old_account) {
+            if let Some(old) = old_account.filter(|old| *old != account) {
+                if let Err(e) = store.delete(&old) {
                     log::warn!("換了服務位址，但給舊位址的金鑰還留在鑰匙圈: {}", e);
                 }
             }
@@ -263,8 +267,9 @@ fn change_provider(
 
 fn remove_provider(conn: &Connection, store: &dyn SecretStore, id: &str) -> Result<(), String> {
     let (provider, stored) = find_provider(conn, id)?;
-    if stored.as_deref() == Some(IN_KEYCHAIN) {
-        store.delete(&provider_account(id, provider.endpoint.as_deref()))?;
+    let goes_to = destination(&provider.provider_type, provider.endpoint.as_deref());
+    if let Some(account) = account_in_use(id, &goes_to, stored.as_deref()) {
+        store.delete(&account)?;
     }
     conn.execute("DELETE FROM ai_providers WHERE id = ?1", [id]).map(|_| ()).map_err(|e| e.to_string())
 }
@@ -347,7 +352,8 @@ fn search_config(
         (None, Some(id)) => {
             let saved = load_config(conn, store, id)?;
             if saved.provider_type != request.provider_type
-                || site_of(saved.endpoint.as_deref()) != site_of(endpoint.as_deref())
+                || destination(&saved.provider_type, saved.endpoint.as_deref())
+                    != destination(&request.provider_type, endpoint.as_deref())
             {
                 return Err("服務位址換了，請重新輸入金鑰再搜尋".to_string());
             }
@@ -510,12 +516,13 @@ mod tests {
     use super::*;
     use crate::database::migrations::run_migrations;
     use crate::services::http::test_server::{reply, serve};
-    use crate::services::key_store::memory::MemoryStore;
+    use crate::services::key_store::{memory::MemoryStore, IN_KEYCHAIN};
     use base64::{engine::general_purpose::STANDARD, Engine};
     use tauri::async_runtime::block_on;
 
     const KEY: &str = "fake-key-1111";
     const NEW_KEY: &str = "fake-key-2222";
+    const OPENAI: &str = "https://api.openai.com";
 
     fn database() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
@@ -577,7 +584,7 @@ mod tests {
         let stored: String = conn
             .query_row("SELECT api_key_encrypted FROM ai_providers WHERE provider_type = 'openai'", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(stored, IN_KEYCHAIN);
+        assert_eq!(stored, IN_KEYCHAIN_BOUND);
     }
 
     #[test]
@@ -594,7 +601,7 @@ mod tests {
 
         change_provider(&mut conn, &store, UpdateAIProviderRequest { api_key: Some("".into()), ..update(&id) }).unwrap();
         assert_eq!(key_of(&conn, &store, &id), None);
-        assert_eq!(store.get(&provider_account(&id, None)).unwrap(), None);
+        assert_eq!(store.get(&provider_account(&id, OPENAI)).unwrap(), None);
         assert!(change_provider(&mut conn, &store, update("missing")).is_err());
     }
 
@@ -615,11 +622,49 @@ mod tests {
         }
         assert_eq!(load_config(&conn, &store, &id).unwrap().endpoint.as_deref(), Some("https://a.com/v1"));
 
+        let cleared = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), Some("https://c.com"))).unwrap().id;
+        change_provider(&mut conn, &store, UpdateAIProviderRequest { id: cleared.clone(), ..moved("https://d.com", Some("")) }).unwrap();
+        assert_eq!(store.get(&provider_account(&cleared, "https://c.com")).unwrap(), None, "清掉的是原本那組");
+
         change_provider(&mut conn, &store, moved("https://a.com/v2", None)).unwrap();
         change_provider(&mut conn, &store, moved("https://b.com", Some(NEW_KEY))).unwrap();
         assert_eq!(key_of(&conn, &store, &id).as_deref(), Some(NEW_KEY));
-        assert_eq!(store.get(&provider_account(&id, Some("https://a.com"))).unwrap(), None, "給舊位址的不留著");
+        assert_eq!(store.get(&provider_account(&id, "https://a.com")).unwrap(), None, "給舊位址的不留著");
         assert!(insert_provider(&mut conn, &store, new_request("openai", Some(KEY), Some("http://a.com"))).is_err());
+    }
+
+    /// 照提示文字填了官方位址，和留空是同一個地方
+    #[test]
+    fn typing_the_official_address_changes_nothing() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), None)).unwrap().id;
+        let official = Some("https://api.openai.com/v1");
+
+        let config = search_config(&conn, &store, search(Some(&id), None, official)).unwrap();
+        assert_eq!(config.api_key.as_deref(), Some(KEY));
+        change_provider(&mut conn, &store, UpdateAIProviderRequest { endpoint: official.map(String::from), ..update(&id) }).unwrap();
+        assert_eq!(key_of(&conn, &store, &id).as_deref(), Some(KEY));
+    }
+
+    /// 啟動時沒換成功的舊名稱，照樣要能用、能換、能刪
+    #[test]
+    fn a_key_under_its_old_name_still_works() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        let mut under_old_name = || {
+            let id = insert_provider(&mut conn, &store, new_request("openai", None, None)).unwrap().id;
+            conn.execute("UPDATE ai_providers SET api_key_encrypted = ?1 WHERE id = ?2", [IN_KEYCHAIN, &id]).unwrap();
+            store.set(&format!("ai-provider:{}", id), KEY).unwrap();
+            id
+        };
+        let (changed, removed) = (under_old_name(), under_old_name());
+        assert!(list_providers(&conn).unwrap().iter().all(|p| p.has_api_key && !p.key_needs_move));
+        assert_eq!(key_of(&conn, &store, &changed).as_deref(), Some(KEY));
+
+        change_provider(&mut conn, &store, UpdateAIProviderRequest { api_key: Some(NEW_KEY.into()), ..update(&changed) }).unwrap();
+        assert_eq!(key_of(&conn, &store, &changed).as_deref(), Some(NEW_KEY));
+        remove_provider(&mut conn, &store, &removed).unwrap();
+        remove_provider(&mut conn, &store, &changed).unwrap();
+        assert!(store.is_empty());
     }
 
     #[test]
@@ -647,9 +692,12 @@ mod tests {
     #[test]
     fn deleting_a_service_deletes_its_key() {
         let (mut conn, store) = (database(), MemoryStore::default());
-        let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), None)).unwrap().id;
-        remove_provider(&mut conn, &store, &id).unwrap();
-        assert_eq!(store.get(&provider_account(&id, None)).unwrap(), None);
+        for endpoint in [None, Some("https://a.com/v1")] {
+            let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), endpoint)).unwrap().id;
+            assert!(!store.is_empty());
+            remove_provider(&mut conn, &store, &id).unwrap();
+            assert!(store.is_empty(), "{:?}", endpoint);
+        }
         assert!(list_providers(&conn).unwrap().is_empty());
     }
 
@@ -780,7 +828,7 @@ mod tests {
         assert_eq!(key_of(&conn, &store, &id), None);
         change_provider(&mut conn, &store, UpdateAIProviderRequest { api_key: Some(KEY.into()), ..update(&id) }).unwrap();
         remove_provider(&mut conn, &store, &id).unwrap();
-        assert_eq!(store.get(&provider_account(&id, None)).unwrap(), None);
+        assert_eq!(store.get(&provider_account(&id, OPENAI)).unwrap(), None);
     }
 
     #[test]
@@ -801,7 +849,7 @@ mod tests {
         };
         assert!(change_provider(&mut conn, &store, moved).unwrap_err().contains("磁碟滿了"));
         assert_eq!(key_of(&conn, &store, &id).as_deref(), Some(KEY));
-        store.delete(&provider_account(&id, Some("https://old.example"))).unwrap();
+        store.delete(&provider_account(&id, "https://old.example")).unwrap();
         assert!(store.is_empty());
 
         assert!(insert_provider(&mut conn, &store, new_request("openai", Some(KEY), None)).is_err());

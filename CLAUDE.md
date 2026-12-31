@@ -164,9 +164,9 @@ npm run setup              # Quick project setup
 - **Dynamic Model Discovery**: Auto-discovery of available models from all five services. Claude and Gemini fall back to a short built-in list only when a compatible server has no model list
 
 ### Security & API Key Management
-- **Keychain only**: the database holds a marker (`keychain:v1`), never the key. Plaintext left by old versions is moved at startup
+- **Keychain only**: the database holds a marker (`keychain:v2` for AI services, `keychain:v1` for Pollinations), never the key. Plaintext left by old versions is moved at startup
 - **Backups carry no keys**: `leave_keys_out_of_copy` runs on every copy. After a restore, a service whose custom address changed does not get its key back
-- **A saved key never follows a new address**: changing the host requires typing the key again
+- **A saved key never follows a new address**: the keychain account name ends with the host the key is sent to (`provider_account`), so changing the host or the service type requires typing the key again
 - **Dialogs**: `window.confirm` returns a Promise under Tauri and is always truthy. Use `confirmAction()` from `utils/confirmAction.ts`; ESLint `no-alert` blocks the rest
 - **Dependencies**: `.github/workflows/audit.yml` runs weekly. See [docs/TOOLING.md](docs/TOOLING.md)
 - **Documentation**: [docs/KEYRING_IMPLEMENTATION_SUMMARY.md](docs/KEYRING_IMPLEMENTATION_SUMMARY.md), [docs/KEYRING_TEST.md](docs/KEYRING_TEST.md)

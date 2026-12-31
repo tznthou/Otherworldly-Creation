@@ -12,4 +12,6 @@ mod story_text;
 #[cfg(test)]
 mod hostile_server_tests;
 
-pub use r#trait::{create_provider, AIGenerationParams, AIGenerationRequest, ModelInfo, ProviderConfig, SUPPORTED_PROVIDERS};
+pub use r#trait::{
+    create_provider, destination, AIGenerationParams, AIGenerationRequest, ModelInfo, ProviderConfig, SUPPORTED_PROVIDERS,
+};

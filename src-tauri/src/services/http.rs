@@ -117,12 +117,12 @@ pub fn check_endpoint(endpoint: Option<&str>, sends_key: bool) -> Result<Option<
     Ok(Some(text.trim_end_matches('/').to_string()))
 }
 
-/// 位址裡決定「連到誰」的那一段，不含路徑。None 是服務的預設位址，讀不懂的照原樣回傳
-pub fn site_of(endpoint: Option<&str>) -> Option<String> {
-    let text = endpoint.map(str::trim).filter(|text| !text.is_empty())?;
+/// 位址裡決定「連到誰」的那一段，不含路徑。讀不懂的照原樣回傳
+pub fn site_of(address: &str) -> String {
+    let text = address.trim();
     match Url::parse(text).map(|url| url.origin()) {
-        Ok(origin) if origin.is_tuple() => Some(origin.ascii_serialization()),
-        _ => Some(text.to_string()),
+        Ok(origin) if origin.is_tuple() => origin.ascii_serialization(),
+        _ => text.to_string(),
     }
 }
 
@@ -290,16 +290,12 @@ mod tests {
 
     #[test]
     fn a_different_host_scheme_or_port_is_a_different_service() {
-        let official = site_of(None);
-        assert_eq!(official, None);
-        assert_eq!(site_of(Some("  ")), official);
-        let site = site_of(Some("https://a.com/v1"));
-        assert_eq!(site.as_deref(), Some("https://a.com"));
-        assert_eq!(site_of(Some(" HTTPS://A.com:443/v2 ")), site);
+        let site = site_of("https://a.com/v1");
+        assert_eq!(site, "https://a.com");
+        assert_eq!(site_of(" HTTPS://A.com:443/v2 "), site);
         for other in ["https://b.com/v1", "http://a.com/v1", "https://a.com:8443", "https://a.com.b.com", "a.com", "data:a"] {
-            assert!(site_of(Some(other)).is_some(), "{} 不能當成官方位址", other);
-            assert_ne!(site_of(Some(other)), site, "{}", other);
+            assert_ne!(site_of(other), site, "{}", other);
         }
-        assert_ne!(site_of(Some("data:a")), site_of(Some("data:b")));
+        assert_ne!(site_of("data:a"), site_of("data:b"));
     }
 }
