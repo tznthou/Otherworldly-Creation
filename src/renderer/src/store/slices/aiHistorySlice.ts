@@ -1,33 +1,19 @@
-import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { api } from '../../api';
 import { AIGenerationHistory } from '../../api/models';
 
 // AI 歷史記錄狀態
 export interface AIHistoryState {
   histories: AIGenerationHistory[];
-  currentProjectHistories: AIGenerationHistory[];
-  selectedHistory: AIGenerationHistory | null;
   isLoading: boolean;
   error: string | null;
-  totalCount: number;
-  pagination: {
-    page: number;
-    pageSize: number;
-  };
 }
 
 // 初始狀態
 const initialState: AIHistoryState = {
   histories: [],
-  currentProjectHistories: [],
-  selectedHistory: null,
   isLoading: false,
   error: null,
-  totalCount: 0,
-  pagination: {
-    page: 1,
-    pageSize: 20,
-  },
 };
 
 // 異步 thunks
@@ -47,9 +33,9 @@ export const queryAIHistory = createAsyncThunk(
 
 export const markHistorySelected = createAsyncThunk(
   'aiHistory/markSelected',
-  async ({ historyId, projectId }: { historyId: string; projectId: string }) => {
-    await api.aiHistory.markSelected(historyId, projectId);
-    return { historyId, projectId };
+  async ({ historyId, projectId, selected }: { historyId: string; projectId: string; selected: boolean }) => {
+    await api.aiHistory.markSelected(historyId, projectId, selected);
+    return { historyId, projectId, selected };
   }
 );
 
@@ -74,14 +60,6 @@ const aiHistorySlice = createSlice({
   name: 'aiHistory',
   initialState,
   reducers: {
-    setPagination: (state, action: PayloadAction<{ page?: number; pageSize?: number }>) => {
-      if (action.payload.page !== undefined) {
-        state.pagination.page = action.payload.page;
-      }
-      if (action.payload.pageSize !== undefined) {
-        state.pagination.pageSize = action.payload.pageSize;
-      }
-    },
     clearError: (state) => {
       state.error = null;
     },
@@ -96,11 +74,10 @@ const aiHistorySlice = createSlice({
       .addCase(queryAIHistory.fulfilled, (state, action) => {
         state.isLoading = false;
         state.histories = action.payload;
-        state.totalCount = action.payload.length;
       })
       .addCase(queryAIHistory.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.error.message || '查詢 AI 歷史記錄失敗';
+        state.error = `讀不到生成歷史：${action.error.message}`;
       });
 
     // 標記選擇
@@ -109,23 +86,12 @@ const aiHistorySlice = createSlice({
         state.error = null;
       })
       .addCase(markHistorySelected.fulfilled, (state, action) => {
-        const { historyId, projectId } = action.payload;
-        // 更新所有該專案的歷史記錄
+        const { historyId, projectId, selected } = action.payload;
         state.histories.forEach((history) => {
           if (history.projectId === projectId) {
-            history.selected = history.id === historyId;
+            history.selected = selected && history.id === historyId;
           }
         });
-        state.currentProjectHistories.forEach((history) => {
-          if (history.projectId === projectId) {
-            history.selected = history.id === historyId;
-          }
-        });
-        // 更新選中的歷史記錄
-        const selected = state.histories.find((h) => h.id === historyId);
-        if (selected) {
-          state.selectedHistory = selected;
-        }
       })
       .addCase(markHistorySelected.rejected, (state, action) => {
         state.error = action.error.message || '標記歷史記錄失敗';
@@ -139,12 +105,6 @@ const aiHistorySlice = createSlice({
       .addCase(deleteAIHistory.fulfilled, (state, action) => {
         const historyId = action.payload;
         state.histories = state.histories.filter((h) => h.id !== historyId);
-        state.currentProjectHistories = state.currentProjectHistories.filter(
-          (h) => h.id !== historyId
-        );
-        if (state.selectedHistory?.id === historyId) {
-          state.selectedHistory = null;
-        }
       })
       .addCase(deleteAIHistory.rejected, (state, action) => {
         state.error = action.error.message || '刪除歷史記錄失敗';
@@ -166,9 +126,6 @@ const aiHistorySlice = createSlice({
 });
 
 // 導出 actions 和 reducer
-export const {
-  setPagination,
-  clearError,
-} = aiHistorySlice.actions;
+export const { clearError } = aiHistorySlice.actions;
 
 export default aiHistorySlice.reducer;

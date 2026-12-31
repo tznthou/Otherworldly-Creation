@@ -106,6 +106,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Creating, editing or deleting a book could fail without a reason, and characters or a first chapter that were not created went unmentioned
 - After adding or changing an AI service, writing and the sidebar kept using the old one, and going back to the overview switched to the default again
 - When the list of AI services could not be read, the overview and the writing panel said none was set up. They give the reason now, and the overview has a retry
+- In the generation history, "unselect" did nothing, records seemed to vanish after paging past the end or switching chapters, and a failed read was shown as no records
 - Searching for models in AI settings left the list behind when you went on to edit another service
 - When books could not be read, the overview said there were none, and the editor went back to the overview after three seconds. Both give the reason and a retry now
 - Restore stops and explains when another copy of the app is open. Quitting halfway waits for it to finish

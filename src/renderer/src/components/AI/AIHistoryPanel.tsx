@@ -6,7 +6,6 @@ import {
   markHistorySelected,
   deleteAIHistory,
   cleanupAIHistory,
-  setPagination,
   clearError,
 } from '../../store/slices/aiHistorySlice';
 import { useI18n } from '../../hooks/useI18n';
@@ -16,6 +15,8 @@ import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
 const log = createLogger('AIHistoryPanel');
+
+const PAGE_SIZE = 20;
 
 interface AIHistoryPanelProps {
   projectId: string;
@@ -29,14 +30,9 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
   const dispatch = useDispatch<AppDispatch>();
   const { t } = useI18n();
   
-  const {
-    histories,
-    isLoading,
-    error,
-    totalCount,
-    pagination,
-  } = useSelector((state: RootState) => state.aiHistory);
+  const { histories, isLoading, error } = useSelector((state: RootState) => state.aiHistory);
 
+  const [page, setPage] = useState(1);
   const [filterSelectedOnly, setFilterSelectedOnly] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -64,8 +60,8 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
           projectId,
           chapterId,
           selectedOnly: filterSelectedOnly,
-          limit: pagination.pageSize,
-          offset: (pagination.page - 1) * pagination.pageSize,
+          limit: PAGE_SIZE,
+          offset: (page - 1) * PAGE_SIZE,
         }));
       } catch (error) {
         log.error('載入 AI 歷史記錄失敗:', error);
@@ -73,12 +69,12 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
     };
 
     loadHistory();
-  }, [dispatch, projectId, chapterId, filterSelectedOnly, pagination.page, pagination.pageSize]);
+  }, [dispatch, projectId, chapterId, filterSelectedOnly, page]);
 
   // 處理標記選擇
-  const handleMarkSelected = async (historyId: string) => {
+  const handleMarkSelected = async (historyId: string, selected: boolean) => {
     try {
-      await dispatch(markHistorySelected({ historyId, projectId }));
+      await dispatch(markHistorySelected({ historyId, projectId, selected }));
     } catch (error) {
       log.error('標記歷史記錄失敗:', error);
     }
@@ -102,12 +98,12 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
     if (await confirmAction(`只保留最新的 ${keepCount} 筆生成記錄，其他的會永久刪除。`, '清理')) {
       try {
         await dispatch(cleanupAIHistory({ projectId, keepCount })).unwrap();
-        // 重新載入歷史記錄
+        setPage(1);
         dispatch(queryAIHistory({
           projectId,
           chapterId,
           selectedOnly: filterSelectedOnly,
-          limit: pagination.pageSize,
+          limit: PAGE_SIZE,
           offset: 0,
         }));
       } catch (error) {
@@ -115,11 +111,6 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
         dispatch(addNotification({ type: 'error', title: '清理失敗', message: '記錄沒有變動，請稍後再試' }));
       }
     }
-  };
-
-  // 處理分頁
-  const handlePageChange = (newPage: number) => {
-    dispatch(setPagination({ page: newPage }));
   };
 
   // 格式化時間
@@ -174,7 +165,7 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
       {/* 標題和操作按鈕 */}
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-lg font-semibold text-warm-gold">
-          {t('AI 生成歷史')} ({filteredHistories.length})
+          {t('AI 生成歷史')}
         </h3>
         <div className="flex items-center space-x-2">
           <button
@@ -206,7 +197,7 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
               <input
                 type="checkbox"
                 checked={filterSelectedOnly}
-                onChange={(e) => setFilterSelectedOnly(e.target.checked)}
+                onChange={(e) => { setFilterSelectedOnly(e.target.checked); setPage(1); }}
                 className="rounded bg-bg-dark/80 border-warm-gold/10 text-warm-gold focus:ring-gold-400"
               />
               <span className="text-sm text-text-secondary">{t('只顯示已選擇的記錄')}</span>
@@ -234,12 +225,12 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
 
       {/* 歷史記錄列表 */}
       <div className="space-y-3 max-h-96 overflow-y-auto">
-        {filteredHistories.length === 0 ? (
+        {filteredHistories.length === 0 ? !error && (
           <div className="text-center py-8 text-text-secondary/80">
             <svg className="w-12 h-12 mx-auto mb-3 text-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
-            <p>{t('暫無 AI 生成歷史記錄')}</p>
+            <p>{page > 1 ? '這一頁沒有記錄了' : filterSelectedOnly ? '沒有標記過的記錄' : t('暫無 AI 生成歷史記錄')}</p>
           </div>
         ) : (
           filteredHistories.map((history) => (
@@ -278,7 +269,7 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleMarkSelected(history.id);
+                      handleMarkSelected(history.id, !history.selected);
                     }}
                     className={`p-1 rounded ${
                       history.selected
@@ -338,25 +329,25 @@ const AIHistoryPanel: React.FC<AIHistoryPanelProps> = ({
       </div>
 
       {/* 分頁控制 */}
-      {filteredHistories.length > 0 && (
+      {(page > 1 || filteredHistories.length > 0) && (
         <div className="mt-4 flex items-center justify-between text-sm text-text-secondary/80">
-          <div>
-            {t('共')} {totalCount} {t('條記錄')}
-          </div>
+          <div>這一頁 {filteredHistories.length} 筆</div>
           <div className="flex items-center space-x-2">
             <button
-              onClick={() => handlePageChange(pagination.page - 1)}
-              disabled={pagination.page <= 1}
+              onClick={() => setPage(page - 1)}
+              disabled={page <= 1}
+              aria-label="上一頁"
               className="p-2 rounded bg-bg-light/50 backdrop-blur-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-bg-dark/80 transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
               </svg>
             </button>
-            <span className="px-2">{pagination.page}</span>
+            <span className="px-2">第 {page} 頁</span>
             <button
-              onClick={() => handlePageChange(pagination.page + 1)}
-              disabled={filteredHistories.length < pagination.pageSize}
+              onClick={() => setPage(page + 1)}
+              disabled={filteredHistories.length < PAGE_SIZE}
+              aria-label="下一頁"
               className="p-2 rounded bg-bg-light/50 backdrop-blur-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-bg-dark/80 transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

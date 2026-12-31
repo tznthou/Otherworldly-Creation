@@ -251,7 +251,6 @@ jest 基礎設施修好後（`12a5823`），六個 suite 從「載入失敗」�
 2026-12-31 用 `npm test -- --coverage` 量的。當時刪掉的那些流程大多已經補上，剩這幾塊：
 
 - **角色關係**：編輯視窗（`Characters/RelationshipEditor.tsx`）與關係圖（`RelationshipVisualization.tsx`）。存取本身有後端測試
-- **AI 生成歷史**：採用、刪除、清理舊紀錄（`AI/AIHistoryPanel.tsx`）
 - **進度面板**：`Progress/ProgressIndicator.tsx`
 - **音效與粒子特效**：`SoundManager.ts`、`UI/ParticleEffect.tsx`
 
