@@ -133,6 +133,19 @@ describe('手動備份', () => {
     expect(await screen.findByText(`備份已成功建立至：${TARGET}`)).toBeInTheDocument();
   });
 
+  it('檔名用這台電腦的日期，半夜備份不會寫成昨天', async () => {
+    jest.useFakeTimers({ now: new Date('2026-01-02T00:30:00+08:00'), doNotFake: ['setTimeout', 'setInterval', 'setImmediate', 'queueMicrotask', 'nextTick'] });
+    try {
+      mockTauriCommand('backup_database', () => undefined);
+      renderWithProviders(<BackupManagerModal />);
+      fireEvent.click(screen.getByText('立即備份'));
+      await screen.findByText(/備份已成功/);
+      expect(api.system.showSaveDialog).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: '創世紀元備份_2026-01-02.db' }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('存不進去時說明原因，不說成功', async () => {
     mockTauriCommand('backup_database', () => {
       throw new Error('磁碟空間不足');

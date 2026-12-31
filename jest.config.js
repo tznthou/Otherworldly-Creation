@@ -1,3 +1,6 @@
+// 日期類的測試在哪台機器跑都要一樣，CI 的時區是 UTC
+process.env.TZ = 'Asia/Taipei';
+
 /**
  * 共用設定。unit 與 integration 只在測試範圍與 setup 上分歧，
  * 其餘（transform / 路徑別名 / 環境）必須一致，否則兩邊會出現只在單邊重現的問題。
