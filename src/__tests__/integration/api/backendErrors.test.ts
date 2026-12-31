@@ -28,6 +28,19 @@ describe('後端錯誤', () => {
     }
   );
 
+  // 資料庫的原文是英文，使用者看不懂，也不知道接下來要做什麼
+  it.each([
+    ['database disk image is malformed', /已經損壞.*從備份還原/],
+    ['file is not a database', /已經損壞.*從備份還原/],
+    ['database is locked', /另一個程式正在使用/],
+    ['database or disk is full', /磁碟沒有空間/],
+    ['attempt to write a readonly database', /沒有權限/],
+    ['disk I/O error', /磁碟可能有問題/],
+  ])('資料庫的原文「%s」換成看得懂的話', async (raw, expected) => {
+    fail('update_chapter', raw);
+    await expect(api.chapters.update({ id: 'c1', title: '燈塔' })).rejects.toThrow(expected);
+  });
+
   it('結構化的錯誤也讀得到內容', async () => {
     fail('delete_project', { message: '資料庫被鎖住' });
     await expect(api.projects.delete('p1')).rejects.toThrow('資料庫被鎖住');

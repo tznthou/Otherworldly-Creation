@@ -85,6 +85,16 @@ interface TauriChapter {
   updated_at: string;
 }
 
+// 資料庫的原文使用者看不懂，也不知道接下來要做什麼。整句就是這些時才換，原文留在日誌
+const PLAIN_WORDS: Record<string, string> = {
+  'database disk image is malformed': '存放作品的檔案已經損壞，請到「設定 → 備份」從備份還原',
+  'file is not a database': '存放作品的檔案已經損壞，請到「設定 → 備份」從備份還原',
+  'database is locked': '另一個程式正在使用存放作品的檔案，請稍後再試',
+  'database or disk is full': '磁碟沒有空間了，請先清出一些空間',
+  'attempt to write a readonly database': '沒有權限寫入存放作品的檔案',
+  'disk I/O error': '讀寫磁碟時出錯，磁碟可能有問題',
+};
+
 // Tauri 用純文字（或純物件）拒絕，畫面各處卻是照 Error 在讀，原因就這樣不見了。
 // 統一在這裡轉成 Error；toString 不帶 "Error:" 前綴，直接印給使用者看也讀得順。
 class BackendError extends Error {
@@ -92,7 +102,7 @@ class BackendError extends Error {
     const message = typeof reason === 'object' && reason !== null && 'message' in reason
       ? String(reason.message)
       : String(reason);
-    super(message);
+    super(PLAIN_WORDS[message] ?? message);
     this.name = 'BackendError';
   }
 

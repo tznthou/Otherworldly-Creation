@@ -58,7 +58,7 @@ pub async fn get_project_by_id(id: String) -> Result<Project, String> {
                 updated_at: row.get(7)?,
             })
         })
-        .map_err(|e| format!("專案不存在: {}", e))?;
+        .map_err(|e| super::missing_or_unreadable(e, "這本書不存在，可能已經刪除"))?;
     
     Ok(project)
 }

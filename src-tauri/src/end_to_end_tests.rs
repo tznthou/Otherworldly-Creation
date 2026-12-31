@@ -11,7 +11,7 @@ use serde_json::json;
 use tauri::async_runtime::block_on;
 
 use crate::commands::ai_providers::{ask_ai, create_ai_provider, delete_ai_provider, generate_ai_text, get_ai_providers};
-use crate::commands::chapter::get_chapters_by_project_id;
+use crate::commands::chapter::{get_chapter_by_id, get_chapters_by_project_id};
 use crate::commands::database::{backup_database, incremental_vacuum, restore_database};
 use crate::commands::illustration::history::get_illustration_history;
 use crate::commands::illustration::generate::adopt_illustrations;
@@ -28,6 +28,7 @@ use crate::commands::pollinations_auth::{
     save_pollinations_token,
 };
 use crate::commands::epub::scan_project_illustrations;
+use crate::commands::project::get_project_by_id;
 use crate::commands::recovery::open_database;
 use crate::commands::pdf_chrome::{create_html_content, PdfOptions};
 use crate::commands::system::{get_image_path, read_image_as_base64};
@@ -383,6 +384,18 @@ fn a_library_that_will_not_open_comes_back_from_a_backup() {
     for key in [KEY, OTHER_KEY] {
         assert!(!contains(&path, &STANDARD.encode(key)));
     }
+
+    // 查不到才說不存在。讀取失敗也這樣說，會以為稿子被刪掉了
+    let said = |project: &str, chapter: &str| {
+        let about_project = block_on(get_project_by_id(project.into())).unwrap_err();
+        about_project + &block_on(get_chapter_by_id(chapter.into())).unwrap_err()
+    };
+    assert_eq!(said("none", "none").matches("不存在").count(), 2);
+    db.lock()
+        .unwrap()
+        .execute_batch("UPDATE projects SET created_at = '讀不懂'; UPDATE chapters SET created_at = '讀不懂';")
+        .unwrap();
+    assert!(!said("p1", "c1").contains("不存在"));
 
     drop(db);
     let _ = std::fs::remove_dir_all(data_dir);

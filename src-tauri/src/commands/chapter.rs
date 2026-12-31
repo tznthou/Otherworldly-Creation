@@ -62,7 +62,7 @@ pub async fn get_chapter_by_id(id: String) -> Result<Chapter, String> {
                 updated_at: row.get(8)?,
             })
         })
-        .map_err(|e| format!("章節不存在: {}", e))?;
+        .map_err(|e| super::missing_or_unreadable(e, "這一章不存在，可能已經刪除"))?;
     
     Ok(chapter)
 }
@@ -79,12 +79,7 @@ pub async fn create_chapter(chapter: CreateChapterRequest) -> Result<String, Str
     let order_index = if let Some(order) = chapter.order_index {
         order
     } else {
-        let max_order: i32 = conn
-            .prepare("SELECT COALESCE(MAX(order_index), 0) FROM chapters WHERE project_id = ?1")
-            .map_err(|e| e.to_string())?
-            .query_row([&chapter.project_id], |row| row.get(0))
-            .unwrap_or(0);
-        max_order + 1
+        next_order(&conn, &chapter.project_id)?
     };
     
     // 計算章節編號
@@ -116,6 +111,15 @@ pub async fn create_chapter(chapter: CreateChapterRequest) -> Result<String, Str
     
     log::info!("建立章節成功: {} (ID: {})", chapter.title, chapter_id);
     Ok(chapter_id)
+}
+
+fn next_order(conn: &Connection, project_id: &str) -> Result<i32, String> {
+    conn.query_row(
+        "SELECT COALESCE(MAX(order_index), 0) + 1 FROM chapters WHERE project_id = ?1",
+        [project_id],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -230,5 +234,14 @@ mod tests {
     #[test]
     fn a_missing_chapter_is_an_error() {
         assert!(write_chapter(&book(), &update(r#"{"id":"none","content":"x"}"#)).is_err());
+    }
+
+    #[test]
+    fn a_new_chapter_goes_last_and_never_guesses_when_the_book_is_unreadable() {
+        let conn = book();
+        assert_eq!(next_order(&conn, "p"), Ok(4));
+        assert_eq!(next_order(&conn, "empty"), Ok(1));
+        conn.execute_batch("DROP TABLE chapters").unwrap();
+        assert!(next_order(&conn, "p").is_err(), "讀不到現有順序時不能當成空的書");
     }
 }
