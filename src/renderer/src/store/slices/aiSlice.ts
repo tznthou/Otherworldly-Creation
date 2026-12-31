@@ -221,6 +221,11 @@ const aiSlice = createSlice({
       // fetchAIProviders
       .addCase(fetchAIProviders.fulfilled, (state, action) => {
         state.providers = action.payload;
+        if (!state.currentProviderId) state.connectionError = null;
+      })
+      .addCase(fetchAIProviders.rejected, (state, action) => {
+        // 正在用的服務不受影響，它連得上連不上另外記
+        if (!state.currentProviderId) state.connectionError = `讀不到 AI 服務清單：${action.error.message}`;
       })
 
       // setActiveProvider

@@ -6,6 +6,7 @@ import { providerAnswered, selectModel, selectProvider, setCurrentModel } from '
 import { api } from '../../api';
 import AIHistoryPanel from '../AI/AIHistoryPanel';
 import { Icon, type IconName } from '../UI/Icon';
+import { useAIConnection } from '../../hooks/useAIConnection';
 import { useAIGeneration } from '../../hooks/useAIGeneration';
 import { createLogger } from '../../utils/logger';
 
@@ -368,6 +369,7 @@ const AIWritingPanel: React.FC<AIWritingPanelProps> = ({ projectId, chapterId, e
 
   const provider = useAppSelector(selectProvider);
   const model = useAppSelector(selectModel);
+  const { reason: unreachable } = useAIConnection();
   const { models, error: modelsError, loading: modelsLoading } = useProviderModels(provider?.id);
   const modelChoices = model && !models.includes(model) ? [model, ...models] : models;
 
@@ -499,7 +501,7 @@ const AIWritingPanel: React.FC<AIWritingPanelProps> = ({ projectId, chapterId, e
     maxTokens,
   };
   let blockedBy: string | null = null;
-  if (!provider) blockedBy = '請先到設定新增 AI 服務';
+  if (!provider) blockedBy = unreachable ?? '請先到設定新增 AI 服務';
   else if (!provider.is_enabled) blockedBy = '這個 AI 服務已停用';
   else if (!model) blockedBy = '請先選擇模型';
   else if (!editor) blockedBy = '編輯器還沒準備好';
@@ -535,7 +537,7 @@ const AIWritingPanel: React.FC<AIWritingPanelProps> = ({ projectId, chapterId, e
         <div className="mb-3 p-3 bg-bg-light/50 backdrop-blur-sm rounded-lg border border-warm-gold/10 space-y-3">
           <div className="flex items-center space-x-2">
             <span className="text-sm text-gray-300">AI 服務</span>
-            <span className="text-sm font-medium text-warm-gold">{provider?.name ?? '還沒有設定'}</span>
+            <span className="text-sm font-medium text-warm-gold">{provider?.name ?? (unreachable ? '讀不到' : '還沒有設定')}</span>
           </div>
 
           <div className="flex items-center space-x-2">

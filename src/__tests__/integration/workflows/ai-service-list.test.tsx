@@ -199,6 +199,50 @@ it('清單一時讀不到，正在用的服務不會跟著消失', async () => {
   expect(writesWith()).toEqual({ service: '甲', model: 'a-1' });
 });
 
+it('一開始就讀不到清單時說讀不到，不說還沒有設定；再試一次就好', async () => {
+  mockTauriCommand('get_ai_providers', () => { throw new Error('資料庫忙碌'); });
+  const store = createAppStore();
+  await act(async () => { await store.dispatch(connectAI()); });
+  renderWithProviders(
+    <Layout><Dashboard /><AIWritingPanel projectId="p1" chapterId="c1" editor={editor} /></Layout>, { store },
+  );
+  const failure = '讀不到 AI 服務清單：資料庫忙碌';
+  await waitFor(() => expect(screen.getAllByText(failure)).toHaveLength(2));
+  expect(screen.queryByText(/還沒有設定|請先到設定新增/)).not.toBeInTheDocument();
+
+  saved = [service('a', '甲')];
+  mockTauriCommand('get_ai_providers', () => ({ success: true, providers: saved }));
+  fireEvent.click(screen.getByRole('button', { name: '再試一次' }));
+  await waitFor(() => expect(writesWith()).toEqual({ service: '甲', model: 'a-1' }));
+  expect(screen.queryByText(failure)).not.toBeInTheDocument();
+});
+
+it('讀不到之後再讀，發現真的沒有服務，就回到還沒有設定', async () => {
+  mockTauriCommand('get_ai_providers', () => { throw new Error('資料庫忙碌'); });
+  const store = createAppStore();
+  await act(async () => { await store.dispatch(connectAI()); });
+  mockTauriCommand('get_ai_providers', () => ({ success: true, providers: [] }));
+  await act(async () => { await store.dispatch(connectAI()); });
+  renderWithProviders(<Layout><AIWritingPanel projectId="p1" chapterId="c1" editor={editor} /></Layout>, { store });
+  expect(screen.getByText('還沒有設定')).toBeInTheDocument();
+  expect(screen.getByText('請先到設定新增 AI 服務')).toBeInTheDocument();
+});
+
+it('重讀清單不會蓋掉正在用的服務連不上的原因', async () => {
+  saved = [service('a', '甲')];
+  mockTauriCommand('get_available_models', () => { throw new Error('金鑰不正確'); });
+  const store = createAppStore();
+  await act(async () => { await store.dispatch(connectAI()); });
+  renderWithProviders(<Dashboard />, { store });
+  expect(await screen.findByText('金鑰不正確')).toBeInTheDocument();
+
+  await act(async () => { await store.dispatch(connectAI()); });
+  expect(screen.getByText('金鑰不正確')).toBeInTheDocument();
+  mockTauriCommand('get_ai_providers', () => { throw new Error('資料庫忙碌'); });
+  await act(async () => { await store.dispatch(connectAI()); });
+  expect(screen.getByText('金鑰不正確')).toBeInTheDocument();
+});
+
 it('重新連線失敗時，另外選的模型還留著', async () => {
   saved = [service('a', '甲')];
   const store = await writeWithSettingsOpen();

@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { fetchProjects, setCurrentProject } from '../../store/slices/projectsSlice';
-import { setActiveProvider } from '../../store/slices/aiSlice';
+import { connectAI, setActiveProvider } from '../../store/slices/aiSlice';
 import { useAIConnection, useTakingLong } from '../../hooks/useAIConnection';
 import { openModal } from '../../store/slices/uiSlice';
 import { Icon } from '../../components/UI/Icon';
@@ -255,13 +255,13 @@ const Dashboard: React.FC = () => {
               如果跳出鑰匙圈的授權視窗，請按「永遠允許」。
             </p>
           )}
-          {connection.reason && currentProviderId && (
+          {connection.reason && (
             <div className="flex items-center justify-between gap-4 mt-3">
               <p className="font-sans-tc text-sm text-orange-400 break-words min-w-0">{connection.reason}</p>
               <button
                 type="button"
                 className="btn-secondary shrink-0"
-                onClick={() => dispatch(setActiveProvider(currentProviderId))}
+                onClick={() => { void (currentProviderId ? dispatch(setActiveProvider(currentProviderId)) : dispatch(connectAI())); }}
               >
                 再試一次
               </button>
