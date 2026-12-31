@@ -251,6 +251,26 @@ describe('在「管理章節」改順序', () => {
     expect(calls.map(([name]) => name)).toEqual(['update']);
   });
 
+  it('名稱存好了、順序沒動，兩件事分開說', async () => {
+    database(['甲', '乙', '丙']);
+    await open();
+    mockTauriCommand('reorder_chapters', () => { throw new Error('磁碟空間不足'); });
+    fireEvent.change(await manage('甲'), { target: { value: '3' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '儲存變更' })); });
+    expect(screen.getByText('名稱和狀態已經存好，順序沒有變動：磁碟空間不足')).toBeInTheDocument();
+    expect(list()).toEqual(['1.甲', '2.乙', '3.丙']);
+  });
+
+  it('名稱沒存進去就說原因，順序也不動', async () => {
+    const calls = database(['甲', '乙', '丙']);
+    await open();
+    mockTauriCommand('update_chapter', () => { throw new Error('資料庫忙碌'); });
+    fireEvent.change(await manage('甲'), { target: { value: '3' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '儲存變更' })); });
+    expect(screen.getByText('沒有存進去：資料庫忙碌')).toBeInTheDocument();
+    expect(reordered(calls)).toEqual([]);
+  });
+
   it('名稱還在存的時候換了順序，存好後不會跳回舊位置', async () => {
     database(['甲', '乙', '丙']);
     await open();

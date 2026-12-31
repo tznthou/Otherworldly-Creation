@@ -18,6 +18,7 @@ interface SafeImageProps {
   loading?: 'lazy' | 'eager';
   fallback?: string;
   fallbackIcon?: string;
+  draggable?: boolean;
 }
 
 export const SafeImage: React.FC<SafeImageProps> = React.memo(({
@@ -30,7 +31,8 @@ export const SafeImage: React.FC<SafeImageProps> = React.memo(({
   onError,
   loading = 'lazy',
   fallback = '載入失敗',
-  fallbackIcon = '🖼️'
+  fallbackIcon = '🖼️',
+  draggable
 }) => {
   const [src, setSrc] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -117,6 +119,7 @@ export const SafeImage: React.FC<SafeImageProps> = React.memo(({
       className={className}
       style={style}
       loading={loading}
+      draggable={draggable}
       onLoad={onLoad}
       onError={async () => {
         // 🔧 修復：使用可靠的Windows檢測，嘗試base64方式
