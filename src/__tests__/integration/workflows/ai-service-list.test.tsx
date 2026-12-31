@@ -255,7 +255,7 @@ it.each([
   mockTauriCommand('get_ai_providers', list);
   const store = createAppStore();
   await act(async () => { await store.dispatch(connectAI()); });
-  renderWithProviders(<TemplateImportWizard isOpen onClose={jest.fn()} onComplete={jest.fn()} />, { store });
+  renderWithProviders(<TemplateImportWizard isOpen onClose={jest.fn()} />, { store });
   fireEvent.change(screen.getByPlaceholderText('在此貼上您的小說內容...'), { target: { value: '霧散開的時候，碼頭上多了一個人。'.repeat(40) } });
   fireEvent.click(screen.getByRole('button', { name: '使用此內容' }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /下一步/ })); });
