@@ -7,6 +7,7 @@ import { NotificationContainer } from '../../../renderer/src/components/UI/Notif
 import { openModal, setSelectedTemplate } from '../../../renderer/src/store/slices/uiSlice';
 import { setCurrentProject, type Project } from '../../../renderer/src/store/slices/projectsSlice';
 import { fantasyTemplate } from '../../../renderer/src/data/templates/fantasyTemplate';
+import { partlyBuilt } from '../../../renderer/src/utils/newBook';
 
 const button = (name: string) => screen.getByRole('button', { name });
 const full = () => { throw 'database or disk is full'; };
@@ -125,6 +126,18 @@ describe('建立新書', () => {
   });
 });
 
+it('有東西沒建成的提醒留到自己關掉，才來得及記下要補什麼', () => {
+  jest.useFakeTimers();
+  try {
+    const { store } = renderWithProviders(<NotificationContainer />);
+    act(() => { store.dispatch(partlyBuilt(['第一章：寫不進去'])); });
+    act(() => { jest.advanceTimersByTime(60_000); });
+    expect(screen.getByText(/第一章：寫不進去/)).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 describe('用模板建立專案', () => {
   const { worldSetting, characterArchetypes, sampleContent } = fantasyTemplate;
   const world = [
@@ -146,6 +159,20 @@ describe('用模板建立專案', () => {
 
     await waitFor(() => expect(books).toHaveLength(1));
     expect(books[0].description).toBe(expected);
+  });
+
+  it.each([[true, 1], [false, 0]])('建立角色的勾選是 %s 時，建出 %i 個角色', async (checked, count) => {
+    createdBooks();
+    const created = jest.fn(() => 'c');
+    mockTauriCommand('create_character', created);
+    mockTauriCommand('create_chapter', () => 'ch1');
+    open('templateApplication', setSelectedTemplate(fantasyTemplate));
+    const wanted = await screen.findByLabelText('創建角色原型');
+    if (!checked) fireEvent.click(wanted);
+    fireEvent.click(screen.getByRole('button', { name: /創建專案/ }));
+
+    expect(await screen.findByText('模板應用成功')).toBeInTheDocument();
+    expect(created).toHaveBeenCalledTimes(count);
   });
 
   it('沒寫描述就用模板的描述', async () => {

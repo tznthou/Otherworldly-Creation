@@ -125,6 +125,19 @@ describe('模板管理畫面', () => {
     await act(() => templateService.deleteTemplate(saved!.custom[0].id));
   });
 
+  it('刪掉之後清單上就沒有了', async () => {
+    disk();
+    await templateService.createCustomTemplate(whaleSong);
+    renderWithProviders(<TemplateManager />);
+    await screen.findByText('鯨歌世界');
+    fireEvent.click(within(row('鯨歌世界')).getByRole('button', { name: '刪除' }));
+    fireEvent.click(screen.getByRole('button', { name: '確認刪除' }));
+
+    await waitFor(() => expect(screen.queryByText('鯨歌世界')).not.toBeInTheDocument());
+    expect(screen.getByText('奇幻冒險模板')).toBeInTheDocument();
+    expect(saved!.custom).toEqual([]);
+  });
+
   it('刪除失敗時收起詢問視窗，看得到原因', async () => {
     disk();
     const { id } = await templateService.createCustomTemplate(whaleSong);
@@ -169,11 +182,13 @@ describe('模板管理畫面', () => {
 
   it('少了幾欄的 JSON 也打得開，不會整頁壞掉', async () => {
     disk();
+    const { era, technology, society } = whaleSong.worldSetting;
     renderWithProviders(<TemplateManager />);
-    await importJson(whaleSong);
+    await importJson({ ...whaleSong, worldSetting: { era, technology, society } });
     fireEvent.click(screen.getByRole('button', { name: '儲存模板' }));
     await waitFor(() => expect(saved?.custom).toHaveLength(1));
     const kept = saved!.custom[0];
+    expect(kept.worldSetting.specialElements).toEqual([]);
     expect(kept.writingGuidelines.themes).toEqual([]);
     expect(kept.characterArchetypes[0].commonTraits).toEqual([]);
     await act(() => templateService.deleteTemplate(kept.id));
