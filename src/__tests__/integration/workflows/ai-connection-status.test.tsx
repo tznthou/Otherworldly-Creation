@@ -26,16 +26,11 @@ const answer = { success: true, models: [{ id: 'gpt-x' }, { id: 'gpt-y' }] };
 const shown = () => (document.body.textContent ?? '').match(/已連接|未連接|連線中/g) ?? [];
 const settle = (ms = 0) => act(async () => { await new Promise(done => setTimeout(done, ms)); });
 
-// fetchAIProviders 兩秒內不會重抓，每個測試往後推一點
-let now = Date.now();
 beforeEach(() => {
-  now += 10_000;
-  jest.spyOn(Date, 'now').mockReturnValue(now);
   localStorage.clear();
   document.body.innerHTML = '';
   mockTauriCommand('get_ai_providers', () => ({ success: true, providers: [service('a', '甲'), service('b', '乙')] }));
 });
-afterEach(() => jest.restoreAllMocks());
 
 async function connect(store: ReturnType<typeof createAppStore>, id = 'a') {
   await act(async () => {

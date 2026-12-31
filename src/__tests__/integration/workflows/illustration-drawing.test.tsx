@@ -195,16 +195,15 @@ describe('畫圖', () => {
 });
 
 describe('翻成英文', () => {
-  const ai = { currentProviderId: 'svc', currentModel: 'gpt-x', providers: [{ id: 'svc', name: '我的服務' }] };
-
-  it('真的問使用者選的 AI，按下才取代，也換得回來', async () => {
+  it('真的問使用中的 AI，不必另外選模型；按下才取代，也換得回來', async () => {
     const asked: unknown[] = [];
+    mockTauriCommand('get_ai_providers', () => ({
+      success: true, providers: [{ id: 'svc', name: '我的服務', model: 'gpt-x', is_enabled: true }],
+    }));
+    mockTauriCommand('get_available_models', () => ({ success: true, models: [{ id: 'gpt-x' }] }));
     mockTauriCommand('ask_ai', args => { asked.push(args); return 'a castle under moonlight\n'; });
     const { store } = await open();
-    act(() => {
-      store.dispatch({ type: 'ai/setCurrentProvider', payload: ai.currentProviderId });
-      store.dispatch({ type: 'ai/setCurrentModel', payload: ai.currentModel });
-    });
+    await waitFor(() => expect(store.getState().ai.availableModels).toEqual(['gpt-x']));
     fireEvent.change(description(), { target: { value: '月光下的城堡' } });
     fireEvent.click(screen.getByRole('button', { name: '翻成英文' }));
 
