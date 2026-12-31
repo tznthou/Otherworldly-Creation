@@ -3,6 +3,7 @@ import { Descendant } from 'slate';
 import { api } from '../../api';
 import { Chapter } from '../../api/models';
 import { inOrder } from '../../utils/chapterOrder';
+import { countWords, plainText } from '../../utils/wordCount';
 import { deleteProject } from './projectsSlice';
 
 /** 打了但還沒寫進資料庫的稿子。edit 用來分辨「寫完的是不是最新那一版」 */
@@ -85,9 +86,11 @@ export const deleteChapter = createAsyncThunk(
   }
 );
 
+const wordsIn = (content: Descendant[]) => countWords(plainText(content));
+
 const withLatestContent = (chapter: Chapter, unsaved: UnsavedChapters): Chapter => {
   const content = unsaved[chapter.id]?.content ?? chapter.content;
-  return { ...chapter, content, wordCount: calculateWordCount(content) };
+  return { ...chapter, content, wordCount: wordsIn(content) };
 };
 
 const forgetUnsaved = (state: ChaptersState, id: string) => {
@@ -106,7 +109,7 @@ const chaptersSlice = createSlice({
       const current = state.currentChapter;
       if (!current) return;
       const content = action.payload;
-      const wordCount = calculateWordCount(content);
+      const wordCount = wordsIn(content);
       Object.assign(current, { content, wordCount });
       const listed = state.chapters.find(c => c.id === current.id);
       if (listed) Object.assign(listed, { content, wordCount });
@@ -142,7 +145,7 @@ const chaptersSlice = createSlice({
         // 🔥 修復：新建章節時也要重新計算字數
         const newChapter = {
           ...action.payload,
-          wordCount: calculateWordCount(action.payload.content)
+          wordCount: wordsIn(action.payload.content)
         };
         state.chapters.push(newChapter);
         // 自動選擇新創建的章節
@@ -203,30 +206,6 @@ const chaptersSlice = createSlice({
       });
   },
 });
-
-// 輔助函數：計算字數
-const calculateWordCount = (content: Descendant[]): number => {
-  const getText = (nodes: Descendant[]): string => {
-    return nodes
-      .map(node => {
-        if ('text' in node) {
-          return node.text;
-        } else if ('children' in node) {
-          return getText(node.children);
-        }
-        return '';
-      })
-      .join('');
-  };
-
-  const text = getText(content);
-  // 中文字符計算
-  const chineseChars = text.match(/[\u4e00-\u9fff]/g) || [];
-  // 英文單詞計算
-  const englishWords = text.match(/[a-zA-Z]+/g) || [];
-  
-  return chineseChars.length + englishWords.length;
-};
 
 export const {
   setCurrentChapter,

@@ -6,7 +6,7 @@ import ProjectEditor from '../../../renderer/src/pages/ProjectEditor/ProjectEdit
 import { NotificationContainer } from '../../../renderer/src/components/UI/NotificationSystem';
 import { ignoreDroppedFiles } from '../../../renderer/src/utils/ignoreDroppedFiles';
 
-type Stored = { id: string; title: string; order_index: number; chapter_number: number };
+type Stored = { id: string; title: string; order_index: number; chapter_number: number; created_at?: string };
 
 /** 假的資料庫：重新排序、新增、刪除都照真的後端那樣改 */
 function database(titles: string[], numbers = titles.map((_, index) => index + 1)) {
@@ -53,7 +53,8 @@ async function open() {
 const drag = async (from: string, to: string) => {
   const dataTransfer = { setData: jest.fn(), effectAllowed: '', dropEffect: '' };
   fireEvent.dragStart(row(from), { dataTransfer });
-  fireEvent.dragOver(row(to), { dataTransfer });
+  // 沒有擋下預設動作，真的瀏覽器就不會送出 drop
+  expect(fireEvent.dragOver(row(to), { dataTransfer })).toBe(false);
   await act(async () => { fireEvent.drop(row(to), { dataTransfer }); });
 };
 
@@ -83,6 +84,13 @@ describe('拖曳調整章節順序', () => {
     const calls = database(['甲', '乙']);
     await open();
     await drag('甲', '甲');
+    expect(calls).toEqual([]);
+  });
+
+  it('放下來的不是章節，什麼都不寫', async () => {
+    const calls = database(['甲', '乙']);
+    await open();
+    await act(async () => { fireEvent.drop(row('甲'), { dataTransfer: { getData: () => '別處的文字' } }); });
     expect(calls).toEqual([]);
   });
 
@@ -156,6 +164,33 @@ describe('批次排序', () => {
     expect(reordered(calls)).toEqual(['丙甲乙', '乙甲丙']);
   });
 
+  it('刪掉一章又新增一章之後，不能再復原', async () => {
+    database(['甲', '乙', '丙']);
+    await open();
+    await batch('反轉章節順序');
+    fireEvent.click(screen.getByRole('button', { name: '「乙」的選單' }));
+    fireEvent.click(screen.getByText('刪除章節'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '刪除' })); });
+    fireEvent.click(screen.getByTitle('新增章節'));
+    fireEvent.change(await screen.findByPlaceholderText(/章節標題/), { target: { value: '丁' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '創建章節' })); });
+    expect(list()).toEqual(['1.丙', '2.甲', '3.丁']);
+    fireEvent.click(screen.getByTitle('批次操作'));
+    expect(screen.getByText('反轉章節順序')).toBeInTheDocument();
+    expect(screen.queryByText('復原剛才的排序')).not.toBeInTheDocument();
+  });
+
+  it('按創建日期排序時，先寫的在前面', async () => {
+    database(['後來寫的', '先寫的']);
+    mockTauriCommand('get_chapters_by_project_id', () => [
+      createMockTauriChapter({ id: '後', project_id: 'p1', title: '後來寫的', order_index: 1, created_at: '2026-02-01T00:00:00Z' }),
+      createMockTauriChapter({ id: '先', project_id: 'p1', title: '先寫的', order_index: 2, created_at: '2026-01-01T00:00:00Z' }),
+    ]);
+    await open();
+    await batch('按創建日期排序');
+    expect(list()).toEqual(['1.先寫的', '2.後來寫的']);
+  });
+
   it('按標題排序時，第 10 章排在第 2 章後面', async () => {
     database(['第10章', '第2章', '第1章']);
     await open();
@@ -206,15 +241,37 @@ describe('在「管理章節」改順序', () => {
     expect(sent).toMatchObject({ id: '甲', title: '甲' });
     expect(sent).not.toHaveProperty('order_index');
   });
+
+  it('只改名稱就不重新排序', async () => {
+    const calls = database(['甲', '乙']);
+    await open();
+    await manage('甲');
+    fireEvent.change(screen.getByPlaceholderText('輸入章節標題'), { target: { value: '序' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '儲存變更' })); });
+    expect(calls.map(([name]) => name)).toEqual(['update']);
+  });
+
+  it('名稱還在存的時候換了順序，存好後不會跳回舊位置', async () => {
+    database(['甲', '乙', '丙']);
+    await open();
+    let finish = () => {};
+    mockTauriCommand('update_chapter', () => new Promise<void>(resolve => { finish = resolve; }));
+    await manage('甲');
+    fireEvent.click(screen.getByRole('button', { name: '儲存變更' }));
+    await batch('反轉章節順序');
+    await act(async () => { finish(); });
+    expect(list()).toEqual(['1.丙', '2.乙', '3.甲']);
+  });
 });
 
 it('把檔案拖進視窗時，不會打開那個檔案', () => {
   const stop = ignoreDroppedFiles();
-  const dropped = (types: string[]) => {
-    const event = createEvent.drop(document.body, { dataTransfer: { types } });
+  const dropped = (types: string[], kind: 'drop' | 'dragOver' = 'drop') => {
+    const event = createEvent[kind](document.body, { dataTransfer: { types } });
     fireEvent(document.body, event);
     return event.defaultPrevented;
   };
+  expect(dropped(['Files'], 'dragOver')).toBe(true);
   expect(dropped(['Files'])).toBe(true);
   expect(dropped(['text/plain'])).toBe(false);
   stop();

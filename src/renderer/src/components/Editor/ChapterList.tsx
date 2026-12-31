@@ -39,7 +39,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
   const ordered = useMemo(() => inOrder(chapters), [chapters]);
   const positions = useMemo(() => new Map(ordered.map(({ id }, index) => [id, index + 1])), [ordered]);
   // 之後有新增或刪除章節，就退不回那個順序了
-  const canUndo = previousOrder.length === ordered.length && previousOrder.every(id => positions.has(id));
+  const canUndo = previousOrder.length === ordered.length;
 
   const handleDragStart = (e: React.DragEvent<HTMLDivElement>, chapterId: string) => {
     setDraggedChapterId(chapterId);

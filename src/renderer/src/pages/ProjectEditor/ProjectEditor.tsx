@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Descendant, Editor } from 'slate';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { 
@@ -33,6 +33,7 @@ import { MiniErrorFallback } from '../../components/UI/ErrorFallback';
 const ProjectEditorContent: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const askedChapterId = (useLocation().state as { chapterId?: string } | null)?.chapterId;
   const [searchParams, setSearchParams] = useSearchParams();
   const dispatch = useAppDispatch();
   const notification = useNotification();
@@ -110,8 +111,9 @@ const ProjectEditorContent: React.FC = () => {
   }, [id, dispatch, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!currentChapter && chapters.length > 0) dispatch(setCurrentChapter(chapters[0]));
-  }, [chapters, currentChapter, dispatch]);
+    if (currentChapter || chapters.length === 0) return;
+    dispatch(setCurrentChapter(chapters.find(c => c.id === askedChapterId) ?? chapters[0]));
+  }, [chapters, currentChapter, askedChapterId, dispatch]);
 
   // 檢查 URL 參數，自動開啟劇情線索
   useEffect(() => {
