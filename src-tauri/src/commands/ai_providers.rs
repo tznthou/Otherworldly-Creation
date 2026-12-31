@@ -633,6 +633,19 @@ mod tests {
         assert!(insert_provider(&mut conn, &store, new_request("openai", Some(KEY), Some("http://a.com"))).is_err());
     }
 
+    #[test]
+    fn a_saved_key_is_not_used_for_another_kind_of_service() {
+        let (mut conn, store) = (database(), MemoryStore::default());
+        let gateway = Some("https://a.com/v1");
+        let id = insert_provider(&mut conn, &store, new_request("openai", Some(KEY), gateway)).unwrap().id;
+        let ask = |provider_type: &str| {
+            let request = ModelSearchRequest { provider_type: provider_type.to_string(), ..search(Some(&id), None, gateway) };
+            search_config(&conn, &store, request).map(|config| config.api_key)
+        };
+        assert_eq!(ask("openai").unwrap().as_deref(), Some(KEY));
+        assert!(ask("claude").is_err());
+    }
+
     /// 照提示文字填了官方位址，和留空是同一個地方
     #[test]
     fn typing_the_official_address_changes_nothing() {
