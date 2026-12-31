@@ -195,6 +195,32 @@ describe('畫圖', () => {
   });
 });
 
+describe('選角色', () => {
+  it('讀不到角色時說讀不到，不叫人去建立；照樣能畫場景', async () => {
+    mockTauriCommand('get_characters_by_project_id', () => { throw new Error('資料庫忙碌'); });
+    await open();
+    expect(await screen.findByText(/讀不到角色：資料庫忙碌/)).toBeTruthy();
+    expect(screen.queryByText(/還沒有角色/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '去建立角色' })).toBeNull();
+    addToList('月光下的城堡');
+    expect(drawButton().disabled).toBe(false);
+  });
+
+  it('先前讀到的角色，再讀失敗時還選得到', async () => {
+    const known = { id: 'c1', projectId: 'p1', name: '阿澄' };
+    mockTauriCommand('get_characters_by_project_id', () => { throw new Error('資料庫忙碌'); });
+    const { store } = await open({ characters: { characters: [known], loading: false, error: null } });
+    await waitFor(() => expect(store.getState().characters.error).toBe('資料庫忙碌'));
+    expect(screen.getByRole('button', { name: /阿澄/ })).toBeTruthy();
+  });
+
+  it('真的沒有角色時，可以去建立', async () => {
+    await open();
+    expect(await screen.findByText(/這本書還沒有角色/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '去建立角色' })).toBeTruthy();
+  });
+});
+
 describe('翻成英文', () => {
   it('真的問使用中的 AI，不必另外選模型；按下才取代，也換得回來', async () => {
     const asked: unknown[] = [];

@@ -80,7 +80,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - The gallery's search box was squeezed to a few pixels and image names were nearly invisible
 - Sorting the gallery by service or model had no effect
 - "Create variant", "Switch character" and "Manage versions" did nothing useful when clicked, so they are gone
-- When the gallery cannot be read, it says why and offers a retry instead of looking empty
+- When the gallery or your characters cannot be read, the illustration window says why instead of looking empty, and the gallery has a retry
 - Resetting settings, deleting templates and similar actions now wait for your answer. They used to run while the question was still on screen
 - Chapters can be renamed again, right in the list
 - Saving in AI settings never stored the default service
@@ -105,7 +105,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Imported, copied and disabled templates were forgotten after a restart
 - Creating, editing or deleting a book could fail without a reason, and characters or a first chapter that were not created went unmentioned
 - After adding or changing an AI service, writing and the sidebar kept using the old one, and going back to the overview switched to the default again
-- When the list of AI services could not be read, the overview and the writing panel said none was set up. They give the reason now, and the overview has a retry
+- When the list of AI services could not be read, the overview, the writing panel, AI settings, translation and template import all said none was set up. They give the reason now, and the overview and AI settings have a retry
 - In the generation history, "unselect" did nothing, records seemed to vanish after paging past the end or switching chapters, and a failed read was shown as no records
 - Searching for models in AI settings left the list behind when you went on to edit another service
 - When books could not be read, the overview said there were none, and the editor went back to the overview after three seconds. Both give the reason and a retry now
@@ -115,6 +115,7 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - Sorting chapters could not be undone and could stop halfway, and sorting by title put chapter 10 before chapter 2
 - "Edit" on the chapter page always opened the first chapter
 - The same chapter had different word counts on different screens, and the status bar was one edit behind
+- Dragging a picture onto a chapter in e-book layout did nothing
 - A picture just placed in e-book layout disappeared if you changed tabs right away. Image names were cut off at about 66 Chinese characters; 200 are allowed now
 - Some headings and numbers could not be seen on the dark background
 - Google and OpenRouter illustrations used retired models and failed every time
