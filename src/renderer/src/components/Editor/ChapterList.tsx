@@ -43,7 +43,8 @@ const ChapterList: React.FC<ChapterListProps> = ({
 
   const handleDragStart = (e: React.DragEvent<HTMLDivElement>, chapterId: string) => {
     setDraggedChapterId(chapterId);
-    e.dataTransfer.setData('text/plain', chapterId);
+    // 放純文字的話，拖到稿子或輸入框上放開會多出一串編號
+    e.dataTransfer.setData('application/x-genesis-chapter', chapterId);
     e.dataTransfer.effectAllowed = 'move';
   };
 

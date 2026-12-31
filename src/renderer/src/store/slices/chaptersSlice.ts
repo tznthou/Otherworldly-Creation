@@ -172,6 +172,7 @@ const chaptersSlice = createSlice({
           const index = chapter ? meta.arg.ids.indexOf(chapter.id) : -1;
           if (chapter && index >= 0) chapter.order = index + 1;
         }
+        state.chapters = inOrder(state.chapters);
       })
 
       // saveChapterContent
