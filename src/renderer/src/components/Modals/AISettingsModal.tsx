@@ -2,7 +2,9 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
-import { setActiveProvider, setCurrentModel, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import {
+  connectAI, fetchAIProviders, setActiveProvider, setDefaultProvider, switchToProvider,
+} from '../../store/slices/aiSlice';
 import ConfirmDialog from '../UI/ConfirmDialog';
 import { Icon, type IconName } from '../UI/Icon';
 import { api } from '../../api';
@@ -21,11 +23,9 @@ const log = createLogger('AISettingsModal');
 
 const AISettingsModal: React.FC = () => {
   const dispatch = useAppDispatch();
-  const currentProviderId = useAppSelector(state => state.ai.currentProviderId);
+  const { currentProviderId, providers } = useAppSelector(state => state.ai);
   const modalRef = useRef<HTMLDivElement>(null);
   
-  const [providers, setProviders] = useState<AIProvider[]>([]);
-  const [selectedProvider, setSelectedProvider] = useState<AIProvider | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -51,31 +51,34 @@ const AISettingsModal: React.FC = () => {
     provider: null
   });
 
-  const loadProviders = useCallback(async () => {
+  const tellListFailed = (error: unknown) => {
+    log.error('讀不到 AI 服務清單', error);
+    dispatch(addNotification({
+      type: 'error',
+      title: '讀不到 AI 服務清單',
+      message: (error as Error)?.message ?? String(error),
+      duration: 6000,
+    }));
+  };
+
+  const tellSwitched = (provider: Pick<AIProvider, 'name' | 'model'>) => {
+    dispatch(addNotification({
+      type: 'info',
+      title: '模型已切換',
+      message: `續寫接下來會用「${provider.name}」的 ${provider.model}`,
+      duration: 4000,
+    }));
+  };
+
+  /** 服務改過之後重讀清單。使用中的那個不能用了就會換掉，換了要讓使用者知道 */
+  const refreshProviders = async () => {
     try {
-      setIsLoading(true);
-      const response = await api.aiProviders.getAll();
-      if (response.success && response.providers) {
-        setProviders(response.providers);
-        
-        // 選擇第一個啟用的提供者
-        const activeProvider = response.providers.find(p => p.is_enabled);
-        if (activeProvider) {
-          setSelectedProvider(activeProvider);
-        }
-      }
-    } catch (_error) {
-      log.error('載入AI提供者失敗:', _error);
-      dispatch(addNotification({
-        type: 'error',
-        title: '載入失敗',
-        message: '無法載入 AI 提供者列表',
-        duration: 3000,
-      }));
-    } finally {
-      setIsLoading(false);
+      const replacement = await dispatch(connectAI()).unwrap();
+      if (replacement) tellSwitched(replacement);
+    } catch (error) {
+      tellListFailed(error);
     }
-  }, [dispatch]);
+  };
 
   const loadSupportedTypes = useCallback(async () => {
     try {
@@ -87,9 +90,10 @@ const AISettingsModal: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadProviders();
+    refreshProviders().finally(() => setIsLoading(false));
     loadSupportedTypes();
-  }, []); // 🔥 修復無限循環：只在組件掛載時執行一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const searchAvailableModels = async (request: AIModelSearchRequest): Promise<Array<{id: string; name: string}>> => {
     try {
@@ -202,17 +206,6 @@ const AISettingsModal: React.FC = () => {
           duration: 3000,
         }));
         
-        // ✅ 修復：如果新Provider是啟用狀態，直接設為當前模型
-        if (newProvider.is_enabled) {
-          dispatch(setCurrentModel(newProvider.model));
-          dispatch(addNotification({
-            type: 'info',
-            title: '模型已切換',
-            message: `當前AI模型已切換至 ${newProvider.model}`,
-            duration: 2000,
-          }));
-        }
-        
         setShowAddForm(false);
         setNewProvider({
           name: '',
@@ -220,7 +213,12 @@ const AISettingsModal: React.FC = () => {
           model: '',
           is_enabled: true,
         });
-        await loadProviders();
+        // 剛加的服務就是接下來想用的，清單讀完再換過去
+        await dispatch(fetchAIProviders()).unwrap().catch(tellListFailed);
+        if (response.data?.is_enabled) {
+          tellSwitched(response.data);
+          dispatch(switchToProvider(response.data));
+        }
       } else {
         throw new Error(response.error || '新增失敗');
       }
@@ -254,21 +252,18 @@ const AISettingsModal: React.FC = () => {
           duration: 3000,
         }));
         
-        // 如果更新的Provider被設為啟用狀態，且模型有變化，更新當前模型
-        if (updatedProvider.is_enabled && updatedProvider.model) {
-          dispatch(setCurrentModel(updatedProvider.model));
-          dispatch(addNotification({
-            type: 'info',
-            title: '模型已切換',
-            message: `當前AI模型已切換至 ${updatedProvider.model}`,
-            duration: 2000,
-          }));
-        }
-        
         setEditProvider(null);
-        await loadProviders();
-        // 金鑰或位址可能改了，使用中的服務要重新連一次才知道通不通
-        if (updatedProvider.id === currentProviderId) dispatch(setActiveProvider(updatedProvider.id));
+        await refreshProviders();
+        if (updatedProvider.id === currentProviderId && updatedProvider.is_enabled) {
+          const { id, name = '', model } = updatedProvider;
+          if (model && model !== providers.find(provider => provider.id === id)?.model) {
+            tellSwitched({ name, model });
+            dispatch(switchToProvider({ id, model }));
+          } else {
+            // 金鑰或位址可能改了，要重新連一次才知道通不通
+            dispatch(setActiveProvider(id));
+          }
+        }
       } else {
         throw new Error(response.error || '更新失敗');
       }
@@ -295,31 +290,21 @@ const AISettingsModal: React.FC = () => {
     });
   };
   
-  // 設為當前模型
-  const handleSetCurrentModel = async (provider: AIProvider) => {
-    // 一起讀回模型清單，側邊欄靠它判斷有沒有連上
-    await dispatch(setActiveProvider(provider.id));
-    dispatch(setCurrentModel(provider.model));
-    dispatch(addNotification({
-      type: 'success',
-      title: '模型已切換',
-      message: `當前AI模型已切換至 ${provider.name} (${provider.model})`,
-      duration: 2000,
-    }));
+  const handleSetCurrentModel = (provider: AIProvider) => {
+    tellSwitched(provider);
+    dispatch(switchToProvider(provider));
   };
+
   const handleSetDefaultProvider = (provider: AIProvider) => {
-    // 設定預設提供者和模型
-    dispatch(setDefaultProvider(provider.id));
-    dispatch(setDefaultModel(provider.model));
-    dispatch(setActiveProvider(provider.id));
     dispatch(addNotification({
       type: 'success',
-      title: '預設模型已設定',
-      message: `已將 ${provider.name} (${provider.model}) 設為預設 AI 模型`,
-      duration: 2000,
+      title: '預設服務已設定',
+      message: `續寫改用「${provider.name}」的 ${provider.model}，下次開啟也會先用它`,
+      duration: 4000,
     }));
+    dispatch(setDefaultProvider(provider));
   };
-  
+
   // 確認刪除的實際邏輯
   const confirmDeleteProvider = async () => {
     const { provider } = deleteConfirm;
@@ -336,13 +321,7 @@ const AISettingsModal: React.FC = () => {
           duration: 3000,
         }));
         
-        await loadProviders();
-        
-        // 如果刪除的是當前選擇的提供者，重新選擇
-        if (selectedProvider?.id === provider.id) {
-          const remaining = providers.filter(p => p.id !== provider.id);
-          setSelectedProvider(remaining.length > 0 ? remaining[0] : null);
-        }
+        await refreshProviders();
       }
     } catch (error) {
       dispatch(addNotification({
@@ -643,9 +622,9 @@ const AISettingsModal: React.FC = () => {
                         <div
                           key={provider.id}
                           className={`bg-bg-light/50 backdrop-blur-sm border rounded-lg p-4 transition-colors ${
-                            selectedProvider?.id === provider.id 
-                              ? 'border-warm-gold' 
-                              : 'border-warm-gold/10 hover:border-warm-gold/10'
+                            currentProviderId === provider.id
+                              ? 'border-warm-gold'
+                              : 'border-warm-gold/10'
                           }`}
                         >
                           <div className="flex items-center justify-between">
@@ -702,7 +681,7 @@ const AISettingsModal: React.FC = () => {
                                   }`}
                                 ></div>
                                 <span className="text-sm text-gray-300">
-                                  {provider.is_enabled ? '已啟用' : '已停用'}
+                                  {currentProviderId === provider.id ? '使用中' : provider.is_enabled ? '已啟用' : '已停用'}
                                 </span>
                               </div>
 

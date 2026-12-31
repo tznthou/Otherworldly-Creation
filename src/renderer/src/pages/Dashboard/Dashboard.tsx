@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { fetchProjects, setCurrentProject } from '../../store/slices/projectsSlice';
-import { setActiveProvider, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { setActiveProvider } from '../../store/slices/aiSlice';
 import { useAIConnection, useTakingLong } from '../../hooks/useAIConnection';
 import { openModal } from '../../store/slices/uiSlice';
 import { Icon } from '../../components/UI/Icon';
@@ -28,9 +28,6 @@ const Dashboard: React.FC = () => {
     completionRate: 0,
     statusDistribution: { draft: 0, writing: 0, reviewing: 0, completed: 0 }
   });
-  
-  // 將 useRef 移到組件頂層
-  const hasLoadedRef = useRef(false);
   
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
@@ -144,44 +141,7 @@ const Dashboard: React.FC = () => {
     
     initStatusSystem();
     loadProjects();
-    
-    // ✅ AI 提供者列表由 App.tsx 統一載入，這裡不需要重複載入
-    log.debug('Dashboard: AI 提供者列表由 App.tsx 統一管理');
-    
-    // 從 localStorage 載入保存的 AI 設定
-    const loadSavedAISettings = () => {
-      log.debug('Dashboard: 開始載入保存的 AI 設定...');
-      try {
-        const savedProvider = localStorage.getItem('ai_default_provider');
-        const savedModel = localStorage.getItem('ai_default_model');
-        
-        log.debug('Dashboard: localStorage 值:', { savedProvider, savedModel });
-        
-        if (savedProvider) {
-          log.debug('Dashboard: 載入保存的預設提供者:', savedProvider);
-          dispatch(setDefaultProvider(savedProvider));
-        }
-        
-        if (savedModel) {
-          log.debug('Dashboard: 載入保存的預設模型:', savedModel);
-          dispatch(setDefaultModel(savedModel));
-        }
-      } catch (error) {
-        log.error('Dashboard: 載入保存的 AI 設定失敗:', error);
-      }
-      log.debug('Dashboard: AI 設定載入完成');
-    };
-    
-    // 只在首次載入時執行，避免重複載入
-    if (!hasLoadedRef.current) {
-      hasLoadedRef.current = true;
-      setTimeout(loadSavedAISettings, 100);
-    }
-    
-    // AI 服務狀態完全由 App.tsx 處理，這裡不再重複調用
-    log.debug('Dashboard: AI 服務由 App.tsx 統一管理');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dispatch]); // 移除會頻繁變化的依賴項，避免無窮重繪
+  }, [dispatch]);
 
   // 當專案列表變化時，重新計算章節統計
   useEffect(() => {

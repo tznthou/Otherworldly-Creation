@@ -18,9 +18,6 @@ interface AIState {
   // Multi-provider state
   providers: AIProvider[];
   currentProviderId: string | null;
-  defaultProviderId: string | null; // 新增：預設提供者ID
-  defaultModel: string | null;      // 新增：預設模型
-  autoUseDefault: boolean;          // 新增：是否自動使用預設提供者
 
   /** 正在等回應的那次連線。換了服務之後，前一次晚到的回答就不算數 */
   connectingRequest: string | null;
@@ -32,9 +29,6 @@ const initialState: AIState = {
   // Multi-provider support
   providers: [],
   currentProviderId: null,
-  defaultProviderId: null,    // 預設提供者
-  defaultModel: null,          // 預設模型
-  autoUseDefault: true,        // 自動使用預設提供者
   connectingRequest: null,
   connectionError: null,
   
@@ -74,54 +68,11 @@ export const checkOllamaService = createAsyncThunk(
   }
 );
 
-// 🛡️ 防止重複調用的全局變量
-let lastFetchTime = 0;
-let isCurrentlyFetching = false;
-const FETCH_COOLDOWN = 2000; // 2秒冷卻時間
-
-// Multi-provider async thunks
-export const fetchAIProviders = createAsyncThunk(
-  'ai/fetchAIProviders',
-  async (_, { rejectWithValue }) => {
-    try {
-      const now = Date.now();
-
-      // 🛡️ 防重複調用：檢查是否在冷卻期內或正在執行
-      if (isCurrentlyFetching) {
-        log.debug('🛡️ fetchAIProviders 已在執行中，跳過重複調用');
-        return rejectWithValue('Already fetching');
-      }
-
-      if (now - lastFetchTime < FETCH_COOLDOWN) {
-        log.debug('🛡️ fetchAIProviders 在冷卻期內，跳過調用');
-        return rejectWithValue('Too frequent calls');
-      }
-
-      // 🔒 設置正在執行標誌
-      isCurrentlyFetching = true;
-      lastFetchTime = now;
-
-      log.debug('✅ fetchAIProviders 正常執行');
-      const response = await api.aiProviders.getAll();
-      log.debug('Redux: AI 提供者列表結果:', response);
-
-      if (response.success && response.providers) {
-        // 🔓 成功後重置標誌
-        isCurrentlyFetching = false;
-        return response.providers;
-      } else {
-        // 🔓 失敗後重置標誌
-        isCurrentlyFetching = false;
-        throw new Error(response.error || '獲取提供者失敗');
-      }
-    } catch (error) {
-      // 🔓 異常後重置標誌
-      isCurrentlyFetching = false;
-      log.error('Redux: 獲取 AI 提供者失敗:', error);
-      return rejectWithValue([]);
-    }
-  }
-);
+export const fetchAIProviders = createAsyncThunk('ai/fetchAIProviders', async () => {
+  const { success, providers, error } = await api.aiProviders.getAll();
+  if (!success || !providers) throw new Error(error || '讀不到 AI 服務');
+  return providers;
+});
 
 export const setActiveProvider = createAsyncThunk(
   'ai/setActiveProvider',
@@ -159,6 +110,46 @@ export const setActiveProvider = createAsyncThunk(
   }
 );
 
+type WithAI = { ai: AIState };
+const DEFAULT_PROVIDER_KEY = 'ai_default_provider';
+
+/** 換到這個服務，用設定它時填的模型 */
+export const switchToProvider = createAsyncThunk(
+  'ai/switchToProvider',
+  async ({ id, model }: Pick<AIProvider, 'id' | 'model'>, { dispatch }) => {
+    const connected = dispatch(setActiveProvider(id));
+    dispatch(setCurrentModel(model));
+    await connected;
+  }
+);
+
+/** 之後每次開啟程式都先用這個服務 */
+export const setDefaultProvider = createAsyncThunk(
+  'ai/setDefaultProvider',
+  async (provider: Pick<AIProvider, 'id' | 'model'>, { dispatch }) => {
+    localStorage.setItem(DEFAULT_PROVIDER_KEY, provider.id);
+    await dispatch(switchToProvider(provider));
+  }
+);
+
+/**
+ * 重新讀取服務清單。使用中的服務還能用就不動它；沒有了或停用了，才改用預設的，再不然第一個啟用的。
+ * 換了服務就回傳新的那個，畫面才能告訴使用者稿子接下來會送給誰。連線可能要等授權，不在這裡等。
+ */
+export const connectAI = createAsyncThunk('ai/connect', async (_: void, { dispatch, getState }) => {
+  const usable = (await dispatch(fetchAIProviders()).unwrap()).filter(provider => provider.is_enabled);
+  const find = (id: string | null) => usable.find(provider => provider.id === id);
+  if (find((getState() as WithAI).ai.currentProviderId)) return null;
+
+  const next = find(localStorage.getItem(DEFAULT_PROVIDER_KEY)) ?? usable[0];
+  if (!next) {
+    dispatch(leaveProvider());
+    return null;
+  }
+  dispatch(setActiveProvider(next.id));
+  return next;
+});
+
 export const generateTextWithProvider = createAsyncThunk(
   'ai/generateTextWithProvider',
   async (request: AIGenerationRequestData) => {
@@ -178,7 +169,7 @@ function forgetModelsWithoutProvider(state: AIState) {
 }
 
 /** 換到另一個服務。本來就在用的話，已經讀到的模型不必丟掉 */
-function switchProvider(state: AIState, providerId: string) {
+function switchProvider(state: AIState, providerId: string | null) {
   if (state.currentProviderId === providerId) return;
   state.currentProviderId = providerId;
   state.currentModel = null;
@@ -208,37 +199,10 @@ const aiSlice = createSlice({
       state.availableModels = models;
       state.connectionError = error;
     },
-    
-    // 預設提供者管理
-    setDefaultProvider: (state, action: PayloadAction<string>) => {
-      state.defaultProviderId = action.payload;
-      
-      // 保存到 localStorage
-      try {
-        localStorage.setItem('ai_default_provider', action.payload);
-      } catch (error) {
-        log.error('Failed to save default provider to localStorage:', error);
-      }
-      
-      // 如果開啟自動使用預設，立即切換
-      if (state.autoUseDefault) switchProvider(state, action.payload);
-    },
 
-    
-    setDefaultModel: (state, action: PayloadAction<string>) => {
-      state.defaultModel = action.payload;
-      
-      // 保存到 localStorage
-      try {
-        localStorage.setItem('ai_default_model', action.payload);
-      } catch (error) {
-        log.error('Failed to save default model to localStorage:', error);
-      }
-      
-      // 如果開啟自動使用預設，立即切換
-      if (state.autoUseDefault) {
-        state.currentModel = action.payload;
-      }
+    /** 沒有服務可以用了 */
+    leaveProvider: (state) => {
+      switchProvider(state, null);
     },
   },
   extraReducers: (builder) => {
@@ -257,27 +221,6 @@ const aiSlice = createSlice({
       // fetchAIProviders
       .addCase(fetchAIProviders.fulfilled, (state, action) => {
         state.providers = action.payload;
-        
-        // 僅在初始化時設定預設提供者，避免覆蓋用戶設定
-        if (!state.defaultProviderId && action.payload.length > 0) {
-          const enabledProvider = action.payload.find(p => p.is_enabled);
-          if (enabledProvider && !localStorage.getItem('ai_default_provider')) {
-            // 只有在沒有 localStorage 設定時才自動設定
-            state.defaultProviderId = enabledProvider.id;
-            if (state.autoUseDefault) {
-              state.currentProviderId = enabledProvider.id;
-            }
-          }
-        }
-        
-        // 確保當前提供者有效
-        if (!state.currentProviderId && state.defaultProviderId) {
-          state.currentProviderId = state.defaultProviderId;
-        }
-      })
-      .addCase(fetchAIProviders.rejected, (state, action) => {
-        state.error = action.error.message || '獲取 AI 提供者失敗';
-        state.providers = [];
       })
 
       // setActiveProvider
@@ -310,7 +253,6 @@ const aiSlice = createSlice({
           state.error = null;
         } else {
           state.availableModels = [];
-          state.currentModel = null;
           state.connectionError = action.payload.error ?? null;
         }
       })
@@ -332,13 +274,19 @@ const aiSlice = createSlice({
 export const {
   setCurrentModel,
   setCurrentProvider,
-  setDefaultProvider,
-  setDefaultModel,
+  leaveProvider,
   providerAnswered,
 } = aiSlice.actions;
 
+/** 使用中的 AI 服務 */
+export const selectProvider = ({ ai }: WithAI) =>
+  ai.providers.find(provider => provider.id === ai.currentProviderId);
+
+/** 使用中的模型。沒有另外選的時候，用設定這個服務時填的那個 */
+export const selectModel = (state: WithAI) => state.ai.currentModel || selectProvider(state)?.model || '';
+
 /** 目前選的 AI 服務連得上，而且拿得到模型 */
-export const selectAIReady = ({ ai }: { ai: AIState }) =>
+export const selectAIReady = ({ ai }: WithAI) =>
   Boolean(ai.currentProviderId) && ai.availableModels.length > 0;
 
 export default aiSlice.reducer;

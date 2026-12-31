@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '../../../hooks/redux';
 import { useTutorialManager } from '../../../hooks/visual-creation/useTutorialManager';
-import { fetchAIProviders } from '../../../store/slices/aiSlice';
+import { connectAI } from '../../../store/slices/aiSlice';
 import { fetchCharactersByProjectId } from '../../../store/slices/charactersSlice';
 import { addNotification } from '../../../store/slices/notificationSlice';
 import { setCurrentProject } from '../../../store/slices/projectsSlice';
@@ -61,7 +61,7 @@ const VisualCreationCenter: React.FC = () => {
 
   // 「翻成英文」要用寫作的那個 AI
   useEffect(() => {
-    if (!hasLoadedProviders) dispatch(fetchAIProviders());
+    if (!hasLoadedProviders) dispatch(connectAI());
   }, [dispatch, hasLoadedProviders]);
 
   useEffect(() => saveDrawingPreferences({ provider, models }), [provider, models]);

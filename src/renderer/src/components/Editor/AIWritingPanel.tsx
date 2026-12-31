@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { Editor } from 'slate';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { addNotification } from '../../store/slices/notificationSlice';
-import { providerAnswered, setCurrentModel } from '../../store/slices/aiSlice';
+import { providerAnswered, selectModel, selectProvider, setCurrentModel } from '../../store/slices/aiSlice';
 import { api } from '../../api';
 import AIHistoryPanel from '../AI/AIHistoryPanel';
 import { Icon, type IconName } from '../UI/Icon';
@@ -366,11 +366,9 @@ const AIWritingPanel: React.FC<AIWritingPanelProps> = ({ projectId, chapterId, e
     options, errors, progress, regeneratingId, isBusy, generate, regenerate, cancel, clear, apply,
   } = useAIGeneration({ projectId, chapterId, editor });
 
-  const { currentModel, providers, currentProviderId } = useAppSelector(state => state.ai);
-  const provider = providers.find(candidate => candidate.id === currentProviderId);
+  const provider = useAppSelector(selectProvider);
+  const model = useAppSelector(selectModel);
   const { models, error: modelsError, loading: modelsLoading } = useProviderModels(provider?.id);
-  // 沒有另外選模型時，用設定這個服務時填的那個
-  const model = currentModel || provider?.model || '';
   const modelChoices = model && !models.includes(model) ? [model, ...models] : models;
 
   const chapter = useAppSelector(state => state.chapters.chapters.find(ch => ch.id === chapterId));

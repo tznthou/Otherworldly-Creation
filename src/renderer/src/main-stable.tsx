@@ -6,7 +6,7 @@ import { store } from './store/store';
 import { useAppDispatch } from './hooks/redux';
 import { useSettings } from './hooks/useSettings';
 import { useSaveBeforeClose } from './hooks/useSaveBeforeClose';
-import { fetchAIProviders, setActiveProvider } from './store/slices/aiSlice';
+import { connectAI } from './store/slices/aiSlice';
 import { fetchProjects } from './store/slices/projectsSlice';
 import { AutoBackupService } from './services/autoBackupService';
 import Layout from './components/Layout/Layout';
@@ -58,14 +58,8 @@ const App: React.FC = () => {
   useEffect(() => {
     document.getElementById('loading')?.remove();
 
-    const connectAI = async () => {
-      const providers = await dispatch(fetchAIProviders()).unwrap();
-      const chosen = localStorage.getItem('ai_default_provider') ?? providers.find(p => p.is_enabled)?.id;
-      if (chosen) await dispatch(setActiveProvider(chosen));
-    };
-
     dispatch(fetchProjects());
-    connectAI().catch(error => log.warn('AI 服務沒有載入', error));
+    dispatch(connectAI()).unwrap().catch(error => log.warn('AI 服務沒有載入', error));
     AutoBackupService.initialize().catch(error => log.error('自動備份沒有啟動', error));
   }, [dispatch]);
 

@@ -2,6 +2,7 @@
 import React, { useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../api';
+import { selectModel, selectProvider } from '../../store/slices/aiSlice';
 import { createCustomTemplate } from '../../store/slices/templatesSlice';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import type { NovelParseResult, AnalysisOptions } from '../../services/novelAnalysisService';
@@ -34,9 +35,8 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
   onComplete
 }) => {
   const dispatch = useAppDispatch();
-  const { currentModel, currentProviderId, providers } = useAppSelector(state => state.ai);
-  const provider = providers.find(candidate => candidate.id === currentProviderId);
-  const model = currentModel || provider?.model;
+  const provider = useAppSelector(selectProvider);
+  const model = useAppSelector(selectModel);
   const [currentStep, setCurrentStep] = useState<WizardStep>('upload');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileContent, setFileContent] = useState<string>('');
