@@ -4,12 +4,11 @@ import { RootState } from '../../../../../store/store';
 import { IllustrationHistoryItem } from '../../../../../types/illustration';
 import { EbookImagePosition } from '../../../../../types/ebookPreparation';
 import { SafeImage } from '../../../../UI/SafeImage';
-import { createLogger } from '../../../../../utils/logger';
-
-const _log = createLogger('SimplePreviewPanel');
+import { useEbookPreparationPersistence } from '../../../../../hooks/useEbookPreparationPersistence';
+import { POSITION_LABELS } from './positions';
 
 interface SimplePreviewPanelProps {
-  selectedImages: IllustrationHistoryItem[];
+  illustrations: IllustrationHistoryItem[];
   projectId: string;
 }
 
@@ -17,10 +16,10 @@ type DeviceType = 'phone' | 'tablet' | 'kindle' | 'desktop';
 
 // 裝置尺寸配置
 const DEVICE_DIMENSIONS = {
-  phone: { width: 375, height: 667, name: 'Phone', icon: '📱' },
-  tablet: { width: 768, height: 1024, name: 'Tablet', icon: '📱' },
+  phone: { width: 375, height: 667, name: '手機', icon: '📱' },
+  tablet: { width: 768, height: 1024, name: '平板', icon: '📱' },
   kindle: { width: 600, height: 800, name: 'Kindle', icon: '📚' },
-  desktop: { width: 1024, height: 768, name: 'Desktop', icon: '🖥️' }
+  desktop: { width: 1024, height: 768, name: '電腦', icon: '🖥️' }
 };
 
 // 圖片位置樣式配置
@@ -38,7 +37,7 @@ const POSITION_STYLES = {
 };
 
 const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
-  selectedImages,
+  illustrations,
   projectId
 }) => {
   const [deviceType, setDeviceType] = useState<DeviceType>('tablet');
@@ -48,6 +47,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
 
   const chapters = useSelector((state: RootState) => state.chapters.chapters);
   const ebookPreparation = useSelector((state: RootState) => state.ebookPreparation);
+  useEbookPreparationPersistence(projectId, false);
 
   const projectChapters = useMemo(() => {
     return chapters
@@ -62,7 +62,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
   const deviceDimensions = DEVICE_DIMENSIONS[deviceType];
 
   const getImageById = (imageId: string) => {
-    return selectedImages.find(img => img.id === imageId);
+    return illustrations.find(img => img.id === imageId);
   };
 
   const getChapterImages = (chapterId: string) => {
@@ -97,7 +97,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
           fallbackIcon="🎨"
         />
         <div className="absolute top-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity">
-          {position.replace(/_/g, ' ')}
+          {POSITION_LABELS[position]}
         </div>
       </div>
     );
@@ -158,7 +158,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
     );
   };
 
-  const hasAnyConfiguration = chapterConfigurations.length > 0;
+  const arranged = projectChapters.map(chapter => getChapterImages(chapter.id).length).filter(count => count > 0);
 
   return (
     <div className="space-y-6">
@@ -167,7 +167,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* 裝置選擇 */}
           <div>
-            <label className="block text-sm font-medium text-text-secondary/40 mb-2">
+            <label className="block text-sm font-medium text-text-secondary mb-2">
               裝置類型
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -189,7 +189,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
 
           {/* 輔助線選項 */}
           <div>
-            <label className="block text-sm font-medium text-text-secondary/40 mb-2">
+            <label className="block text-sm font-medium text-text-secondary mb-2">
               輔助選項
             </label>
             <div className="space-y-2">
@@ -216,7 +216,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
 
           {/* 縮放控制 */}
           <div>
-            <label className="block text-sm font-medium text-text-secondary/40 mb-2">
+            <label className="block text-sm font-medium text-text-secondary mb-2">
               縮放比例: {Math.round(scale * 100)}%
             </label>
             <input
@@ -252,10 +252,10 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
           </div>
           <div className="text-right">
             <p className="text-warm-gold/80 text-sm">
-              已配置 {chapterConfigurations.length} 個章節
+              {arranged.length} 章有圖
             </p>
             <p className="text-warm-gold/80 text-xs">
-              共 {selectedImages.length} 張圖片
+              共 {arranged.reduce((sum, count) => sum + count, 0)} 張圖片
             </p>
           </div>
         </div>
@@ -264,21 +264,16 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
       {/* 預覽容器 */}
       <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-6">
         <div className="flex justify-center">
-          {!hasAnyConfiguration ? (
+          {arranged.length === 0 ? (
             <div className="text-center py-16">
               <div className="text-6xl mb-4">📖</div>
-              <h3 className="text-xl font-semibold text-text-secondary/40 mb-2">尚無章節配置</h3>
-              <p className="text-text-secondary/80">請先在「章節配置」標籤中配置圖片</p>
+              <h3 className="text-xl font-semibold text-text-secondary mb-2">還沒有安排圖片</h3>
+              <p className="text-text-secondary/80">{ebookPreparation.error ?? '先到「章節配置」把圖片拖到章節裡'}</p>
             </div>
           ) : (
             <div
               className="relative bg-white shadow-2xl overflow-auto"
-              style={{
-                width: `${deviceDimensions.width * scale}px`,
-                height: `${deviceDimensions.height * scale}px`,
-                transform: `scale(${scale})`,
-                transformOrigin: 'top center'
-              }}
+              style={{ width: deviceDimensions.width, height: deviceDimensions.height, zoom: scale }}
             >
               {/* 網格背景 */}
               {showGrid && (
@@ -302,20 +297,8 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
               )}
 
               {/* 內容區域 */}
-              <div
-                className="relative h-full overflow-y-auto p-8"
-                style={{
-                  fontSize: `${14 * (1 / scale)}px`
-                }}
-              >
+              <div className="relative h-full overflow-y-auto p-8">
                 {projectChapters.map((chapter, index) => renderChapter(chapter, index))}
-
-                {projectChapters.length === 0 && (
-                  <div className="text-center py-16">
-                    <div className="text-4xl mb-4">📚</div>
-                    <p className="text-gray-500">此專案尚無章節</p>
-                  </div>
-                )}
               </div>
             </div>
           )}
@@ -332,7 +315,7 @@ const SimplePreviewPanel: React.FC<SimplePreviewPanelProps> = ({
               <li>• 懸停在圖片上可查看圖片位置類型</li>
               <li>• 使用縮放滑桿調整預覽大小</li>
               <li>• 切換不同裝置查看不同尺寸的排版效果</li>
-              <li>• 此為簡化預覽，實際電子書效果可能略有差異</li>
+              <li>• 這是示意圖，匯出的 EPUB 和 PDF 還不會照這裡放圖</li>
             </ul>
           </div>
         </div>

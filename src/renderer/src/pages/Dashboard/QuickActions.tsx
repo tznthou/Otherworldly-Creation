@@ -197,7 +197,7 @@ const QuickActions: React.FC = () => {
 
       {/* 底部說明文字 */}
       <div className="mt-6 text-center">
-        <p className="font-sans-tc text-sm text-text-secondary/60">
+        <p className="font-sans-tc text-sm text-text-secondary">
           選擇功能開始您的創作之旅
         </p>
       </div>

@@ -237,7 +237,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-2xl font-bold">小說模板匯入精靈</h2>
-              <p className="text-warm-gold/60 mt-1">從小說內容自動生成創作模板</p>
+              <p className="text-warm-gold/80 mt-1">從小說內容自動生成創作模板</p>
             </div>
             <button
               onClick={handleClose}

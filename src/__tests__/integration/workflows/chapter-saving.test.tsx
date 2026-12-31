@@ -230,6 +230,28 @@ describe('寫作編輯器', () => {
     expect(db.writes).toEqual([{ id: 'c1', content: JSON.stringify(text('新字第一本的內容')) }]);
   });
 
+  it('狀態列的字數和行數跟畫面上的稿子一致，不會慢一拍', async () => {
+    database();
+    const { store } = open('p1');
+    await screen.findByText('第一本的內容');
+    const bar = () => store.getState().editorStats.stats;
+    const editor = mockEditors[mockEditors.length - 1];
+    await act(async () => editor.select({ path: [0, 0], offset: 6 }));
+    for (const char of '起霧。') await act(async () => editor.insertText(char));
+    await pass(100);
+    expect(bar()).toMatchObject({
+      wordCount: 8, characterCount: 9, lineCount: 1, cursorPosition: { line: 1, column: 10 },
+    });
+
+    await act(async () => editor.insertBreak());
+    await pass(100);
+    expect(bar()).toMatchObject({ lineCount: 2, cursorPosition: { line: 2, column: 1 } });
+
+    await act(async () => editor.deleteBackward('character'));
+    await pass(100);
+    expect(bar()).toMatchObject({ wordCount: 8, lineCount: 1 });
+  });
+
   it('看完一本再開另一本，打開的是另一本的章節', async () => {
     database();
     const { store, unmount } = open('p1');

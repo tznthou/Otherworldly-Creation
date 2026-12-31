@@ -88,7 +88,7 @@ const validConfig = (projectId: string) => ({
 
 const renderPanel = () =>
   renderWithProviders(
-    <ChapterConfigurationPanel selectedImages={[createImage()]} projectId={PROJECT_ID} />,
+    <ChapterConfigurationPanel selectedImages={[createImage()]} illustrations={[createImage()]} projectId={PROJECT_ID} />,
     { preloadedState }
   );
 

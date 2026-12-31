@@ -349,7 +349,7 @@ const Dashboard: React.FC = () => {
           <p className="font-serif-tc text-text-secondary text-sm mb-3">
             創世紀元 - 異世界創作神器
           </p>
-          <p className="font-sans-tc text-text-secondary/60 text-xs mb-4">
+          <p className="font-sans-tc text-text-secondary text-xs mb-4">
             動筆，才是思考的開始
           </p>
         </div>
