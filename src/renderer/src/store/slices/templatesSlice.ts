@@ -3,10 +3,11 @@ import { defaultTemplates } from '../../data/defaultTemplates';
 import { NovelTemplate, TemplateFilters, TemplateSortOptions, TemplateState } from '../../types/template';
 import { templateService } from '../../services/templateService';
 
-// 內建模板不用讀資料庫就有，讀不到之前存的時候照樣能用
+// 內建模板不用讀資料庫就有，讀不到之前存的時候照樣能用。
+// 第一次讀完之前算載入中；之後再讀都留著清單，畫面才不會閃
 const initialState: TemplateState = {
   templates: defaultTemplates,
-  loading: false,
+  loading: true,
   error: null,
   filters: {},
   sortOptions: {
@@ -119,9 +120,6 @@ const templatesSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchAllTemplates.pending, (state) => {
-        state.loading = true;
-      })
       .addCase(fetchAllTemplates.fulfilled, (state, action) => {
         state.loading = false;
         state.templates = action.payload;

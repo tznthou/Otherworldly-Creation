@@ -180,6 +180,28 @@ describe('模板管理畫面', () => {
     await templateService.setActive('isekai-default', true);
   });
 
+  it('打開挑選畫面時不會先閃過停用的模板，再打開時清單直接在', async () => {
+    disk();
+    await templateService.setActive('isekai-default', false);
+    const { store } = renderWithProviders(<div />);
+    const drawn: string[] = [];
+    const watch = new MutationObserver(changes => changes.forEach(({ addedNodes, removedNodes }) =>
+      [...addedNodes, ...removedNodes].forEach(node => drawn.push(node.textContent ?? ''))));
+    watch.observe(document.body, { childList: true, subtree: true });
+
+    act(() => { store.dispatch(openModal('templateManager')); });
+    await screen.findByText('奇幻冒險模板');
+    expect(drawn.join()).not.toContain('異世界轉生模板');
+
+    fireEvent.click(screen.getByRole('button', { name: '關閉' }));
+    drawn.length = 0;
+    act(() => { store.dispatch(openModal('templateManager')); });
+    expect(await screen.findByText('奇幻冒險模板')).toBeInTheDocument();
+    expect(drawn.join()).not.toContain('載入模板中');
+    watch.disconnect();
+    await templateService.setActive('isekai-default', true);
+  });
+
   it('少了幾欄的 JSON 也打得開，不會整頁壞掉', async () => {
     disk();
     const { era, technology, society } = whaleSong.worldSetting;
