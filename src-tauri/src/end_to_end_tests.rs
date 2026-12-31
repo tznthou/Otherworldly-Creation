@@ -28,6 +28,7 @@ use crate::commands::pollinations_auth::{
     save_pollinations_token,
 };
 use crate::commands::epub::scan_project_illustrations;
+use crate::commands::recovery::open_database;
 use crate::commands::pdf_chrome::{create_html_content, PdfOptions};
 use crate::commands::system::{get_image_path, read_image_as_base64};
 use crate::database::{connection, get_db, init_database, migrations};
@@ -129,6 +130,7 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     let restored = block_on(restore_database(backup.to_string_lossy().into())).unwrap();
     assert_eq!(titles(&db.lock().unwrap()), ["第一章", "第二章"]);
     assert_eq!(titles_in(Path::new(&restored.safety_copy)), ["第二章"]);
+    assert!(restored.can_restore_again);
     assert_eq!(restored.keys_to_reenter, ["deleted"], "鑰匙圈裡沒有的要請使用者重新輸入");
     assert!(restored.address_changed.is_empty());
     let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
@@ -316,6 +318,71 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(block_on(read_image_as_base64("new.jpg".into())).unwrap(), STANDARD.encode(&picture));
     block_on(delete_illustrations(ids(), "permanent".into(), None, None)).unwrap();
     assert!(!shown.exists());
+
+    drop(db);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+/// 全域連線一個行程只能開一次，「打不開」的情況要在另一個行程裡走
+#[test]
+fn a_library_that_will_not_open_comes_back_from_a_backup() {
+    const INNER_RUN: &str = "GENESIS_TEST_UNOPENABLE_LIBRARY";
+    if std::env::var_os(INNER_RUN).is_none() {
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "end_to_end_tests::a_library_that_will_not_open_comes_back_from_a_backup"])
+            .env(INNER_RUN, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{}", said);
+        return;
+    }
+
+    let path = app_paths::database_path().unwrap();
+    let data_dir = path.parent().unwrap().to_path_buf();
+    assert!(data_dir.starts_with(std::env::temp_dir()));
+
+    // 舊版的備份：金鑰還是明文，其中一個服務連到自訂的位址
+    leave_previous_version_database();
+    let backup = data_dir.join("舊版備份.db");
+    std::fs::copy(&path, &backup).unwrap();
+    Connection::open(&backup)
+        .unwrap()
+        .execute("UPDATE ai_providers SET endpoint = 'https://custom.example/v1' WHERE id = 'deleted'", [])
+        .unwrap();
+    let broken = "壞掉的檔案".repeat(2000).into_bytes();
+    std::fs::write(&path, &broken).unwrap();
+
+    // 說得出原因和檔案在哪，而且不會自己換掉任何東西
+    assert!(init_database().is_err());
+    let problem = block_on(open_database()).expect("應該要說打不開");
+    assert!(problem.damaged);
+    assert!(problem.reason.contains("損壞"));
+    assert!(!problem.detail.is_empty());
+    assert_eq!(problem.path, path.to_string_lossy());
+    assert_eq!(problem.backup_dir, data_dir.join("backups").to_string_lossy());
+    let refused = block_on(restore_database(data_dir.join("沒有這個檔案.db").to_string_lossy().into()));
+    assert!(refused.unwrap_err().contains("不存在"));
+    assert_eq!(std::fs::read(&path).unwrap(), broken);
+
+    let restored = block_on(restore_database(backup.to_string_lossy().into())).unwrap();
+
+    assert!(!restored.can_restore_again);
+    assert_eq!(std::fs::read(&restored.safety_copy).unwrap(), broken);
+    assert!(block_on(open_database()).is_none());
+    let db = get_db().unwrap();
+    assert_eq!(titles(&db.lock().unwrap()), ["第一章", "第二章"]);
+    assert_eq!(migrations::get_current_version(&db.lock().unwrap()).unwrap(), migrations::DB_VERSION);
+
+    // 明文金鑰搬進鑰匙圈；連到自訂位址的那個不沿用，因為看不到原本連去哪
+    assert_eq!(system_store().get(&provider_account("kept")).unwrap().as_deref(), Some(KEY));
+    assert_eq!(restored.address_changed, ["deleted"]);
+    let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
+    let with_key: Vec<_> = providers.iter().filter(|p| p.has_api_key).map(|p| p.id.as_str()).collect();
+    assert_eq!(with_key, ["kept"]);
+    for key in [KEY, OTHER_KEY] {
+        assert!(!contains(&path, &STANDARD.encode(key)));
+    }
 
     drop(db);
     let _ = std::fs::remove_dir_all(data_dir);

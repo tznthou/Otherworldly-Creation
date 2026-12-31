@@ -23,6 +23,7 @@ use commands::ai_providers::{
     test_ai_provider, ask_ai, generate_ai_text, get_supported_ai_provider_types, get_available_models, search_ai_models
 };
 use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, get_database_stats, health_check, reindex_database, incremental_vacuum, get_wal_mode_status, set_wal_mode};
+use commands::recovery::open_database;
 use commands::ai_history::{create_ai_history, query_ai_history, mark_ai_history_selected, delete_ai_history, cleanup_ai_history};
 use commands::epub::generate_epub;
 use commands::pdf_chrome::generate_pdf_chrome;
@@ -102,15 +103,17 @@ pub fn run() {
       log::info!("日誌級別: {:?}", log_level);
       log::info!("========================================");
 
-      // 初始化資料庫
+      // 打不開也要讓視窗出現：畫面會問 open_database，說明原因並帶使用者從備份還原
       if let Err(e) = database::init_database() {
         log::error!("資料庫初始化失敗: {}", e);
-        return Err(e.into());
       }
 
       // 畫面只能讀到插畫與垃圾桶，讀不到電腦上的其他檔案
-      for dir in [utils::app_paths::images_dir()?, utils::app_paths::trash_dir()?] {
-        app.asset_protocol_scope().allow_directory(dir, true)?;
+      for dir in [utils::app_paths::images_dir(), utils::app_paths::trash_dir()] {
+        match dir {
+          Ok(dir) => app.asset_protocol_scope().allow_directory(dir, true)?,
+          Err(e) => log::error!("插畫的資料夾不能用，畫面會看不到圖: {}", e),
+        }
       }
 
       #[cfg(target_os = "macos")]
@@ -122,6 +125,7 @@ pub fn run() {
       // System commands
       get_app_version,
       reload_app,
+      open_database,
       show_save_dialog,
       show_open_dialog,
       open_external,

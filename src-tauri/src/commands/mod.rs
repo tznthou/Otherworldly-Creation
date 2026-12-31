@@ -5,6 +5,7 @@ pub mod character;
 pub mod ai;
 pub mod ai_providers;
 pub mod database;
+pub mod recovery;
 pub mod ai_history;
 pub mod epub;
 pub mod pdf_chrome;

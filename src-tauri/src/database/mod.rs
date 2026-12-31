@@ -11,17 +11,19 @@ use std::sync::{Arc, Mutex};
 // 全域資料庫連接
 static DB_INSTANCE: std::sync::OnceLock<Arc<Mutex<Connection>>> = std::sync::OnceLock::new();
 
-/// 初始化資料庫連接
+/// 初始化資料庫連接。打不開時可以排除原因再呼叫一次
 pub fn init_database() -> Result<()> {
+    if DB_INSTANCE.get().is_some() {
+        return Ok(());
+    }
     let db = connection::create_connection()?;
     // 要在留副本之前搬，不然金鑰會跟著副本留下來
     move_secrets_to_keychain(&db);
     keep_copy_before_upgrade(&db);
     migrations::run_migrations(&db)?;
-    
-    DB_INSTANCE.set(Arc::new(Mutex::new(db)))
-        .map_err(|_| anyhow::anyhow!("Database already initialized"))?;
-    
+
+    let _ = DB_INSTANCE.set(Arc::new(Mutex::new(db)));
+
     log::info!("資料庫初始化完成");
     Ok(())
 }

@@ -1,5 +1,7 @@
 import api from '../api';
 import { SettingsService } from './settingsService';
+import { store } from '../store/store';
+import { addNotification } from '../store/slices/notificationSlice';
 import { createLogger } from '../utils/logger';
 
 // 創建模組專用 logger
@@ -146,14 +148,19 @@ class AutoBackupServiceClass {
       log.debug(`自動備份完成: ${path}`);
     } catch (error) {
       log.error('自動備份失敗:', error);
+      const reason = error instanceof Error ? error.message : '自動備份失敗';
 
-      this.updateStatus({
-        error: error instanceof Error ? error.message : '自動備份失敗',
-      });
+      // 還沒好的同一個問題只說一次，不然每個間隔都會多一則
+      if (!this.status.error) {
+        store.dispatch(addNotification({
+          type: 'error',
+          title: '自動備份沒有成功',
+          message: `原因：${reason}。\n最近寫的還沒有備份，請到「設定 → 備份」處理。`,
+          duration: 0,
+        }));
+      }
 
-      // 通知用戶備份失敗
-      // TODO: 實現跨平台通知系統
-      log.error('自動備份失敗 - 請檢查應用程式狀態或手動創建備份');
+      this.updateStatus({ error: reason });
     }
   }
 

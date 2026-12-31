@@ -212,9 +212,23 @@ export interface AIModelSearchRequest {
   endpoint?: string;
 }
 
+/** 資料庫打不開時，後端回報的原因 */
+export interface DatabaseProblem {
+  /** 檔案內容壞了，要從備份還原。不是的話，排除原因再試一次就好 */
+  damaged: boolean;
+  reason: string;
+  /** 原始的錯誤訊息 */
+  detail: string;
+  /** 連存放的資料夾都準備不好時是空的 */
+  path: string;
+  backup_dir: string;
+}
+
 export interface RestoreResult {
   /** 還原前的資料存放位置 */
   safety_copy: string;
+  /** 那一份檢查過，可以拿來再還原。原本的資料庫壞掉或打不開時沒辦法保證 */
+  can_restore_again: boolean;
   /** 這台電腦的鑰匙圈裡沒有金鑰的服務 */
   keys_to_reenter: string[];
   /** 備份裡的連線位址和還原前不同，金鑰沒有沿用的服務 */

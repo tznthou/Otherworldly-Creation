@@ -26,7 +26,7 @@ describe('備份還原', () => {
     jest.spyOn(api.system, 'showOpenDialog').mockResolvedValue({ canceled: false, filePaths: [BACKUP] });
     mockTauriCommand('restore_database', args => {
       restored.push(args?.path as string);
-      return { safety_copy: '/backups/before-restore-1.db', keys_to_reenter: ['我的 Gemini'], address_changed: ['我的 OpenAI'] };
+      return { safety_copy: '/backups/before-restore-1.db', can_restore_again: true, keys_to_reenter: ['我的 Gemini'], address_changed: ['我的 OpenAI'] };
     });
   });
   afterEach(() => jest.restoreAllMocks());
@@ -42,9 +42,36 @@ describe('備份還原', () => {
     await screen.findByRole('alertdialog', { name: '還原完成' });
     expect(restored).toEqual([BACKUP]);
     expect(screen.getByText('/backups/before-restore-1.db')).toBeInTheDocument();
+    expect(screen.getByText(/用這個檔案再還原一次就能回到剛才/)).toBeInTheDocument();
     expect(screen.getByText(/重新輸入.*我的 Gemini/)).toBeInTheDocument();
     expect(screen.getByText(/位址和還原前不同.*我的 OpenAI/)).toBeInTheDocument();
     expect(screen.queryByText('立即備份')).not.toBeInTheDocument();
+  });
+
+  it('原本的資料庫壞掉時，不能說那一份可以拿來還原', async () => {
+    mockTauriCommand('restore_database', () => (
+      { safety_copy: '/backups/damaged-1.db', can_restore_again: false, keys_to_reenter: [], address_changed: [] }
+    ));
+    renderWithProviders(<BackupManagerModal />);
+    fireEvent.click(screen.getByText('選擇備份檔案'));
+    fireEvent.click(await screen.findByText('還原'));
+
+    await screen.findByRole('alertdialog', { name: '還原完成' });
+    expect(screen.getByText('/backups/damaged-1.db')).toBeInTheDocument();
+    expect(screen.queryByText(/再還原一次就能回到剛才/)).not.toBeInTheDocument();
+    expect(screen.getByText(/先不要刪掉/)).toBeInTheDocument();
+    expect(screen.getByText(/不要傳給別人/)).toBeInTheDocument();
+  });
+
+  it('選檔案的視窗停在備份資料夾，取消選擇就什麼都不做', async () => {
+    mockTauriCommand('get_default_backup_dir', () => '/data/backups');
+    const pick = jest.spyOn(api.system, 'showOpenDialog').mockResolvedValue({ canceled: true, filePaths: [] });
+    renderWithProviders(<BackupManagerModal />);
+    fireEvent.click(screen.getByText('選擇備份檔案'));
+
+    await waitFor(() => expect(pick).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: '/data/backups' })));
+    await waitFor(() => expect(screen.queryByText(/正在選擇/)).not.toBeInTheDocument());
+    expect(screen.queryByText('用備份取代目前的資料')).not.toBeInTheDocument();
   });
 
   it('取消就什麼都不動', async () => {

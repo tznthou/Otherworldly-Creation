@@ -382,6 +382,7 @@ export const tauriAPI: API = {
   },
 
   database: {
+    open: () => safeInvoke('open_database'),
     backup: (path) => safeInvoke('backup_database', { path }),
     restore: (path) => safeInvoke('restore_database', { path }),
     createAutoBackup: (location, maxFiles) => safeInvoke('create_auto_backup', { location, maxFiles }),

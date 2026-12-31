@@ -17,6 +17,7 @@ import type {
   UpdateAIProviderRequest,
   AIModelSearchRequest,
   RestoreResult,
+  DatabaseProblem,
   AIProviderResponse,
   AIProviderTestResult,
   AIGenerationResult,
@@ -98,6 +99,8 @@ export interface API {
 
   // 資料庫維護
   database: {
+    /** 打開資料庫，已經打開就沒事。打不開時回傳原因，排除之後可以再叫一次 */
+    open: () => Promise<DatabaseProblem | null>;
     backup: (path: string) => Promise<void>;
     /** 回傳還原前自動保留的副本路徑 */
     restore: (path: string) => Promise<RestoreResult>;

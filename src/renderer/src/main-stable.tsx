@@ -9,6 +9,7 @@ import { useSaveBeforeClose } from './hooks/useSaveBeforeClose';
 import { fetchAIProviders, setActiveProvider } from './store/slices/aiSlice';
 import { fetchProjects } from './store/slices/projectsSlice';
 import { AutoBackupService } from './services/autoBackupService';
+import StartupGate from './components/Startup/StartupGate';
 import Layout from './components/Layout/Layout';
 import Dashboard from './pages/Dashboard/Dashboard';
 import ModalContainer from './components/UI/ModalContainer';
@@ -56,8 +57,6 @@ const App: React.FC = () => {
   useSaveBeforeClose();
 
   useEffect(() => {
-    document.getElementById('loading')?.remove();
-
     const connectAI = async () => {
       const providers = await dispatch(fetchAIProviders()).unwrap();
       const chosen = localStorage.getItem('ai_default_provider') ?? providers.find(p => p.is_enabled)?.id;
@@ -94,6 +93,8 @@ const App: React.FC = () => {
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <Provider store={store}>
-    <App />
+    <StartupGate>
+      <App />
+    </StartupGate>
   </Provider>
 );

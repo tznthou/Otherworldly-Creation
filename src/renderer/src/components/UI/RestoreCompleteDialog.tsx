@@ -17,7 +17,11 @@ const RestoreCompleteDialog: React.FC<RestoreCompleteDialogProps> = ({ result })
   >
     <div className="w-full max-w-lg rounded-xl border border-warm-gold/20 bg-bg-dark p-6 shadow-xl">
       <h2 className="mb-3 text-xl font-serif-tc text-warm-gold">還原完成</h2>
-      <p className="mb-3 text-gray-300">還原前的資料已經另存一份。選錯備份的話，用這個檔案再還原一次就能回到剛才：</p>
+      <p className="mb-3 text-gray-300">
+        {result.can_restore_again
+          ? '還原前的資料已經另存一份。選錯備份的話，用這個檔案再還原一次就能回到剛才：'
+          : '原本的資料有問題，整份留在這裡，不保證能再拿來還原。裡面可能還有救得回來的章節，先不要刪掉；也可能留有 AI 服務的金鑰，不要傳給別人：'}
+      </p>
       <p className="mb-6 break-all rounded bg-black/30 p-3 text-sm text-gray-200 select-text">{result.safety_copy}</p>
       {result.keys_to_reenter.length > 0 && (
         <p className="mb-6 text-sm text-gray-300">
