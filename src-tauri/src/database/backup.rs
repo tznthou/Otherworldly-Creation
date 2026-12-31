@@ -109,7 +109,7 @@ fn copy_database(source: &Connection, dest: &mut Connection, pages: i32) -> Resu
     let backup = Backup::new(source, dest).map_err(|e| format!("無法開始複製資料庫: {}", e))?;
     let deadline = Instant::now() + LOCK_TIMEOUT;
     loop {
-        match backup.step(pages).map_err(|e| format!("複製資料庫失敗: {}", e))? {
+        match backup.step(pages).map_err(|e| format!("複製資料庫失敗: {}", why_copy_failed(&e)))? {
             StepResult::Done => return Ok(()),
             StepResult::More => {}
             // rusqlite 的 run_to_completion 在這裡會無限重試，畫面就永遠停在「處理中」
@@ -118,6 +118,15 @@ fn copy_database(source: &Connection, dest: &mut Connection, pages: i32) -> Resu
             }
             _ => std::thread::sleep(Duration::from_millis(50)),
         }
+    }
+}
+
+/// 複製到一半失敗時，SQLite 還沒把原因記到連線上，附的文字會是「not an error」，要看代碼
+fn why_copy_failed(error: &rusqlite::Error) -> String {
+    match error.sqlite_error() {
+        Some(e) if e.code == ErrorCode::DiskFull => "空間不夠，請清出一些空間，或換個位置再試一次".to_string(),
+        Some(e) => e.to_string(),
+        None => error.to_string(),
     }
 }
 
@@ -1213,9 +1222,32 @@ mod backup_tests {
 
         let_others_in(&mut t.live, &gone);
 
+        // 先看別的連線進不進得來：原本的連線一有動作，獨佔就會跟著放掉
+        assert_eq!(contents(&Connection::open(t.path("live.db")).unwrap()), ["原稿"]);
         assert_eq!(contents(&t.live), ["原稿"]);
         assert!(!gone.exists());
-        assert_eq!(contents(&Connection::open(t.path("live.db")).unwrap()), ["原稿"]);
+    }
+
+    #[test]
+    fn a_full_disk_is_named_as_the_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = open_app_db(&dir.path().join("live.db"), &[&"稿".repeat(400_000)]);
+        for pages in [100, -1] {
+            let mut full = Connection::open_in_memory().unwrap();
+            full.pragma_update(None, "max_page_count", 5).unwrap();
+            let said = copy_database(&live, &mut full, pages).unwrap_err();
+            assert!(said.contains("空間不夠"), "{}", said);
+        }
+    }
+
+    /// 別的原因也要說得出來，不能是「not an error」
+    #[test]
+    fn a_failed_copy_never_says_nothing_is_wrong() {
+        let said = why_copy_failed(&rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR),
+            Some("not an error".into()),
+        ));
+        assert!(said.contains("disk I/O"), "{}", said);
     }
 
     /// 記憶體裡的資料庫開始有內容之後就不能換頁面大小，和來源不一樣的話會複製不過去

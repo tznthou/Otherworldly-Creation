@@ -386,8 +386,8 @@ const AISettingsModal: React.FC = () => {
       ? (data: Partial<UpdateAIProviderRequest>) => setEditProvider({ ...editProvider!, ...data })
       : (data: Partial<CreateAIProviderRequest>) => setNewProvider({ ...newProvider, ...data });
 
-    // 為當前表單生成唯一標識
-    const formId = `${formData.provider_type}-${isEdit ? 'edit' : 'new'}`;
+    // 搜尋到的模型跟著服務和位址走，換了就不是同一份
+    const formId = [formData.provider_type, provider?.id ?? 'new', formData.endpoint ?? ''].join(' ');
     const currentAvailableModels = availableModels[formId] || [];
     const isSearchingModels = isLoadingModels[formId] || false;
     

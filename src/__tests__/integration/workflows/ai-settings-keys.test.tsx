@@ -100,6 +100,39 @@ describe('AI 設定的金鑰', () => {
     expect(screen.getByPlaceholderText('輸入您的 API 金鑰')).toHaveValue('');
   });
 
+  it('搜尋到的模型只給那個服務的那個位址用，換了就回到自己填', async () => {
+    mockTauriCommand('search_ai_models', () => ({ success: true, models: [{ id: 'gpt-y', name: 'gpt-y' }] }));
+    const pick = (type: string) => fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: type } });
+    const search = async () => {
+      fireEvent.click(screen.getByRole('button', { name: /搜尋模型/ }));
+      await screen.findByText(/找到 1 個可用模型/);
+    };
+    mockTauriCommand('get_supported_ai_provider_types', () => ['ollama', 'openai']);
+    mockTauriCommand('get_ai_providers', () => ({
+      success: true,
+      providers: [
+        { ...provider, id: 'work', name: '公司的帳號' },
+        { ...provider, id: 'home', name: '自己的帳號', model: 'gpt-home' },
+      ],
+    }));
+    renderWithProviders(<AISettingsModal />);
+    await screen.findByText('自己的帳號');
+    const [work, home] = screen.getAllByText('編輯');
+    fireEvent.click(work);
+    await search();
+    fireEvent.click(screen.getByText('取消'));
+    fireEvent.click(home);
+    expect(screen.getByPlaceholderText('例如: gpt-4')).toHaveValue('gpt-home');
+    fireEvent.click(screen.getByText('取消'));
+
+    fireEvent.click(screen.getByText('+ 新增提供者'));
+    fireEvent.change(screen.getByPlaceholderText('http://127.0.0.1:11434'), { target: { value: 'http://192.168.1.5:11434' } });
+    await search();
+    pick('openai');
+    pick('ollama');
+    expect(screen.getByPlaceholderText('例如: llama3.2')).toHaveValue('');
+  });
+
   it('用官方位址的服務不問位址', async () => {
     await open();
     fireEvent.click(screen.getByText('編輯'));
