@@ -1,11 +1,13 @@
 import api from '../api';
 import { SettingsService } from './settingsService';
 import { store } from '../store/store';
-import { addNotification } from '../store/slices/notificationSlice';
+import { addNotification, removeNotification } from '../store/slices/notificationSlice';
 import { createLogger } from '../utils/logger';
 
 // 創建模組專用 logger
 const log = createLogger('autoBackupService');
+
+const FAILURE_NOTICE = 'auto-backup-failed';
 
 export interface AutoBackupStatus {
   enabled: boolean;
@@ -142,6 +144,7 @@ class AutoBackupServiceClass {
         backupCount: this.status.backupCount + 1,
         error: null,
       });
+      store.dispatch(removeNotification(FAILURE_NOTICE));
 
       this.saveBackupHistory();
 
@@ -150,9 +153,11 @@ class AutoBackupServiceClass {
       log.error('自動備份失敗:', error);
       const reason = error instanceof Error ? error.message : '自動備份失敗';
 
-      // 還沒好的同一個問題只說一次，不然每個間隔都會多一則
-      if (!this.status.error) {
+      // 同一個原因只說一次，不然每個間隔都會多一則
+      if (this.status.error !== reason) {
+        store.dispatch(removeNotification(FAILURE_NOTICE));
         store.dispatch(addNotification({
+          id: FAILURE_NOTICE,
           type: 'error',
           title: '自動備份沒有成功',
           message: `原因：${reason}。\n最近寫的還沒有備份，請到「設定 → 備份」處理。`,
@@ -176,6 +181,7 @@ class AutoBackupServiceClass {
         backupCount: this.status.backupCount + 1,
         error: null,
       });
+      store.dispatch(removeNotification(FAILURE_NOTICE));
 
       this.saveBackupHistory();
 
