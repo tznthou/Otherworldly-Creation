@@ -159,6 +159,21 @@ mod tests {
         }
     }
 
+    /// 金鑰的帳號名稱靠這個分辨是給誰的，寫錯就會把一家的金鑰給另一家
+    #[test]
+    fn each_service_has_its_own_destination() {
+        for (provider_type, official) in [
+            ("ollama", "http://127.0.0.1:11434"),
+            ("openai", "https://api.openai.com"),
+            ("gemini", "https://generativelanguage.googleapis.com"),
+            ("claude", "https://api.anthropic.com"),
+            ("openrouter", "https://openrouter.ai"),
+        ] {
+            assert_eq!(destination(provider_type, None), official);
+            assert_eq!(destination(provider_type, Some("https://mine.example/v1")), "https://mine.example");
+        }
+    }
+
     #[test]
     fn every_listed_service_can_be_created() {
         for provider_type in SUPPORTED_PROVIDERS {
