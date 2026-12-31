@@ -10,7 +10,7 @@ import { fantasyTemplate } from '../../../renderer/src/data/templates/fantasyTem
 import { partlyBuilt } from '../../../renderer/src/utils/newBook';
 
 const button = (name: string) => screen.getByRole('button', { name });
-const full = () => { throw 'database or disk is full'; };
+const full = () => { throw '磁碟滿了'; };
 
 /** 每次建立專案時送去後端的內容 */
 const createdBooks = () => {
@@ -92,7 +92,7 @@ describe('建立新書', () => {
     fill('魔法系統', '用音樂施法');
     fireEvent.click(button('創建專案'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('專案沒有建成：database or disk is full');
+    expect(await screen.findByRole('alert')).toHaveTextContent('專案沒有建成：磁碟滿了');
     expect(screen.getByLabelText('魔法系統')).toHaveValue('用音樂施法');
     expect(button('創建專案')).toBeEnabled();
   });
@@ -108,7 +108,7 @@ describe('建立新書', () => {
     fireEvent.click(button('創建專案'));
 
     expect(await screen.findByText('專案建好了，有幾樣沒建成')).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`^角色「${fantasyTemplate.characterArchetypes[0].name}」：database or disk is full\\s*可以到專案裡自己補上`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`^角色「${fantasyTemplate.characterArchetypes[0].name}」：磁碟滿了\\s*可以到專案裡自己補上`))).toBeInTheDocument();
     expect(screen.queryByText('創建新專案')).not.toBeInTheDocument();
   });
 
@@ -122,7 +122,7 @@ describe('建立新書', () => {
     fireEvent.click(button('創建專案'));
 
     expect(await screen.findByText('專案建好了，有幾樣沒建成')).toBeInTheDocument();
-    expect(screen.getByText(/「轉生勇者」和「精靈法師」的關係：database or disk is full/)).toBeInTheDocument();
+    expect(screen.getByText(/「轉生勇者」和「精靈法師」的關係：磁碟滿了/)).toBeInTheDocument();
   });
 });
 
@@ -193,7 +193,7 @@ describe('用模板建立專案', () => {
     fireEvent.click(await screen.findByRole('button', { name: /創建專案/ }));
 
     expect(await screen.findByText('專案建好了，有幾樣沒建成')).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`角色「${characterArchetypes[0].name}」：database or disk is full\\s*第一章：寫不進去`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`角色「${characterArchetypes[0].name}」：磁碟滿了\\s*第一章：寫不進去`))).toBeInTheDocument();
     expect(screen.queryByText('模板應用成功')).not.toBeInTheDocument();
   });
 
@@ -219,7 +219,7 @@ describe('修改與刪除專案', () => {
     fireEvent.click(await screen.findByRole('button', { name: '刪除專案' }));
     fireEvent.click(await screen.findByRole('button', { name: '刪除' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('專案沒有刪掉：database or disk is full');
+    expect(await screen.findByRole('alert')).toHaveTextContent('專案沒有刪掉：磁碟滿了');
     expect(screen.getByText('管理專案')).toBeInTheDocument();
   });
 
@@ -229,7 +229,7 @@ describe('修改與刪除專案', () => {
     fireEvent.change(await screen.findByLabelText('專案名稱'), { target: { value: '鯨歌二' } });
     fireEvent.click(screen.getByRole('button', { name: /儲存|保存/ }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('沒有存進去：database or disk is full');
+    expect(await screen.findByRole('alert')).toHaveTextContent('沒有存進去：磁碟滿了');
     expect(screen.getByLabelText('專案名稱')).toHaveValue('鯨歌二');
   });
 
@@ -244,6 +244,6 @@ describe('修改與刪除專案', () => {
     fireEvent.change(await screen.findByPlaceholderText('輸入「鯨歌」確認刪除'), { target: { value: '鯨歌' } });
     fireEvent.click(screen.getByRole('button', { name: /刪除/ }));
 
-    expect(await screen.findByText(/專案沒有刪掉：database or disk is full/)).toBeInTheDocument();
+    expect(await screen.findByText(/專案沒有刪掉：磁碟滿了/)).toBeInTheDocument();
   });
 });
