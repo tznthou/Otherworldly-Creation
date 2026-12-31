@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use super::recovery::restore_unopened;
-use crate::database::backup::{backup_db_file, backup_dir_for_db, create_backup_in_dir, restore_into};
+use crate::database::backup::{backup_db_file, backup_dir_for_db, create_backup_in_dir, restore_into, PreviousData};
 use crate::database::connection::get_db_path;
 use crate::services::key_store::{
     drop_missing_markers, move_plaintext_secrets, service_addresses, system_store,
@@ -118,6 +118,17 @@ pub struct RestoreResult {
     pub address_changed: Vec<String>,
 }
 
+impl RestoreResult {
+    pub(super) fn new(previous: PreviousData, keys_to_reenter: Vec<String>, address_changed: Vec<String>) -> Self {
+        Self {
+            safety_copy: previous.path.to_string_lossy().to_string(),
+            can_restore_again: previous.can_restore_again,
+            keys_to_reenter,
+            address_changed,
+        }
+    }
+}
+
 /// 舊備份可能帶著明文金鑰，還原後立刻搬進鑰匙圈
 pub(super) fn settle_restored_secrets(conn: &rusqlite::Connection, store: &dyn SecretStore) -> Vec<String> {
     match move_plaintext_secrets(conn, store, Prefer::Keychain) {
@@ -158,22 +169,16 @@ pub async fn restore_database(path: String) -> Result<RestoreResult, String> {
         &timestamp,
     )?;
 
-    let safety_copy = previous.path.to_string_lossy().to_string();
-    log::info!("資料庫已從備份還原: {}，還原前的資料在 {}", path, safety_copy);
+    log::info!("資料庫已從備份還原: {}，還原前的資料在 {}", path, previous.path.display());
     let keys_to_reenter = settle_restored_secrets(&live, system_store());
     let address_changed = withhold_keys_from_new_addresses(&live, &addresses).map_err(|e| {
         format!(
             "資料已還原，但無法確認備份裡的服務位址。使用 AI 功能之前，請先到 AI 設定檢查每個服務的位址。還原前的資料在 {}。原因：{}",
-            safety_copy,
+            previous.path.display(),
             e
         )
     })?;
-    Ok(RestoreResult {
-        safety_copy,
-        can_restore_again: previous.can_restore_again,
-        keys_to_reenter,
-        address_changed,
-    })
+    Ok(RestoreResult::new(previous, keys_to_reenter, address_changed))
 }
 
 #[tauri::command]

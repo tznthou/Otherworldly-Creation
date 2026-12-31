@@ -370,8 +370,8 @@ fn a_library_that_will_not_open_comes_back_from_a_backup() {
 
     assert!(!restored.can_restore_again);
     assert_eq!(std::fs::read(&restored.safety_copy).unwrap(), broken);
+    let db = get_db().expect("換好就要打開，不必重開程式");
     assert!(block_on(open_database()).is_none());
-    let db = get_db().unwrap();
     assert_eq!(titles(&db.lock().unwrap()), ["第一章", "第二章"]);
     assert_eq!(migrations::get_current_version(&db.lock().unwrap()).unwrap(), migrations::DB_VERSION);
 
@@ -384,6 +384,12 @@ fn a_library_that_will_not_open_comes_back_from_a_backup() {
     for key in [KEY, OTHER_KEY] {
         assert!(!contains(&path, &STANDARD.encode(key)));
     }
+
+    // 開著的資料庫缺了服務那張表，讀不到原本連去哪：照樣能還原，自訂位址的一樣不沿用金鑰
+    db.lock().unwrap().execute_batch("PRAGMA foreign_keys = OFF; DROP TABLE ai_providers;").unwrap();
+    let again = block_on(restore_database(backup.to_string_lossy().into())).unwrap();
+    assert!(again.can_restore_again);
+    assert_eq!(again.address_changed, ["deleted"]);
 
     // 查不到才說不存在。讀取失敗也這樣說，會以為稿子被刪掉了
     let said = |project: &str, chapter: &str| {

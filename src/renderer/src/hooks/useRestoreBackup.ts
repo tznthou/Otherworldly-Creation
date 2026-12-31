@@ -26,7 +26,7 @@ export const useRestoreBackup = (say: (message: BackupMessage | null) => void) =
   const choose = async () => {
     try {
       say({ type: 'info', text: '正在選擇備份檔案...' });
-      const { canceled, filePaths } = await api.system.showOpenDialog({
+      const { filePaths } = await api.system.showOpenDialog({
         title: '選擇要還原的備份檔案',
         defaultPath: await backupFolder(),
         filters: [
@@ -36,7 +36,7 @@ export const useRestoreBackup = (say: (message: BackupMessage | null) => void) =
         properties: ['openFile']
       });
       say(null);
-      if (!canceled && filePaths?.[0]) setChosen(filePaths[0]);
+      if (filePaths?.[0]) setChosen(filePaths[0]);
     } catch (error: unknown) {
       log.error('選擇備份檔案失敗:', error);
       say({ type: 'error', text: (error as Error)?.message || '無法選擇檔案，請稍後再試' });

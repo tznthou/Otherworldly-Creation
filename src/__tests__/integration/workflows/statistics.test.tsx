@@ -11,7 +11,7 @@ describe('創作統計', () => {
     mockTauriCommand('get_all_projects', () => { throw new Error('database is locked'); });
     const { container } = renderWithProviders(<Statistics />);
 
-    expect(await screen.findByText(/database is locked/)).toBeInTheDocument();
+    expect(await screen.findByText(/另一個程式正在使用存放作品的檔案/)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\d+\s*字|分鐘|小時/);
     expect(screen.getByRole('button', { name: '重新讀取' })).toBeInTheDocument();
   });

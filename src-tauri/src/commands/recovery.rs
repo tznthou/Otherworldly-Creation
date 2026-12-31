@@ -65,18 +65,16 @@ pub(super) fn restore_unopened(
             let keys_to_reenter = settle_restored_secrets(backup, system_store());
             Ok((keys_to_reenter, withhold_keys_from_new_addresses(backup, &HashMap::new())?))
         })?;
-    let safety_copy = previous.path.to_string_lossy().to_string();
-    log::info!("打不開的資料庫已換成備份的內容，原本的檔案在 {}", safety_copy);
+    log::info!("打不開的資料庫已換成備份的內容，原本的檔案在 {}", previous.path.display());
 
     init_database().map_err(|e| {
-        format!("資料已經換成備份的內容，但還是打不開。原本的檔案在 {}。原因：{}", safety_copy, explain(&e))
+        format!(
+            "資料已經換成備份的內容，但還是打不開。原本的檔案在 {}。原因：{}",
+            previous.path.display(),
+            explain(&e)
+        )
     })?;
-    Ok(RestoreResult {
-        safety_copy,
-        can_restore_again: previous.can_restore_again,
-        keys_to_reenter,
-        address_changed,
-    })
+    Ok(RestoreResult::new(previous, keys_to_reenter, address_changed))
 }
 
 #[cfg(test)]

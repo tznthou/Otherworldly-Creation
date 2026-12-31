@@ -74,6 +74,8 @@ describe('開啟程式', () => {
     expect(screen.getByText(BROKEN.path)).toBeInTheDocument();
     expect(screen.getByText(BROKEN.backup_dir)).toBeInTheDocument();
     expect(screen.getByText(/file is not a database/)).toBeInTheDocument();
+    expect(screen.getByText(/請選一份最近的備份還原/)).toBeInTheDocument();
+    expect(screen.getByText(/把它移到別的資料夾/)).toBeInTheDocument();
     expect(document.getElementById('loading')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '從備份還原' }));
@@ -100,28 +102,52 @@ describe('開啟程式', () => {
     await waitFor(() => expect(openedAt).toEqual(['/usb/novels']));
   });
 
-  it('還原失敗時說明原因，畫面留在原地可以再選一次', async () => {
+  it('問不到備份資料夾在哪，照樣可以選檔案', async () => {
     mockTauriCommand('open_database', () => BROKEN);
-    mockTauriCommand('restore_database', () => { throw new Error('這個檔案不是創世紀元的備份'); });
+    mockTauriCommand('get_default_backup_dir', () => { throw new Error('找不到家目錄'); });
+    start();
+    fireEvent.click(await screen.findByRole('button', { name: '從備份還原' }));
+
+    expect(await screen.findByText(new RegExp(BACKUP))).toBeInTheDocument();
+    expect(openedAt).toEqual([undefined]);
+  });
+
+  it('還原失敗時說明原因，畫面留在原地可以再選一次', async () => {
+    let fail = () => {};
+    mockTauriCommand('open_database', () => BROKEN);
+    mockTauriCommand('restore_database', () => new Promise((_, reject) => {
+      fail = () => reject(new Error('這個檔案不是創世紀元的備份'));
+    }));
     start();
     fireEvent.click(await screen.findByRole('button', { name: '從備份還原' }));
     fireEvent.click(await screen.findByRole('button', { name: '還原' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '從備份還原' })).toBeDisabled());
+    expect(screen.getByRole('button', { name: '再試一次' })).toBeDisabled();
+    expect(screen.queryByText('用備份取代打不開的資料')).not.toBeInTheDocument();
 
+    fail();
     expect(await screen.findByText(/這個檔案不是創世紀元的備份/)).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: '從備份還原' })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: '再試一次' }));
+    await waitFor(() => expect(screen.queryByText(/這個檔案不是創世紀元的備份/)).not.toBeInTheDocument());
   });
 
   it('檔案沒壞時說明原因，排除之後再試一次就能進去', async () => {
-    const answers = [FULL, FULL, null];
+    let answer = (_: typeof FULL) => {};
+    const answers = [FULL, new Promise(resolve => { answer = resolve; }), null];
     mockTauriCommand('open_database', () => answers.shift());
     start();
     expect(await screen.findByText(/磁碟沒有空間了/)).toBeInTheDocument();
-    expect(screen.queryByText(/損壞/)).not.toBeInTheDocument();
+    expect(screen.getByText(/處理好之後按「再試一次」/)).toBeInTheDocument();
+    expect(screen.queryByText(/損壞|請選一份最近的備份還原|把它移到別的資料夾/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '再試一次' }));
-    await waitFor(() => expect(answers).toHaveLength(1));
-    expect(await screen.findByRole('button', { name: '再試一次' })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: '再試一次' })).toBeDisabled());
+    expect(screen.getByRole('button', { name: '從備份還原' })).toBeDisabled();
+    answer(FULL);
+    await waitFor(() => expect(screen.getByRole('button', { name: '再試一次' })).toBeEnabled());
     expect(reads).toBe(0);
 
     fireEvent.click(screen.getByRole('button', { name: '再試一次' }));
@@ -134,6 +160,7 @@ describe('開啟程式', () => {
 
     expect(await screen.findByRole('heading', { name: '打不開你的作品' })).toBeInTheDocument();
     expect(screen.getByText(/程式內部出錯/)).toBeInTheDocument();
+    expect(screen.queryByText(/作品存放的檔案|錯誤訊息/)).not.toBeInTheDocument();
     expect(document.getElementById('loading')).not.toBeInTheDocument();
   });
 

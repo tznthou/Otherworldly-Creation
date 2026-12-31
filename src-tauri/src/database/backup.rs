@@ -1048,7 +1048,7 @@ mod backup_tests {
         fs::write(t.path("backups"), "占住備份資料夾的位置").unwrap();
 
         let err = t.run(&backup).unwrap_err();
-        assert!(err.contains("為了安全沒有繼續"), "{}", err);
+        assert!(err.contains("為了安全沒有繼續") && !err.contains("損壞"), "{}", err);
         assert_eq!(contents(&t.live), ["原稿"]);
     }
 
@@ -1082,11 +1082,13 @@ mod backup_tests {
         let mut t = Restore::new(&["原稿", &long]);
         let backup = t.path("backup.db");
         backup_db_file(&t.path("live.db"), &backup).unwrap();
+        // 真的金鑰有一百多個字，換成短的標記之後前半段會留在原地
+        let key = format!("fake-key-in-damaged-file{}", "x".repeat(140));
         t.live
             .execute(
                 "INSERT INTO ai_providers (id, name, provider_type, api_key_encrypted, model)
-                 VALUES ('a', 'a', 'openai', 'fake-key-in-damaged-file', 'm')",
-                [],
+                 VALUES ('a', 'a', 'openai', ?1, 'm')",
+                [&key],
             )
             .unwrap();
         t.damage();
@@ -1117,6 +1119,13 @@ mod backup_tests {
         damage_a_page(&path);
         assert!(is_damaged(&path));
         fs::write(&path, b"this is not a database").unwrap();
+        assert!(is_damaged(&path));
+
+        // 檔頭還在、後面記錄有哪些表的地方壞掉：檢查本身就會失敗
+        drop(open_app_db(&dir.path().join("another.db"), &["原稿"]));
+        let mut bytes = fs::read(dir.path().join("another.db")).unwrap();
+        bytes[100..4096].fill(0xff);
+        fs::write(&path, bytes).unwrap();
         assert!(is_damaged(&path));
     }
 
