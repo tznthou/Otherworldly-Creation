@@ -49,7 +49,6 @@ const CreateChapterModal: React.FC<CreateChapterModalProps> = ({
       await dispatch(createChapter({
         projectId,
         title: chapterTitle,
-        order: chaptersCount + 1,
       })).unwrap();
 
       dispatch(addNotification({

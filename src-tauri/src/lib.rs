@@ -11,7 +11,7 @@ use commands::system::{
     get_log_directory, open_log_directory, get_recent_logs, delete_old_logs,
 };
 use commands::project::{get_all_projects, get_project_by_id, create_project, update_project, delete_project};
-use commands::chapter::{get_chapters_by_project_id, get_chapter_by_id, create_chapter, update_chapter, delete_chapter};
+use commands::chapter::{get_chapters_by_project_id, get_chapter_by_id, create_chapter, update_chapter, reorder_chapters, delete_chapter};
 use commands::character::{
     get_characters_by_project_id, create_character, update_character, delete_character, create_character_relationship,
 };
@@ -145,6 +145,7 @@ pub fn run() {
       get_chapter_by_id,
       create_chapter,
       update_chapter,
+      reorder_chapters,
       delete_chapter,
       // Character commands
       get_characters_by_project_id,

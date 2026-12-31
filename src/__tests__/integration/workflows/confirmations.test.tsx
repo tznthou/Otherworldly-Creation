@@ -42,7 +42,7 @@ describe('章節重新命名', () => {
     mockTauriCommand('update_chapter', args => { onUpdate(args?.chapter); });
     renderWithProviders(
       <ChapterList chapters={[chapter]} selectedChapterId={null}
-        onSelectChapter={() => {}} onCreateChapter={() => {}} onReorderChapters={() => {}} />,
+        onSelectChapter={() => {}} onCreateChapter={() => {}} />,
     );
     fireEvent.click(screen.getByRole('button', { name: '「第一章」的選單' }));
     fireEvent.click(screen.getByText('重命名'));

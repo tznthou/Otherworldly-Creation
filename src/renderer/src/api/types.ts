@@ -3,6 +3,7 @@ import type {
   Project,
   Chapter,
   ChapterUpdate,
+  NewChapter,
   Character,
   CreateRelationshipRequest,
   AIGenerationHistory,
@@ -58,9 +59,12 @@ export interface API {
   // 章節管理
   chapters: {
     getByProjectId: (projectId: string) => Promise<Chapter[]>;
-    create: (chapter: Omit<Chapter, 'id' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+    /** 沒給 order 就排在最後 */
+    create: (chapter: NewChapter) => Promise<string>;
     /** 只更新有給的欄位 */
     update: (chapter: ChapterUpdate) => Promise<void>;
+    /** 要給整本書的章節，照新的順序 */
+    reorder: (projectId: string, chapterIds: string[]) => Promise<void>;
     delete: (id: string) => Promise<void>;
     getById: (id: string) => Promise<Chapter>;
   };

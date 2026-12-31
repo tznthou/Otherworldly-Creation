@@ -2,6 +2,7 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { Descendant } from 'slate';
 import { api } from '../../api';
 import { Chapter } from '../../api/models';
+import { inOrder } from '../../utils/chapterOrder';
 import { deleteProject } from './projectsSlice';
 
 /** 打了但還沒寫進資料庫的稿子。edit 用來分辨「寫完的是不是最新那一版」 */
@@ -44,26 +45,30 @@ export const createChapter = createAsyncThunk(
     projectId: string;
     title: string;
     content?: Descendant[];
-    order?: number;
   }) => {
     const chapterId = await api.chapters.create({
       ...chapterData,
       content: chapterData.content || [{ type: 'paragraph', children: [{ text: '' }] }],
-      order: chapterData.order ?? 0,
     });
     const chapter = await api.chapters.getById(chapterId);
     return chapter;
   }
 );
 
-/** 改名稱、順序、狀態、筆記。不送稿子：呼叫端手上的稿子可能是舊的 */
+/** 改名稱、狀態、筆記。不送稿子和順序：呼叫端手上的可能是舊的 */
 export const updateChapter = createAsyncThunk(
   'chapters/update',
   async (chapter: Chapter) => {
-    const { id, title, order, chapterNumber, metadata } = chapter;
-    await api.chapters.update({ id, title, order, chapterNumber, metadata });
+    const { id, title, metadata } = chapter;
+    await api.chapters.update({ id, title, metadata });
     return chapter;
   }
+);
+
+/** ids 要包含整本書的章節 */
+export const reorderChapters = createAsyncThunk(
+  'chapters/reorder',
+  ({ projectId, ids }: { projectId: string; ids: string[] }) => api.chapters.reorder(projectId, ids)
 );
 
 /** 只由 store/chapterSaving.ts 呼叫，它負責排隊與重試 */
@@ -152,8 +157,17 @@ const chaptersSlice = createSlice({
       .addCase(updateChapter.fulfilled, (state, { payload }) => {
         for (const chapter of [state.chapters.find(c => c.id === payload.id), state.currentChapter]) {
           if (chapter?.id === payload.id) {
-            Object.assign(chapter, payload, { content: chapter.content, wordCount: chapter.wordCount });
+            const { content, wordCount, order } = chapter;
+            Object.assign(chapter, payload, { content, wordCount, order });
           }
+        }
+      })
+
+      // reorderChapters
+      .addCase(reorderChapters.fulfilled, (state, { meta }) => {
+        for (const chapter of [...state.chapters, state.currentChapter]) {
+          const index = chapter ? meta.arg.ids.indexOf(chapter.id) : -1;
+          if (chapter && index >= 0) chapter.order = index + 1;
         }
       })
 
@@ -218,5 +232,9 @@ export const {
   setCurrentChapter,
   updateCurrentChapterContent,
 } = chaptersSlice.actions;
+
+/** 使用中的這一章是第幾章。照現在的順序算，刪掉或搬動別章之後也對得上 */
+export const selectCurrentPosition = ({ chapters: { chapters, currentChapter } }: { chapters: ChaptersState }): number =>
+  inOrder(chapters).findIndex(chapter => chapter.id === currentChapter?.id) + 1;
 
 export default chaptersSlice.reducer;

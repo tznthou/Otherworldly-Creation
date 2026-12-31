@@ -28,7 +28,6 @@ export interface Chapter {
   title: string;
   content: Descendant[];
   order: number;
-  chapterNumber?: number;
   createdAt: string;
   updatedAt: string;
   wordCount?: number;
@@ -36,8 +35,9 @@ export interface Chapter {
   status?: 'draft' | 'writing' | 'reviewing' | 'completed'; // 章節狀態
 }
 
-export type ChapterUpdate = Pick<Chapter, 'id'> &
-  Partial<Pick<Chapter, 'title' | 'content' | 'order' | 'chapterNumber' | 'metadata'>>;
+export type NewChapter = Omit<Chapter, 'id' | 'createdAt' | 'updatedAt' | 'order'> & Partial<Pick<Chapter, 'order'>>;
+
+export type ChapterUpdate = Pick<Chapter, 'id'> & Partial<Pick<Chapter, 'title' | 'content' | 'metadata'>>;
 
 // 角色相關
 export interface Relationship {
