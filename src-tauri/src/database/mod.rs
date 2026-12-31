@@ -5,7 +5,7 @@ pub mod models;
 
 use anyhow::Result;
 use rusqlite::Connection;
-use crate::services::key_store::{move_plaintext_secrets, system_store, Prefer};
+use crate::services::key_store::{move_plaintext_secrets, system_store};
 use std::sync::{Arc, Mutex};
 
 // 全域資料庫連接
@@ -32,7 +32,7 @@ pub fn init_database() -> Result<()> {
 
 /// 搬不動也繼續啟動：金鑰留在原處仍然能用，下次啟動再試
 fn move_secrets_to_keychain(db: &Connection) {
-    match move_plaintext_secrets(db, system_store(), Prefer::Database) {
+    match move_plaintext_secrets(db, system_store()) {
         Ok(report) => {
             if report.moved > 0 {
                 log::info!("已把 {} 組金鑰從資料庫搬進系統鑰匙圈", report.moved);
@@ -58,7 +58,7 @@ fn keep_copy_before_upgrade(db: &Connection) {
     }
     let result = connection::get_db_path().map_err(|e| e.to_string()).and_then(|path| {
         let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-        backup::create_safety_copy(&path, &backup::backup_dir_for_db(&path), "upgrade", &timestamp)
+        backup::create_safety_copy(db, &backup::backup_dir_for_db(&path), "upgrade", &timestamp)
     });
     match result {
         Ok(path) => log::info!("升級前的資料已備份到 {}", path.display()),

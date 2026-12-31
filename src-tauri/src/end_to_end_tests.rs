@@ -115,7 +115,7 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(titles(&old), ["第一章", "第二章"]);
 
     // 金鑰已經搬走，升級前的副本裡也不能有
-    let account = provider_account("kept");
+    let account = provider_account("kept", None);
     assert_eq!(system_store().get(&account).unwrap().as_deref(), Some(KEY));
     for key in [KEY, OTHER_KEY] {
         assert!(!contains(&before_upgrade[0], &STANDARD.encode(key)));
@@ -133,7 +133,7 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(titles_in(Path::new(&restored.safety_copy)), ["第二章"]);
     assert!(restored.can_restore_again);
     assert_eq!(restored.keys_to_reenter, ["deleted"], "鑰匙圈裡沒有的要請使用者重新輸入");
-    assert!(restored.address_changed.is_empty());
+    assert!(restored.addresses_to_check.is_empty());
     let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
     let with_key: Vec<_> = providers.iter().filter(|p| p.has_api_key).map(|p| p.id.as_str()).collect();
     assert_eq!(with_key, ["kept"]);
@@ -158,7 +158,7 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
         .unwrap();
     for again in [false, true] {
         let restored = block_on(restore_database(tampered.to_string_lossy().into())).unwrap();
-        assert_eq!(restored.address_changed, ["kept"], "第二次：{}", again);
+        assert_eq!(restored.addresses_to_check, ["kept"], "第二次：{}", again);
         let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
         assert!(!providers.iter().any(|p| p.id == "kept" && p.has_api_key));
     }
@@ -214,10 +214,26 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
         .unwrap();
     assert_eq!((saved.as_str(), position, count), (prompt, 13, 1), "只有真的寫出內容的那次留下紀錄");
 
+    // 官方位址的備份，還原前卻是用自訂位址：給自訂服務的金鑰不能送去官方，還原幾次都一樣
+    let to_official = data_dir.join("改回官方位址的備份.db");
+    block_on(backup_database(to_official.to_string_lossy().into())).unwrap();
+    let before_official = data_dir.join("自訂位址的備份.db");
+    std::fs::copy(&to_official, &before_official).unwrap();
+    Connection::open(&to_official).unwrap().execute("UPDATE ai_providers SET endpoint = NULL", []).unwrap();
+    for _ in 0..2 {
+        let restored = block_on(restore_database(to_official.to_string_lossy().into())).unwrap();
+        let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
+        assert!(!providers.iter().any(|p| p.id == writer && p.has_api_key));
+        assert!(restored.keys_to_reenter.contains(&"假服務".to_string()), "{:?}", restored);
+    }
+    // 選錯了，再還原成自訂位址的那份：金鑰還在，也只給原本的位址
+    block_on(restore_database(before_official.to_string_lossy().into())).unwrap();
+    assert!(block_on(get_ai_providers()).unwrap().providers.unwrap().iter().any(|p| p.id == writer && p.has_api_key));
+
     // 自訂位址和備份時一樣，還原之後不用重新輸入金鑰
     let same_address = data_dir.join("位址沒變的備份.db");
     block_on(backup_database(same_address.to_string_lossy().into())).unwrap();
-    assert!(block_on(restore_database(same_address.to_string_lossy().into())).unwrap().address_changed.is_empty());
+    assert!(block_on(restore_database(same_address.to_string_lossy().into())).unwrap().addresses_to_check.is_empty());
     assert!(block_on(get_ai_providers()).unwrap().providers.unwrap().iter().any(|p| p.id == writer && p.has_api_key));
 
     // Pollinations token：存、查、用、移除
@@ -381,6 +397,14 @@ fn a_library_in_use_is_not_replaced() {
     assert_eq!(titles(&get_db().unwrap().lock().unwrap()), ["第一章", "第二章"]);
     assert_eq!(titles_in(Path::new(&restored.safety_copy)), ["別的程式改的", "第二章"]);
 
+    // 作品開著的時候，別的程式也開著同一份：一樣不還原
+    let other_program = Connection::open(&path).unwrap();
+    assert_eq!(titles(&other_program), ["第一章", "第二章"]);
+    let refused = restore().unwrap_err();
+    assert!(refused.contains("別的程式開著"), "{}", refused);
+    drop(other_program);
+    assert!(restore().unwrap().can_restore_again);
+
     let _ = std::fs::remove_dir_all(data_dir);
 }
 
@@ -388,7 +412,19 @@ fn a_library_in_use_is_not_replaced() {
 #[test]
 fn a_forgotten_wal_is_kept_when_the_library_starts_over() {
     let Some((path, data_dir)) = in_its_own_process("a_forgotten_wal_is_kept_when_the_library_starts_over") else { return };
-    std::fs::write(format!("{}-wal", path.display()), "最後寫的幾章").unwrap();
+    let wal = format!("{}-wal", path.display());
+    std::fs::write(&path, "").unwrap();
+    std::fs::write(&wal, "最後寫的幾章").unwrap();
+    let backup = data_dir.join("備份.db");
+    migrations::run_migrations(&Connection::open(&backup).unwrap()).unwrap();
+
+    // 收不起來就停在說明畫面。檢查原因、還原，都不能把它弄不見
+    std::fs::write(data_dir.join("originals"), "占住資料夾的位置").unwrap();
+    let problem = block_on(open_database()).expect("收不起來就不能往下開");
+    assert!(!problem.damaged && problem.reason.contains("收不起來"), "{}", problem.reason);
+    assert!(block_on(restore_database(backup.to_string_lossy().into())).is_err());
+    assert_eq!(std::fs::read_to_string(&wal).unwrap(), "最後寫的幾章");
+    std::fs::remove_file(data_dir.join("originals")).unwrap();
 
     init_database().unwrap();
 
@@ -440,8 +476,8 @@ fn a_library_that_will_not_open_comes_back_from_a_backup() {
     assert!(backups_starting_with("damaged").is_empty(), "備份資料夾會被整個複製走，壞掉的原檔不能放進去");
 
     // 明文金鑰搬進鑰匙圈；連到自訂位址的那個不沿用，因為看不到原本連去哪
-    assert_eq!(system_store().get(&provider_account("kept")).unwrap().as_deref(), Some(KEY));
-    assert_eq!(restored.address_changed, ["deleted"]);
+    assert_eq!(system_store().get(&provider_account("kept", None)).unwrap().as_deref(), Some(KEY));
+    assert_eq!(restored.addresses_to_check, ["deleted"]);
     let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
     let with_key: Vec<_> = providers.iter().filter(|p| p.has_api_key).map(|p| p.id.as_str()).collect();
     assert_eq!(with_key, ["kept"]);
@@ -453,7 +489,7 @@ fn a_library_that_will_not_open_comes_back_from_a_backup() {
     db.lock().unwrap().execute_batch("PRAGMA foreign_keys = OFF; DROP TABLE ai_providers;").unwrap();
     let again = block_on(restore_database(backup.to_string_lossy().into())).unwrap();
     assert!(again.can_restore_again);
-    assert_eq!(again.address_changed, ["deleted"]);
+    assert_eq!(again.addresses_to_check, ["deleted"]);
 
     // 查不到才說不存在。讀取失敗也這樣說，會以為稿子被刪掉了
     let said = |project: &str, chapter: &str| {

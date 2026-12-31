@@ -1,14 +1,10 @@
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use super::recovery::restore_unopened;
 use crate::database::backup::{backup_db_file, backup_dir_for_db, create_backup_in_dir, restore_into, PreviousData};
 use crate::database::connection::get_db_path;
 use crate::database::{get_db, init_database};
-use crate::services::key_store::{
-    drop_missing_markers, move_plaintext_secrets, service_addresses, system_store,
-    withhold_keys_from_new_addresses, Prefer, SecretStore,
-};
+use crate::services::key_store::{settle_backup_keys, system_store, RestoredKeys};
 
 /// 計算資料庫碎片化程度
 /// 使用 SQLite 的 dbstat 虛擬表來計算碎片化百分比
@@ -115,76 +111,49 @@ pub struct RestoreResult {
     pub can_restore_again: bool,
     /// 備份裡不帶金鑰，這台電腦也沒有的，要請使用者重新輸入
     pub keys_to_reenter: Vec<String>,
-    /// 備份裡的連線位址和還原前不同，金鑰沒有跟著沿用的服務
-    pub address_changed: Vec<String>,
+    /// 同上，而且連到自訂的位址，要先請使用者確認位址
+    pub addresses_to_check: Vec<String>,
 }
 
 impl RestoreResult {
-    pub(super) fn new(previous: PreviousData, keys_to_reenter: Vec<String>, address_changed: Vec<String>) -> Self {
+    /// 資料已經換上去了，把備份自己帶著的金鑰收進鑰匙圈，整理成要告訴使用者的事
+    pub(super) fn finish(live: &rusqlite::Connection, previous: PreviousData, mut keys: RestoredKeys) -> Self {
+        keys.put_away(live, system_store());
         Self {
             safety_copy: previous.path.to_string_lossy().to_string(),
             can_restore_again: previous.can_restore_again,
-            keys_to_reenter,
-            address_changed,
+            keys_to_reenter: keys.to_reenter,
+            addresses_to_check: keys.to_check,
         }
     }
-}
-
-/// 舊備份可能帶著明文金鑰，還原後立刻搬進鑰匙圈
-fn settle_restored_secrets(conn: &rusqlite::Connection, store: &dyn SecretStore) -> Vec<String> {
-    match move_plaintext_secrets(conn, store, Prefer::Keychain) {
-        Ok(report) => report
-            .failed
-            .iter()
-            .for_each(|e| log::warn!("備份裡的金鑰還沒搬進鑰匙圈，下次啟動再試。{}", e)),
-        Err(e) => log::warn!("檢查備份裡的金鑰失敗: {}", e),
-    }
-    drop_missing_markers(conn, store).unwrap_or_else(|e| {
-        log::warn!("無法確認鑰匙圈裡有沒有金鑰: {}", e);
-        Vec::new()
-    })
-}
-
-/// 換上去之前先處理備份裡的金鑰，回傳（要重新輸入的、位址不同所以沒沿用的）。
-/// `addresses` 是還原前每個服務的位址
-pub(super) fn settle_backup(
-    backup: &rusqlite::Connection,
-    addresses: &HashMap<String, String>,
-) -> Result<(Vec<String>, Vec<String>), String> {
-    let keys_to_reenter = settle_restored_secrets(backup, system_store());
-    Ok((keys_to_reenter, withhold_keys_from_new_addresses(backup, addresses)?))
 }
 
 /// 從備份還原。資料庫開得起來就寫進使用中的連線，打不開就換掉檔案
 #[tauri::command]
 pub async fn restore_database(path: String) -> Result<RestoreResult, String> {
     let db_path = get_db_path().map_err(|e| e.to_string())?;
-    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    // 還原前的那份用時間命名，同名的不會蓋掉，所以要細到毫秒
+    let now = || chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string();
     // 沒打開的話先再試一次。原因已經排除，檔案就是好的，不必換掉
     if let Err(error) = init_database() {
-        return restore_unopened(&error, &db_path, Path::new(&path), &timestamp);
+        return restore_unopened(&error, &db_path, Path::new(&path), &now());
     }
     let db = get_db().map_err(|e| e.to_string())?;
     let mut live = db
         .lock()
         .map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
 
-    // 資料庫壞掉時可能讀不到。當成每個位址都換過，寧可請使用者重新輸入金鑰
-    let addresses = service_addresses(&live).unwrap_or_else(|e| {
-        log::warn!("{}", e);
-        HashMap::new()
-    });
-    let (previous, (keys_to_reenter, address_changed)) = restore_into(
+    let (previous, keys) = restore_into(
         &mut live,
         &db_path,
         Path::new(&path),
         &backup_dir_for_db(&db_path),
-        &timestamp,
-        |backup| settle_backup(backup, &addresses),
+        &now(),
+        |backup| settle_backup_keys(backup, system_store()),
     )?;
 
     log::info!("資料庫已從備份還原: {}，還原前的資料在 {}", path, previous.path.display());
-    Ok(RestoreResult::new(previous, keys_to_reenter, address_changed))
+    Ok(RestoreResult::finish(&live, previous, keys))
 }
 
 #[tauri::command]

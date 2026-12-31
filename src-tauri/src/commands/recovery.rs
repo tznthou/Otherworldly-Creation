@@ -1,14 +1,14 @@
 //! 資料庫打不開時，讓使用者知道原因，而且有路可走。
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::ErrorCode;
 
-use super::database::{settle_backup, RestoreResult};
+use super::database::RestoreResult;
 use crate::database::backup::{backup_dir_for_db, is_damaged, replace_unopened};
 use crate::database::connection::get_db_path;
-use crate::database::init_database;
+use crate::database::{get_db, init_database};
+use crate::services::key_store::{settle_backup_keys, system_store};
 
 #[derive(Debug, serde::Serialize)]
 pub struct DatabaseProblem {
@@ -64,7 +64,7 @@ fn explain(error: &anyhow::Error) -> String {
     }
 }
 
-/// 資料庫沒打開時的還原，`error` 是打不開的原因。讀不到原本的服務位址，有自訂位址的一律請使用者重新輸入金鑰
+/// 資料庫沒打開時的還原，`error` 是打不開的原因
 pub(super) fn restore_unopened(
     error: &anyhow::Error,
     db_path: &Path,
@@ -75,18 +75,19 @@ pub(super) fn restore_unopened(
     if is_in_use(error) {
         return Err(explain(error));
     }
-    let (previous, (keys_to_reenter, address_changed)) =
-        replace_unopened(db_path, source_path, timestamp, |backup| settle_backup(backup, &HashMap::new()))?;
+    let (previous, keys) =
+        replace_unopened(db_path, source_path, timestamp, |backup| settle_backup_keys(backup, system_store()))?;
     log::info!("打不開的資料庫已換成備份的內容，原本的檔案在 {}", previous.path.display());
 
-    init_database().map_err(|e| {
+    let db = init_database().and_then(|_| get_db()).map_err(|e| {
         format!(
             "資料已經換成備份的內容，但還是打不開。原本的檔案在 {}。原因：{}",
             previous.path.display(),
             explain(&e)
         )
     })?;
-    Ok(RestoreResult::new(previous, keys_to_reenter, address_changed))
+    let live = db.lock().map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
+    Ok(RestoreResult::finish(&live, previous, keys))
 }
 
 #[cfg(test)]

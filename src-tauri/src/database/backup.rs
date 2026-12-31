@@ -6,7 +6,7 @@
 //!    而且成功時還原前的資料也留有一份。原本的資料庫壞掉或打不開時也一樣。
 
 use std::fs;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -45,12 +45,17 @@ pub fn backup_db_file(source_path: &Path, dest_path: &Path) -> Result<(), String
     if dest_path.exists() && !looks_like_database(dest_path) {
         return Err("那個位置已經有別的檔案，而且不是備份。請換一個檔名".to_string());
     }
+    let source = Connection::open(source_path).map_err(|e| format!("無法開啟來源資料庫: {}", e))?;
+    back_up(&source, dest_path)
+}
+
+fn back_up(source: &Connection, dest_path: &Path) -> Result<(), String> {
     if let Some(parent) = dest_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("無法建立目標目錄: {}", e))?;
     }
 
     let partial = sidecar_path(dest_path, &format!(".partial-{}", uuid::Uuid::new_v4()));
-    let result = write_verified_copy(source_path, &partial).and_then(|_| {
+    let result = write_verified_copy(source, &partial).and_then(|_| {
         // 舊備份若留有 -wal，會被 SQLite 套用到新的主檔上
         remove_wal_sidecars(dest_path)?;
         fs::rename(&partial, dest_path).map_err(|e| format!("無法寫入備份檔: {}", e))
@@ -73,11 +78,10 @@ fn looks_like_database(path: &Path) -> bool {
     }
 }
 
-fn write_verified_copy(source_path: &Path, partial: &Path) -> Result<(), String> {
-    let source = Connection::open(source_path).map_err(|e| format!("無法開啟來源資料庫: {}", e))?;
+fn write_verified_copy(source: &Connection, partial: &Path) -> Result<(), String> {
     let mut dest = Connection::open(partial).map_err(|e| format!("無法建立備份檔: {}", e))?;
 
-    copy_database(&source, &mut dest, 100)?;
+    copy_database(source, &mut dest, 100)?;
     check_integrity(&dest).map_err(|e| format!("{}，請從之前的備份還原", e))?;
     // 鑰匙圈壞掉時金鑰會暫時留在資料庫裡，但不能跟著備份檔離開這台電腦
     leave_keys_out_of_copy(&dest)?;
@@ -122,17 +126,52 @@ fn check_integrity(conn: &Connection) -> Result<(), String> {
 
 /// 內容真的壞了才算。被別的程式占用、沒有權限、磁碟讀不到都不是，那些排除之後資料還在
 pub fn is_damaged(db_path: &Path) -> bool {
-    let checked = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).and_then(|conn| {
+    // 空的檔案不必看。SQLite 連唯讀開啟都會把它旁邊的 -wal 刪掉
+    if !fs::metadata(db_path).is_ok_and(|file| file.len() > 0) {
+        return false;
+    }
+    Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         // 呼叫這裡之前已經等過一輪了，被占用就不必再久等
-        conn.busy_timeout(Duration::from_secs(1))?;
-        conn.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))
-    });
-    match checked {
-        Ok(result) => result != "ok",
-        Err(e) => matches!(
-            e.sqlite_error_code(),
-            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
-        ),
+        .and_then(|conn| conn.busy_timeout(Duration::from_secs(1)).map(|_| conn))
+        .map_or_else(|e| means_damage(&e), |conn| has_damage(&conn))
+}
+
+fn has_damage(conn: &Connection) -> bool {
+    conn.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))
+        .map_or_else(|e| means_damage(&e), |result| result != "ok")
+}
+
+fn means_damage(error: &rusqlite::Error) -> bool {
+    matches!(error.sqlite_error_code(), Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase))
+}
+
+/// 還原期間只有自己能讀寫。別的程式還開著的話就不還原：它正在寫的會被蓋掉，
+/// 手上的舊稿之後也會寫進還原好的資料裡。
+///
+/// WAL 模式下每條連線都佔著共用鎖，拿得到獨佔鎖就代表沒有別人開著。
+fn keep_others_out(live: &Connection) -> Result<(), String> {
+    live.pragma_update(None, "locking_mode", "EXCLUSIVE")
+        .and_then(|_| live.execute_batch("BEGIN EXCLUSIVE; COMMIT"))
+        .or_else(|e| match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
+                let _ = live.pragma_update(None, "locking_mode", "NORMAL");
+                Err("作品的檔案還有別的程式開著，請關掉其他開著的創世紀元，再試一次".to_string())
+            }
+            // 壞掉的資料庫連這一步都可能失敗，但那正是最需要還原的時候
+            _ => {
+                log::warn!("還原前拿不到獨佔鎖: {}", e);
+                Ok(())
+            }
+        })
+}
+
+/// 改回一般模式之後還要再寫一次，SQLite 才會真的放開
+fn let_others_in(live: &Connection) {
+    let released = live
+        .pragma_update(None, "locking_mode", "NORMAL")
+        .and_then(|_| live.execute_batch("BEGIN IMMEDIATE; COMMIT"));
+    if let Err(e) = released {
+        log::error!("還原之後沒有放開資料庫，其他功能會讀不到: {}", e);
     }
 }
 
@@ -163,10 +202,23 @@ pub fn restore_into<T>(
     let staged = open_staged_copy(source_path, live_path, staging.path())?;
     let settled = settle(&staged)?;
 
-    let previous = match create_safety_copy(live_path, safety_dir, "restore", timestamp) {
+    keep_others_out(live)?;
+    let replaced = replace_content(live, &staged, live_path, safety_dir, timestamp);
+    let_others_in(live);
+    replaced.map(|previous| (previous, settled))
+}
+
+fn replace_content(
+    live: &mut Connection,
+    staged: &Connection,
+    live_path: &Path,
+    safety_dir: &Path,
+    timestamp: &str,
+) -> Result<PreviousData, String> {
+    let previous = match create_safety_copy(live, safety_dir, "restore", timestamp) {
         Ok(path) => PreviousData { path, can_restore_again: true },
         // 壞掉的資料庫過不了備份的檢查，但那正是最需要還原的時候
-        Err(_) if is_damaged(live_path) => PreviousData {
+        Err(_) if has_damage(live) => PreviousData {
             path: keep_damaged_copy(live, &originals_dir_for_db(live_path), timestamp)?,
             can_restore_again: false,
         },
@@ -177,14 +229,13 @@ pub fn restore_into<T>(
     let mut original = Connection::open_in_memory().map_err(|e| format!("無法準備還原: {}", e))?;
     copy_database(live, &mut original, -1)?;
 
-    copy_database(&staged, live, -1)?;
+    copy_database(staged, live, -1)?;
     if let Err(e) = check_integrity(live) {
         copy_database(&original, live, -1)
             .map_err(|e| format!("還原失敗，原本的資料在 {}: {}", previous.path.display(), e))?;
         return Err(format!("還原後的資料有問題，已退回原本的內容: {}", e));
     }
-
-    Ok((previous, settled))
+    Ok(previous)
 }
 
 /// 壞掉的資料庫照原樣抄一份。裡面可能還有救得回來的章節，所以不檢查，也不參加輪替
@@ -282,26 +333,36 @@ fn swap_database_files(
 }
 
 fn keep_original(db_path: &Path, kept: &Path) -> Result<(), String> {
-    if kept.exists() {
-        return Err(format!("目標位置已有同名檔案: {}", kept.display()));
-    }
     if let Some(dir) = kept.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     // 同一個磁碟上不必真的抄一份。有些磁碟格式不支援，才照抄
-    fs::hard_link(db_path, kept).or_else(|_| {
-        fs::copy(db_path, kept).map(|_| ()).map_err(|e| {
-            let _ = fs::remove_file(kept);
-            e.to_string()
-        })
+    fs::hard_link(db_path, kept)
+        .or_else(|e| if e.kind() == ErrorKind::AlreadyExists { Err(e) } else { copy_to_new_file(db_path, kept) })
+        .map_err(|e| if e.kind() == ErrorKind::AlreadyExists { already_there(kept) } else { e.to_string() })
+}
+
+/// 已經有同名的檔案就失敗，不會蓋過去
+fn copy_to_new_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = fs::File::open(from)?;
+    let mut copy = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let copied = std::io::copy(&mut source, &mut copy)
+        .and_then(|_| copy.set_permissions(source.metadata()?.permissions()))
+        .and_then(|_| copy.sync_all());
+    copied.inspect_err(|_| {
+        let _ = fs::remove_file(to);
     })
 }
 
 /// 主檔不見、只剩 -wal 時，SQLite 建新檔會把它刪掉。裡面可能有最後寫的幾章，先收起來
 pub fn keep_leftover_wal(db_path: &Path, timestamp: &str) -> Result<(), String> {
     let wal = sidecar_path(db_path, "-wal");
-    let size = |path: &Path| fs::metadata(path).map_or(0, |file| file.len());
-    if size(db_path) > 0 || size(&wal) == 0 {
+    let is_empty = |path: &Path| match fs::metadata(path) {
+        Ok(file) => file.len() == 0,
+        // 看不出狀況不等於不見了
+        Err(e) => e.kind() == ErrorKind::NotFound,
+    };
+    if !is_empty(db_path) || is_empty(&wal) {
         return Ok(());
     }
     let kept = originals_dir_for_db(db_path).join(format!("leftover-{}.db-wal", timestamp));
@@ -377,16 +438,20 @@ fn open_staged_copy(source_path: &Path, live_path: &Path, staging: &Path) -> Res
 
 /// 做破壞性操作之前留一份退路，只保留最近幾份
 pub fn create_safety_copy(
-    db_path: &Path,
+    source: &Connection,
     dir: &Path,
     reason: &str,
     timestamp: &str,
 ) -> Result<PathBuf, String> {
     let dest = dir.join(format!("{}{}-{}.db", SAFETY_PREFIX, reason, timestamp));
-    backup_db_file(db_path, &dest)
-        .map_err(|e| format!("無法先備份目前的資料，為了安全沒有繼續: {}", e))?;
+    let copied = if dest.exists() { Err(already_there(&dest)) } else { back_up(source, &dest) };
+    copied.map_err(|e| format!("無法先備份目前的資料，為了安全沒有繼續: {}", e))?;
     prune_backups(dir, &format!("{}{}-", SAFETY_PREFIX, reason), SAFETY_KEEP)?;
     Ok(dest)
+}
+
+fn already_there(path: &Path) -> String {
+    format!("目標位置已有同名檔案: {}", path.display())
 }
 
 fn is_same_file(a: &Path, b: &Path) -> bool {
@@ -829,8 +894,8 @@ mod backup_tests {
         fs::read(path).unwrap().windows(text.len()).any(|window| window == text.as_bytes())
     }
 
-    /// 完整循環：備份 → 繼續寫壞 → 還原。還原後「同一條連線」和「另一條連線」都要看到舊內容，
-    /// 因為 app 執行中不只一條連線。
+    /// 完整循環：備份 → 繼續寫壞 → 還原。還原後「同一條連線」和「新開的連線」都要看到舊內容，
+    /// 因為 app 裡很多功能會自己開一條連線。
     #[test]
     fn restore_brings_back_backup_and_keeps_what_was_there() {
         let mut t = Restore::new(&["原稿一", "原稿二"]);
@@ -838,11 +903,10 @@ mod backup_tests {
         backup_db_file(&t.path("live.db"), &backup).unwrap();
         t.live.execute("DELETE FROM chapters WHERE id = 'c1'", []).unwrap();
         t.live.execute("UPDATE chapters SET content = '改壞了'", []).unwrap();
-        let other = Connection::open(t.path("live.db")).unwrap();
-        assert_eq!(contents(&other), ["改壞了"]);
 
         let safety = t.run(&backup).unwrap();
 
+        let other = Connection::open(t.path("live.db")).unwrap();
         assert_eq!(contents(&t.live), ["原稿一", "原稿二"]);
         assert_eq!(contents(&other), ["原稿一", "原稿二"]);
         assert_eq!(
@@ -950,20 +1014,111 @@ mod backup_tests {
         assert_eq!(contents(&t.live), expected);
     }
 
-    /// 別的連線正握著寫入鎖時要在時限內回報，不能停在「還原中」，也不能動到資料
+    /// 別的程式還開著同一份資料時不還原：它正在寫的會被蓋掉，手上的舊稿之後也會寫進還原好的資料裡
     #[test]
-    fn restore_gives_up_when_database_stays_locked() {
+    fn restore_is_refused_while_another_program_has_the_library_open() {
         let mut t = Restore::new(&["原稿"]);
-        let backup = t.path("backup.db");
-        backup_db_file(&t.path("live.db"), &backup).unwrap();
-        let blocker = Connection::open(t.path("live.db")).unwrap();
-        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let backup = good_backup(t.dir.path());
+        t.live.busy_timeout(Duration::from_millis(100)).unwrap();
+        let other = Connection::open(t.path("live.db")).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE; UPDATE chapters SET content = '別的程式正在寫'").unwrap();
 
         let started = Instant::now();
-        assert!(t.run(&backup).is_err());
-        assert!(started.elapsed() < LOCK_TIMEOUT * 3);
-        blocker.execute_batch("ROLLBACK").unwrap();
-        assert_eq!(contents(&t.live), ["原稿"]);
+        let while_writing = t.run(&backup).unwrap_err();
+        other.execute_batch("COMMIT").unwrap();
+        let while_open = t.run(&backup).unwrap_err();
+
+        assert!(started.elapsed() < Duration::from_secs(5), "不能一直停在還原中");
+        for refused in [while_writing, while_open] {
+            assert!(refused.contains("別的程式開著"), "{}", refused);
+        }
+        assert_eq!(contents(&t.live), ["別的程式正在寫"]);
+        assert!(t.kept().is_empty(), "沒有要換，就不必另存一份");
+        let newcomer = Connection::open(t.path("live.db")).unwrap();
+        newcomer.busy_timeout(Duration::ZERO).unwrap();
+        for conn in [&other, &newcomer] {
+            conn.execute("UPDATE chapters SET content = '被拒絕之後照常能寫'", []).unwrap();
+        }
+
+        drop((other, newcomer));
+        t.run(&backup).unwrap();
+        assert_eq!(contents(&t.live), ["備份裡的第一章"]);
+    }
+
+    /// 還原成功或中途放棄之後，其他功能自己開的連線都要能照常讀寫
+    #[test]
+    fn other_connections_work_again_after_a_restore() {
+        let mut t = Restore::new(&["原稿"]);
+        let backup = good_backup(t.dir.path());
+        let (live_path, safety) = (t.path("live.db"), t.path("backups"));
+        let write = |text: &str| {
+            let conn = Connection::open(&live_path).unwrap();
+            conn.busy_timeout(Duration::ZERO).unwrap();
+            conn.execute("UPDATE chapters SET content = ?1", [text]).unwrap();
+        };
+
+        fs::write(&safety, "占住備份資料夾的位置").unwrap();
+        t.run(&backup).unwrap_err();
+        write("放棄之後");
+        assert_eq!(contents(&t.live), ["放棄之後"]);
+
+        fs::remove_file(&safety).unwrap();
+        t.run(&backup).unwrap();
+        write("還原之後");
+        assert_eq!(contents(&t.live), ["還原之後"]);
+    }
+
+    /// 還原途中別的連線寫成功的每一筆，不是在還原前的副本裡，就是在還原後的資料裡
+    #[test]
+    fn nothing_written_during_a_restore_disappears() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let mut t = Restore::new(&["原稿", &"稿".repeat(400_000)]);
+        let backup = good_backup(t.dir.path());
+        let (path, done) = (t.path("live.db"), Arc::new(AtomicBool::new(false)));
+        let finished = done.clone();
+        let writer = std::thread::spawn(move || {
+            let mut written = Vec::new();
+            while !finished.load(Ordering::SeqCst) {
+                let id = format!("w{}", written.len());
+                let saved = Connection::open(&path).and_then(|conn| {
+                    conn.busy_timeout(Duration::from_millis(20))?;
+                    conn.execute("INSERT INTO projects (id, name) VALUES (?1, ?1)", [&id])
+                });
+                if saved.is_ok() {
+                    written.push(id);
+                }
+                std::thread::sleep(Duration::from_micros(300));
+            }
+            written
+        });
+
+        std::thread::sleep(Duration::from_millis(30));
+        let safety = t.run(&backup).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        done.store(true, Ordering::SeqCst);
+
+        let copy = Connection::open(safety).unwrap();
+        let has = |conn: &Connection, id: &str| {
+            conn.query_row("SELECT COUNT(*) FROM projects WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap() > 0
+        };
+        let written = writer.join().unwrap();
+        let lost: Vec<_> = written.iter().filter(|id| !has(&copy, id) && !has(&t.live, id)).collect();
+        assert!(lost.is_empty(), "寫成功了 {} 筆，不見了: {:?}", written.len(), lost);
+        assert!(has(&copy, &written[0]) && has(&t.live, written.last().unwrap()), "還原前後都要真的有寫到");
+    }
+
+    /// 同一個時間還原兩次，第二次的副本會蓋掉第一次的，還原前的稿子就一份都不剩
+    #[test]
+    fn a_safety_copy_is_never_replaced_by_the_next_one() {
+        let mut t = Restore::new(&["今天寫的"]);
+        let backup = good_backup(t.dir.path());
+        let first = t.run(&backup).unwrap();
+
+        assert!(t.run(&backup).unwrap_err().contains("為了安全沒有繼續"));
+
+        assert_eq!(contents(&Connection::open(first).unwrap()), ["今天寫的"]);
     }
 
     /// 別的程式只是短暫占用時，等它放開就好，不該直接報錯
@@ -1037,8 +1192,9 @@ mod backup_tests {
         let backups = dir.path().join("backups");
         drop(open_db_with_uncheckpointed_rows(&source, 1));
 
+        let conn = Connection::open(&source).unwrap();
         for i in 0..SAFETY_KEEP + 2 {
-            create_safety_copy(&source, &backups, "restore", &format!("2026010{}-000000", i)).unwrap();
+            create_safety_copy(&conn, &backups, "restore", &format!("2026010{}-000000", i)).unwrap();
         }
         create_backup_in_dir(&source, &backups, "20260201-000000", Some(1)).unwrap();
         create_backup_in_dir(&source, &backups, "20260202-000000", Some(1)).unwrap();
@@ -1212,6 +1368,19 @@ mod backup_tests {
         assert!(is_damaged(&path));
     }
 
+    /// 主檔是空的時候，SQLite 連唯讀開啟都會把旁邊的 -wal 刪掉
+    #[test]
+    fn checking_for_damage_keeps_the_wal_of_an_empty_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("live.db");
+        fs::write(&path, "").unwrap();
+        fs::write(sidecar_path(&path, "-wal"), "最後寫的幾章").unwrap();
+
+        assert!(!is_damaged(&path));
+
+        assert_eq!(fs::read(sidecar_path(&path, "-wal")).unwrap(), "最後寫的幾章".as_bytes());
+    }
+
     /// 打不開的資料庫：主檔開頭壞了，旁邊還有沒併進去的 -wal
     fn unopenable(dir: &Path) -> PathBuf {
         let path = dir.join("live.db");
@@ -1378,5 +1547,34 @@ mod backup_tests {
         fs::write(&wal, "搬不走").unwrap();
         assert!(keep_leftover_wal(&path, "2").is_err(), "搬不走就不能往下開，不然會被刪掉");
         assert!(wal.exists());
+    }
+
+    /// 看不出主檔的狀況（權限、連結繞圈）不等於主檔不見，-wal 要留在它旁邊
+    #[cfg(unix)]
+    #[test]
+    fn a_wal_stays_when_its_main_file_cannot_be_examined() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("live.db");
+        std::os::unix::fs::symlink(&path, &path).unwrap();
+        fs::write(sidecar_path(&path, "-wal"), "正常使用中的").unwrap();
+
+        keep_leftover_wal(&path, "1").unwrap();
+
+        assert!(sidecar_path(&path, "-wal").exists());
+    }
+
+    /// 不支援 hard link 的磁碟（例如 exFAT）要照抄一份，一樣不能蓋掉別的檔案
+    #[test]
+    fn copying_the_original_never_replaces_another_file() {
+        let home = tempfile::tempdir().unwrap();
+        let (from, to) = (home.path().join("live.db"), home.path().join("damaged.db"));
+        fs::write(&from, "原本的").unwrap();
+
+        copy_to_new_file(&from, &to).unwrap();
+        assert_eq!(fs::read(&to).unwrap(), "原本的".as_bytes());
+
+        fs::write(&to, "先來的").unwrap();
+        assert_eq!(copy_to_new_file(&from, &to).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&to).unwrap(), "先來的".as_bytes());
     }
 }

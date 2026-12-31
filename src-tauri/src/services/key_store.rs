@@ -3,17 +3,21 @@
 //! 資料庫只留一個標記，表示「這筆的金鑰在鑰匙圈」。鑰匙圈寫不進去時
 //! 直接告訴使用者，不會退回去存在資料庫。
 
-use crate::services::http::same_origin;
+use crate::services::http::site_of;
 use rusqlite::{params, Connection};
-use std::collections::HashMap;
 
 /// 資料庫裡代替金鑰的標記
 pub const IN_KEYCHAIN: &str = "keychain:v1";
 
 pub const POLLINATIONS_ACCOUNT: &str = "pollinations-token";
 
-pub fn provider_account(provider_id: &str) -> String {
-    format!("ai-provider:{}", provider_id)
+/// 自訂位址寫進帳號名稱，金鑰就只找得到自己的位址。
+/// 資料庫裡的位址不論是還原備份換掉的，還是被人改過，都拿不到給別處用的那組
+pub fn provider_account(provider_id: &str, endpoint: Option<&str>) -> String {
+    match site_of(endpoint) {
+        None => format!("ai-provider:{}", provider_id),
+        Some(site) => format!("ai-provider:{}@{}", provider_id, site),
+    }
 }
 
 pub trait SecretStore: Send + Sync {
@@ -37,7 +41,6 @@ pub trait SecretStore: Send + Sync {
 /// 先把金鑰放進鑰匙圈，再寫資料庫；資料庫寫不進去就把金鑰拿掉。
 ///
 /// 鑰匙圈可能跳出授權視窗，要等使用者回應。那段時間不能佔著資料庫，不然稿子會存不進去。
-/// 不留下金鑰，是因為它可能是要給新位址的，不能讓它被送去還沒改掉的舊位址。
 pub fn keep_key_if_saved<T>(
     store: &dyn SecretStore,
     account: &str,
@@ -199,25 +202,16 @@ fn decode_legacy(stored: &str) -> String {
 /// 取出某個 AI 服務的金鑰。`stored` 是資料庫欄位的內容。
 pub fn provider_key(
     store: &dyn SecretStore,
-    provider_id: &str,
+    account: &str,
     stored: Option<&str>,
 ) -> Result<Option<String>, String> {
     match stored {
         None | Some("") => Ok(None),
-        Some(IN_KEYCHAIN) => store.get(&provider_account(provider_id))?.map(Some).ok_or_else(|| {
+        Some(IN_KEYCHAIN) => store.get(account)?.map(Some).ok_or_else(|| {
             "這台電腦的鑰匙圈裡沒有這組金鑰，請到 AI 設定重新輸入".to_string()
         }),
         Some(legacy) => Ok(Some(decode_legacy(legacy))),
     }
-}
-
-/// 鑰匙圈與資料庫都有金鑰時聽誰的
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Prefer {
-    /// 啟動時：資料庫裡出現明文，代表使用者曾用舊版重新輸入過，那份比較新
-    Database,
-    /// 還原後：備份裡的是舊的，鑰匙圈裡的才是現在用的
-    Keychain,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -226,15 +220,12 @@ pub struct MoveReport {
     pub failed: Vec<String>,
 }
 
-/// 把資料庫裡的明文金鑰搬進鑰匙圈。
+/// 啟動時把資料庫裡的明文金鑰搬進鑰匙圈。
 ///
+/// 鑰匙圈原本就有的會換掉：資料庫裡出現明文，代表使用者曾用舊版重新輸入過，那份比較新。
 /// 每一筆都先寫進鑰匙圈、讀回來確認一樣，才清掉資料庫那份。
 /// 搬不動的留在原地，下次啟動再試，不會讓使用者的金鑰憑空消失。
-pub fn move_plaintext_secrets(
-    conn: &Connection,
-    store: &dyn SecretStore,
-    prefer: Prefer,
-) -> Result<MoveReport, String> {
+pub fn move_plaintext_secrets(conn: &Connection, store: &dyn SecretStore) -> Result<MoveReport, String> {
     let mut report = MoveReport::default();
     let mut erased = 0;
 
@@ -245,11 +236,14 @@ pub fn move_plaintext_secrets(
     conn.pragma_update(None, "secure_delete", "ON")
         .map_err(|e| e.to_string())?;
 
-    for (id, name, stored) in plaintext_provider_keys(conn)? {
+    for ProviderSecret { id, name, stored, account } in provider_secrets(conn)? {
+        if stored == IN_KEYCHAIN {
+            continue;
+        }
         let key = decode_legacy(&stored);
         let marker = if key.is_empty() { None } else { Some(IN_KEYCHAIN) };
         if marker.is_some() {
-            if let Err(e) = put_and_verify(store, &provider_account(&id), &key, prefer) {
+            if let Err(e) = put_and_verify(store, &account, &key) {
                 report.failed.push(format!("{}：{}", name, e));
                 continue;
             }
@@ -270,7 +264,7 @@ pub fn move_plaintext_secrets(
             .map_err(|e| e.to_string())?;
 
         if let Some((id, token)) = plaintext_pollinations_token(conn)? {
-            match put_and_verify(store, POLLINATIONS_ACCOUNT, token.trim(), prefer) {
+            match put_and_verify(store, POLLINATIONS_ACCOUNT, token.trim()) {
                 Ok(()) => {
                     report.moved += 1;
                     erased += conn
@@ -316,80 +310,115 @@ pub fn leave_keys_out_of_copy(copy: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-/// 還原後，備份裡的標記可能指向這台電腦沒有的金鑰。
-/// 把那些改回「沒有設定」，並回傳需要重新輸入的服務名稱。
-pub fn drop_missing_markers(conn: &Connection, store: &dyn SecretStore) -> Result<Vec<String>, String> {
-    let mut missing = Vec::new();
+/// 還原時，備份裡的金鑰處理完的結果
+#[derive(Default)]
+pub struct RestoredKeys {
+    /// 很舊的備份自己帶著的金鑰。資料真的換上去才放進鑰匙圈，還原沒做成就不能動到它
+    carried: Vec<BackupKey>,
+    /// 這台電腦沒有金鑰，要請使用者重新輸入的服務
+    pub to_reenter: Vec<String>,
+    /// 同上，而且連到自訂的位址。備份可能被人改過，要先請使用者確認位址
+    pub to_check: Vec<String>,
+}
 
-    let marked: Vec<(String, String)> = query_all(
-        conn,
-        "SELECT id, name FROM ai_providers WHERE api_key_encrypted = ?1 ORDER BY created_at",
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    for (id, name) in marked {
-        if store.get(&provider_account(&id))?.is_none() {
-            conn.execute("UPDATE ai_providers SET api_key_encrypted = NULL WHERE id = ?1", [&id])
-                .map_err(|e| e.to_string())?;
-            missing.push(name);
+struct BackupKey {
+    /// 空的是 Pollinations
+    provider_id: Option<String>,
+    name: String,
+    account: String,
+    is_custom: bool,
+    /// 舊版的備份才有，空的代表只有標記
+    plaintext: Option<String>,
+}
+
+/// 換上去之前先把備份裡的金鑰處理好：明文全部拿掉，標記只留給這台電腦真的有金鑰的服務。
+///
+/// 鑰匙圈裡的金鑰只給原本的位址，備份裡的位址不同就會找不到，等於沒有。
+pub fn settle_backup_keys(backup: &Connection, store: &dyn SecretStore) -> Result<RestoredKeys, String> {
+    let mut keys = RestoredKeys::default();
+    let providers = provider_secrets(backup)?;
+    let token = plaintext_pollinations_token(backup)?;
+    leave_keys_out_of_copy(backup)?;
+
+    for ProviderSecret { id, name, stored, account } in providers {
+        let plaintext = (stored != IN_KEYCHAIN).then(|| decode_legacy(&stored));
+        let is_custom = account != provider_account(&id, None);
+        let key = BackupKey { provider_id: Some(id), name, account, is_custom, plaintext };
+        if key.plaintext.as_deref() == Some("") {
+            forget_key(backup, &key)?;
+        } else {
+            keys.settle(backup, store, key)?;
+        }
+    }
+    let has_token: bool = backup
+        .query_row("SELECT EXISTS (SELECT 1 FROM pollinations_tokens)", [], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    if has_token {
+        let key = BackupKey {
+            provider_id: None,
+            name: "Pollinations".to_string(),
+            account: POLLINATIONS_ACCOUNT.to_string(),
+            is_custom: false,
+            plaintext: token.map(|(_, token)| token.trim().to_string()),
+        };
+        keys.settle(backup, store, key)?;
+    }
+    Ok(keys)
+}
+
+/// 資料庫不再說有這組金鑰
+fn forget_key(conn: &Connection, key: &BackupKey) -> Result<(), String> {
+    match &key.provider_id {
+        Some(id) => conn.execute("UPDATE ai_providers SET api_key_encrypted = NULL WHERE id = ?1", [id]),
+        None => conn.execute("DELETE FROM pollinations_tokens", []),
+    }
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+impl RestoredKeys {
+    fn settle(&mut self, backup: &Connection, store: &dyn SecretStore, key: BackupKey) -> Result<(), String> {
+        match store.get(&key.account) {
+            // 這台電腦現在用的比備份裡的新
+            Ok(Some(_)) => Ok(()),
+            _ if key.plaintext.is_some() && !key.is_custom => {
+                self.carried.push(key);
+                Ok(())
+            }
+            Ok(None) => self.ask_again(backup, key),
+            // 現在讀不到（例如使用者按了拒絕）不等於沒有，標記留著
+            Err(e) => {
+                log::warn!("無法確認鑰匙圈裡有沒有金鑰: {}", e);
+                Ok(())
+            }
         }
     }
 
-    let tokens: Vec<i64> = query_all(
-        conn,
-        "SELECT id FROM pollinations_tokens WHERE api_token = ?1",
-        |row| row.get(0),
-    )?;
-    if !tokens.is_empty() && store.get(POLLINATIONS_ACCOUNT)?.is_none() {
-        conn.execute("DELETE FROM pollinations_tokens WHERE api_token = ?1", [IN_KEYCHAIN])
-            .map_err(|e| e.to_string())?;
-        missing.push("Pollinations".to_string());
+    fn ask_again(&mut self, conn: &Connection, key: BackupKey) -> Result<(), String> {
+        forget_key(conn, &key)?;
+        let list = if key.is_custom { &mut self.to_check } else { &mut self.to_reenter };
+        list.push(key.name);
+        Ok(())
     }
-    Ok(missing)
-}
 
-/// 每個服務目前的位址，還原前先記下來
-pub fn service_addresses(conn: &Connection) -> Result<HashMap<String, String>, String> {
-    conn.prepare("SELECT id, endpoint FROM ai_providers WHERE endpoint IS NOT NULL AND api_key_encrypted IS NOT NULL")
-        .and_then(|mut stmt| stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect())
-        .map_err(|e| format!("無法讀取服務位址: {}", e))
-}
-
-/// 金鑰只跟著原本的位址，和在設定頁改位址的規則一樣。備份裡的位址和還原前不同就不沿用，
-/// 不論是備份被人改過，或是還原前用自訂位址、備份裡用官方位址。
-/// 還原前的位址讀不到時當成官方的：備份也是官方位址才沿用。
-pub fn withhold_keys_from_new_addresses(
-    conn: &Connection,
-    before: &HashMap<String, String>,
-) -> Result<Vec<String>, String> {
-    let marked: Vec<(String, String, Option<String>)> = query_all(
-        conn,
-        "SELECT id, name, endpoint FROM ai_providers WHERE api_key_encrypted = ?1 ORDER BY created_at",
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
-    fn custom(address: Option<&str>) -> Option<&str> {
-        address.filter(|text| !text.trim().is_empty())
-    }
-    let mut withheld = Vec::new();
-    for (id, name, endpoint) in marked {
-        let known = before.get(&id).map(String::as_str);
-        if !same_origin(custom(known), custom(endpoint.as_deref())) {
-            conn.execute("UPDATE ai_providers SET api_key_encrypted = NULL WHERE id = ?1", [&id])
-                .map_err(|e| e.to_string())?;
-            withheld.push(name);
+    /// 資料換上去之後，把備份自己帶著的金鑰放進鑰匙圈。放不進去的請使用者重新輸入，不留在資料庫裡
+    pub fn put_away(&mut self, live: &Connection, store: &dyn SecretStore) {
+        for key in std::mem::take(&mut self.carried) {
+            let secret = key.plaintext.as_deref().unwrap_or_default();
+            let stored = store.get(&key.account).and_then(|current| match current {
+                Some(_) => Ok(()),
+                None => put_and_verify(store, &key.account, secret),
+            });
+            let Err(e) = stored else { continue };
+            log::warn!("備份裡的金鑰放不進鑰匙圈: {}", e);
+            if let Err(e) = self.ask_again(live, key) {
+                log::error!("沒有金鑰的服務還標記成有: {}", e);
+            }
         }
     }
-    Ok(withheld)
 }
 
-fn put_and_verify(
-    store: &dyn SecretStore,
-    account: &str,
-    secret: &str,
-    prefer: Prefer,
-) -> Result<(), String> {
-    if prefer == Prefer::Keychain && store.get(account)?.is_some() {
-        return Ok(());
-    }
+fn put_and_verify(store: &dyn SecretStore, account: &str, secret: &str) -> Result<(), String> {
     store.set(account, secret)?;
     if store.get(account)?.as_deref() == Some(secret) {
         Ok(())
@@ -418,20 +447,35 @@ fn has_table(conn: &Connection, name: &str) -> Result<bool, String> {
     .map_err(|e| e.to_string())
 }
 
-fn plaintext_provider_keys(conn: &Connection) -> Result<Vec<(String, String, String)>, String> {
-    query_all(
-        conn,
-        "SELECT id, name, api_key_encrypted FROM ai_providers
-         WHERE api_key_encrypted IS NOT NULL AND api_key_encrypted <> ?1",
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+/// 資料庫裡說有金鑰的服務。`stored` 是標記，或舊版留下的明文
+struct ProviderSecret {
+    id: String,
+    name: String,
+    stored: String,
+    account: String,
+}
+
+fn provider_secrets(conn: &Connection) -> Result<Vec<ProviderSecret>, String> {
+    conn.prepare(
+        "SELECT id, name, api_key_encrypted, endpoint FROM ai_providers
+         WHERE api_key_encrypted IS NOT NULL ORDER BY created_at",
     )
+    .and_then(|mut stmt| {
+        stmt.query_map([], |row| {
+            let (id, endpoint): (String, Option<String>) = (row.get(0)?, row.get(3)?);
+            let account = provider_account(&id, endpoint.as_deref());
+            Ok(ProviderSecret { id, name: row.get(1)?, stored: row.get(2)?, account })
+        })?
+        .collect()
+    })
+    .map_err(|e| format!("無法讀取金鑰設定: {}", e))
 }
 
 fn plaintext_pollinations_token(conn: &Connection) -> Result<Option<(i64, String)>, String> {
     query_all(
         conn,
         "SELECT id, api_token FROM pollinations_tokens
-         WHERE api_token <> ?1 ORDER BY updated_at DESC LIMIT 1",
+         WHERE api_token <> ?1 AND is_active IS NOT FALSE ORDER BY updated_at DESC LIMIT 1",
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .map(|rows| rows.into_iter().next())
@@ -597,7 +641,7 @@ mod tests {
         assert!(files_contain(dir.path(), TOKEN));
 
         let store = MemoryStore::default();
-        let report = move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap();
+        let report = move_plaintext_secrets(&conn, &store).unwrap();
 
         assert_eq!(report, MoveReport { moved: 2, failed: vec![] });
         assert_eq!(store.get("ai-provider:a").unwrap().as_deref(), Some(KEY));
@@ -606,7 +650,7 @@ mod tests {
             assert!(!files_contain(dir.path(), &secret), "檔案裡還有 {}", secret);
         }
 
-        let key = provider_key(&store, "a", stored(&conn, "a").as_deref()).unwrap();
+        let key = provider_key(&store, "ai-provider:a", stored(&conn, "a").as_deref()).unwrap();
         assert_eq!(key.as_deref(), Some(KEY));
     }
 
@@ -625,8 +669,8 @@ mod tests {
             assert!(!files_contain(&copies, &secret), "備份裡還有 {}", secret);
         }
         assert_eq!(decode_legacy(&stored(&conn, "a").unwrap()), KEY, "使用中的資料庫不受影響");
-        let restored = Connection::open(&copy).unwrap();
-        assert_eq!(drop_missing_markers(&restored, &MemoryStore::default()).unwrap().len(), 2);
+        let elsewhere = settle_backup_keys(&Connection::open(&copy).unwrap(), &MemoryStore::default()).unwrap();
+        assert_eq!(elsewhere.to_reenter, ["a", "Pollinations"], "換一台電腦還原時，要知道少了哪幾個");
     }
 
     #[test]
@@ -636,15 +680,15 @@ mod tests {
         let store = MemoryStore::default();
         store.lock_out(true);
 
-        let report = move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap();
+        let report = move_plaintext_secrets(&conn, &store).unwrap();
         assert_eq!(report.moved, 0);
         assert_eq!(report.failed.len(), 2);
         assert!(report.failed.iter().all(|m| !m.contains(KEY) && !m.contains(TOKEN)));
         let kept = stored(&conn, "a");
-        assert_eq!(provider_key(&store, "a", kept.as_deref()).unwrap().as_deref(), Some(KEY));
+        assert_eq!(provider_key(&store, "ai-provider:a", kept.as_deref()).unwrap().as_deref(), Some(KEY));
 
         store.lock_out(false);
-        assert_eq!(move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap().moved, 2);
+        assert_eq!(move_plaintext_secrets(&conn, &store).unwrap().moved, 2);
         assert_eq!(stored(&conn, "a").as_deref(), Some(IN_KEYCHAIN));
     }
 
@@ -656,7 +700,7 @@ mod tests {
         let store = MemoryStore::default();
         store.garble();
 
-        let report = move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap();
+        let report = move_plaintext_secrets(&conn, &store).unwrap();
         assert_eq!((report.moved, report.failed.len()), (0, 1));
         assert_eq!(stored(&conn, "a"), Some(STANDARD.encode(KEY)));
     }
@@ -692,7 +736,7 @@ mod tests {
             add(&conn);
             assert!(files_contain(dir.path(), secret), "測試資料要先真的含有 {}", secret);
 
-            let report = move_plaintext_secrets(&conn, &MemoryStore::default(), Prefer::Database).unwrap();
+            let report = move_plaintext_secrets(&conn, &MemoryStore::default()).unwrap();
             assert_eq!(report, MoveReport { moved, failed: vec![] });
             assert!(!files_contain(dir.path(), secret), "檔案裡還有 {}", secret);
         }
@@ -703,7 +747,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         let store = MemoryStore::default();
         assert_eq!(
-            move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap(),
+            move_plaintext_secrets(&conn, &store).unwrap(),
             MoveReport::default(),
             "全新的資料庫還沒有這些表"
         );
@@ -712,89 +756,174 @@ mod tests {
         add_provider(&conn, "local", None);
         add_provider(&conn, "blank", Some(""));
         add_provider(&conn, "a", Some(&STANDARD.encode(KEY)));
-        assert_eq!(move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap().moved, 1);
+        assert_eq!(move_plaintext_secrets(&conn, &store).unwrap().moved, 1);
         assert_eq!(
-            move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap(),
+            move_plaintext_secrets(&conn, &store).unwrap(),
             MoveReport::default()
         );
         assert_eq!(stored(&conn, "local"), None);
         assert_eq!(stored(&conn, "blank"), None);
-        assert_eq!(provider_key(&store, "local", None).unwrap(), None);
+        assert_eq!(provider_key(&store, "ai-provider:local", None).unwrap(), None);
     }
 
+    /// 使用者曾退回舊版重新輸入過金鑰：資料庫裡的明文比鑰匙圈那組新
     #[test]
-    fn restoring_an_old_backup_keeps_the_current_key() {
+    fn a_key_typed_into_an_older_version_wins_at_startup() {
         let conn = Connection::open_in_memory().unwrap();
         run_migrations(&conn).unwrap();
-        add_provider(&conn, "a", Some(&STANDARD.encode(OLD_KEY)));
+        add_provider(&conn, "a", Some(&STANDARD.encode(KEY)));
         let store = MemoryStore::default();
-        store.set("ai-provider:a", KEY).unwrap();
+        store.set("ai-provider:a", OLD_KEY).unwrap();
 
-        move_plaintext_secrets(&conn, &store, Prefer::Keychain).unwrap();
+        move_plaintext_secrets(&conn, &store).unwrap();
+
         assert_eq!(store.get("ai-provider:a").unwrap().as_deref(), Some(KEY));
-        assert_eq!(stored(&conn, "a").as_deref(), Some(IN_KEYCHAIN));
-
-        conn.execute("UPDATE ai_providers SET api_key_encrypted = ?1", [STANDARD.encode(OLD_KEY)])
-            .unwrap();
-        move_plaintext_secrets(&conn, &store, Prefer::Database).unwrap();
-        assert_eq!(store.get("ai-provider:a").unwrap().as_deref(), Some(OLD_KEY));
     }
 
+    /// 資料庫裡的位址不論怎麼換，都拿不到給別處用的金鑰
     #[test]
-    fn a_tampered_backup_cannot_redirect_a_key() {
+    fn a_key_only_answers_to_its_own_address() {
+        let mine = Some("https://mine.example/v1");
+        // 存金鑰時的位址、資料庫後來寫的位址、拿不拿得到
+        for (saved_for, now, found) in [
+            (None, None, true),
+            (None, Some(" "), true),
+            (mine, Some("https://MINE.example:443/v2"), true),
+            (mine, None, false),
+            (mine, Some(""), false),
+            (None, mine, false),
+            (mine, Some("https://evil.example/v1"), false),
+            (mine, Some("http://mine.example/v1"), false),
+            (mine, Some("https://mine.example:8443/v1"), false),
+            (mine, Some("https://mine.example.evil.example/v1"), false),
+            (None, Some("讀不懂的位址"), false),
+        ] {
+            let store = MemoryStore::default();
+            store.set(&provider_account("a", saved_for), KEY).unwrap();
+            let key = provider_key(&store, &provider_account("a", now), Some(IN_KEYCHAIN));
+            assert_eq!(key.is_ok(), found, "{:?} → {:?}", saved_for, now);
+        }
+    }
+
+    /// 一份備份，每個服務是一種情況。測試時當成還原到這台電腦
+    fn backup_with(services: &[(&str, Option<&str>, Option<&str>)]) -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         run_migrations(&conn).unwrap();
-        let address = |id: &str, endpoint: Option<&str>| {
+        for (id, endpoint, value) in services {
+            let value = value.map(|key| if key == IN_KEYCHAIN { key.to_string() } else { STANDARD.encode(key) });
+            add_provider(&conn, id, value.as_deref());
             conn.execute("UPDATE ai_providers SET endpoint = ?1 WHERE id = ?2", params![endpoint, id]).unwrap();
-        };
+        }
+        conn
+    }
+
+    /// 還原之後每個服務拿到哪組金鑰，拿不到的要說清楚。同一份備份還原幾次都一樣
+    #[test]
+    fn a_restored_service_only_gets_a_key_meant_for_its_address() {
+        const OFFICIAL: Option<&str> = None;
         let mine = Some("https://mine.example/v1");
         let evil = Some("https://evil.example/v1");
-        let key = Some(IN_KEYCHAIN);
-        // 服務、還原前的位址與金鑰、備份裡的位址、金鑰能不能沿用。空的是官方位址
+        let marker = Some(IN_KEYCHAIN);
+        let (keeps, reenter, check) = ("", "重新輸入", "先確認位址");
+        // 服務、鑰匙圈裡那組是給哪個位址的、備份裡的位址、備份裡的金鑰、還原後拿到的、告訴使用者什麼
         let cases = [
-            ("same", mine, key, Some("https://mine.example/v2"), true),
-            ("moved", mine, key, evil, false),
-            ("newly_custom", None, key, mine, false),
-            ("back_to_official", mine, key, None, false),
-            ("blanked", mine, key, Some(" "), false),
-            ("always_official", None, key, None, true),
-            ("official_as_blank", Some(""), key, Some(" "), true),
-            // 上一次還原已經扣下金鑰，但留下了那個位址。同一份備份再還原一次，不能就這樣放行
-            ("restored_twice", evil, None, evil, false),
+            ("same_site", Some(mine), Some("https://mine.example/v2"), marker, Some(KEY), keeps),
+            ("official", Some(OFFICIAL), OFFICIAL, marker, Some(KEY), keeps),
+            ("redirected", Some(mine), evil, marker, None, check),
+            ("newly_custom", Some(OFFICIAL), mine, marker, None, check),
+            ("back_to_official", Some(mine), OFFICIAL, marker, None, reenter),
+            ("other_computer", None, OFFICIAL, marker, None, reenter),
+            ("current_is_newer", Some(OFFICIAL), OFFICIAL, Some(OLD_KEY), Some(KEY), keeps),
+            ("carried", None, OFFICIAL, Some(OLD_KEY), Some(OLD_KEY), keeps),
+            ("carried_to_official", Some(mine), OFFICIAL, Some(OLD_KEY), Some(OLD_KEY), keeps),
+            ("carried_elsewhere", None, evil, Some(OLD_KEY), None, check),
+            ("never_had_one", None, OFFICIAL, None, None, keeps),
+            ("blank", None, OFFICIAL, Some(""), None, keeps),
         ];
-        for (id, before, key, _, _) in cases {
-            add_provider(&conn, id, key);
-            address(id, before);
+        let store = MemoryStore::default();
+        for (id, saved_for, ..) in cases {
+            if let Some(endpoint) = saved_for {
+                store.set(&provider_account(id, endpoint), KEY).unwrap();
+            }
         }
-        let before = service_addresses(&conn).unwrap();
-        for (id, _, _, in_backup, _) in cases {
-            address(id, in_backup);
-            conn.execute("UPDATE ai_providers SET api_key_encrypted = ?1 WHERE id = ?2", params![IN_KEYCHAIN, id]).unwrap();
+        for again in [false, true] {
+            let backup = backup_with(&cases.map(|(id, _, endpoint, value, ..)| (id, endpoint, value)));
+
+            let mut keys = settle_backup_keys(&backup, &store).unwrap();
+            keys.put_away(&backup, &store);
+
+            for (id, _, endpoint, _, expected, told) in cases {
+                let got = provider_key(&store, &provider_account(id, endpoint), stored(&backup, id).as_deref());
+                assert_eq!(got.unwrap().as_deref(), expected, "{}（第二次：{}）", id, again);
+                assert_eq!(keys.to_reenter.iter().any(|name| name == id), told == reenter, "{}", id);
+                assert_eq!(keys.to_check.iter().any(|name| name == id), told == check, "{}", id);
+            }
         }
+        let untouched = store.get(&provider_account("redirected", mine)).unwrap();
+        assert_eq!(untouched.as_deref(), Some(KEY), "選錯備份再還原回來時，原本的金鑰要還在");
+    }
 
-        let withheld = withhold_keys_from_new_addresses(&conn, &before).unwrap();
+    /// 還原沒做成，鑰匙圈就不能多出東西，下次還原別份備份時會用到不對的那組
+    #[test]
+    fn a_backup_that_was_not_restored_leaves_the_keychain_alone() {
+        let backup = backup_with(&[("a", None, Some(OLD_KEY))]);
+        add_token(&backup, "default", TOKEN, true);
+        let store = MemoryStore::default();
 
-        for (id, _, _, _, kept) in cases {
-            assert_eq!(stored(&conn, id).is_some(), kept, "{}", id);
-            assert_eq!(!withheld.iter().any(|name| name == id), kept, "{} 要告訴使用者", id);
+        let mut keys = settle_backup_keys(&backup, &store).unwrap();
+        assert!(store.is_empty());
+
+        keys.put_away(&backup, &store);
+        assert_eq!(store.get("ai-provider:a").unwrap().as_deref(), Some(OLD_KEY));
+        assert_eq!(store.get(POLLINATIONS_ACCOUNT).unwrap().as_deref(), Some(TOKEN));
+    }
+
+    /// 鑰匙圈不能用就明說，不能把舊備份裡的明文留在還原好的資料庫
+    #[test]
+    fn a_restore_never_leaves_plaintext_when_the_keychain_refuses() {
+        let backup = backup_with(&[("carried", None, Some(OLD_KEY)), ("here", None, Some(IN_KEYCHAIN))]);
+        add_token(&backup, "default", TOKEN, true);
+        let store = MemoryStore::default();
+        store.set("ai-provider:here", KEY).unwrap();
+        store.lock_out(true);
+
+        let mut keys = settle_backup_keys(&backup, &store).unwrap();
+        keys.put_away(&backup, &store);
+
+        assert_eq!(keys.to_reenter, ["carried", "Pollinations"]);
+        assert_eq!(stored(&backup, "carried"), None);
+        assert_eq!(backup.query_row("SELECT COUNT(*) FROM pollinations_tokens", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        store.lock_out(false);
+        let key = provider_key(&store, "ai-provider:here", stored(&backup, "here").as_deref()).unwrap();
+        assert_eq!(key.as_deref(), Some(KEY), "暫時讀不到不等於沒有");
+    }
+
+    /// 明文從備份裡拿掉之後，換上去的檔案裡也找不到殘跡
+    #[test]
+    fn a_settled_backup_has_no_trace_of_its_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = old_database(&dir.path().join("backup.db"));
+        assert!(files_contain(dir.path(), &STANDARD.encode(KEY)), "測試資料要先真的含有金鑰");
+
+        settle_backup_keys(&conn, &MemoryStore::default()).unwrap();
+        crate::database::backup::backup_db_file(&dir.path().join("backup.db"), &dir.path().join("restored/live.db")).unwrap();
+
+        for secret in [OLD_KEY, KEY].map(|key| STANDARD.encode(key)).iter().map(String::as_str).chain([TOKEN, REMOVED_TOKEN]) {
+            assert!(!files_contain(&dir.path().join("restored"), secret), "還有 {}", secret);
         }
     }
 
+    /// 停用的 Pollinations 權杖是使用者按過「移除」的，不能因為還原又撿回來用
     #[test]
-    fn markers_without_a_key_on_this_computer_are_reported() {
-        let conn = Connection::open_in_memory().unwrap();
-        run_migrations(&conn).unwrap();
-        add_provider(&conn, "here", Some(IN_KEYCHAIN));
-        add_provider(&conn, "elsewhere", Some(IN_KEYCHAIN));
-        add_token(&conn, "default", IN_KEYCHAIN, true);
+    fn a_removed_token_does_not_come_back() {
+        let backup = backup_with(&[]);
+        add_token(&backup, "earlier", REMOVED_TOKEN, false);
         let store = MemoryStore::default();
-        store.set("ai-provider:here", KEY).unwrap();
 
-        assert!(provider_key(&store, "elsewhere", Some(IN_KEYCHAIN)).unwrap_err().contains("重新輸入"));
-        let missing = drop_missing_markers(&conn, &store).unwrap();
-        assert_eq!(missing, ["elsewhere", "Pollinations"]);
-        assert_eq!(stored(&conn, "here").as_deref(), Some(IN_KEYCHAIN));
-        assert_eq!(stored(&conn, "elsewhere"), None);
+        let mut keys = settle_backup_keys(&backup, &store).unwrap();
+        keys.put_away(&backup, &store);
+
+        assert!(store.is_empty() && keys.to_reenter.is_empty());
     }
 
     #[cfg(target_os = "macos")]
