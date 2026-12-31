@@ -6,7 +6,6 @@ import type {
   Character,
   CreateRelationshipRequest,
   AIGenerationHistory,
-  DatabaseStats,
   DatabaseHealth,
   SaveDialogOptions,
   OpenDialogOptions,
@@ -104,13 +103,9 @@ export interface API {
     /** 執行一次自動備份，回傳備份檔完整路徑；location 留空時落到預設目錄 */
     createAutoBackup: (location?: string, maxFiles?: number) => Promise<string>;
     getDefaultBackupDir: () => Promise<string>;
-    runMaintenance: () => Promise<string>;
-    getStats: () => Promise<DatabaseStats>;
+    /** 回傳收回的位元組數 */
+    runMaintenance: () => Promise<number>;
     healthCheck: () => Promise<DatabaseHealth>;
-    reindex: () => Promise<string>;
-    incrementalVacuum: (pages?: number) => Promise<string>;
-    getWalModeStatus: () => Promise<{ journal_mode: string; is_wal_mode: boolean; synchronous: number; wal_autocheckpoint: number; wal_info: Record<string, unknown>; benefits: Record<string, string[]>; recommendations: string }>;
-    setWalMode: (enable: boolean) => Promise<string>;
   };
 
   // 系統功能

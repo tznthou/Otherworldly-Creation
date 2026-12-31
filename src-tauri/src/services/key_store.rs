@@ -407,7 +407,7 @@ fn scrub_free_space(conn: &Connection) {
     }
 }
 
-fn has_table(conn: &Connection, name: &str) -> Result<bool, String> {
+pub(crate) fn has_table(conn: &Connection, name: &str) -> Result<bool, String> {
     conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
         [name],

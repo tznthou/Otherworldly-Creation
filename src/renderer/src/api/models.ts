@@ -97,36 +97,17 @@ export interface AIGenerationParams {
   seed?: number;
 }
 
-// 設定相關
 // 資料庫相關
-export interface DatabaseStats {
-  projectCount: number;
-  chapterCount: number;
-  characterCount: number;
-  totalSize: number;
-  lastBackup?: string;
-}
-
 export interface DatabaseHealth {
-  isHealthy: boolean;
-  issues: Array<{
-    type: 'integrity' | 'orphan' | 'corruption' | 'constraint' | 'performance';
-    severity: 'low' | 'medium' | 'high' | 'critical';
-    table: string;
-    description: string;
-    suggestion: string;
-    autoFixable: boolean;
-  }>;
-  statistics: {
-    totalProjects: number;
-    totalChapters: number;
-    totalCharacters: number;
-    totalTemplates: number;
-    databaseSize: number;
-    lastVacuum: string | null;
-    fragmentationLevel: number;
-  };
-  timestamp: string;
+  issues: Array<{ description: string; suggestion: string }>;
+  /** 讀不到時是 null，不能當成 0 */
+  projects: number | null;
+  chapters: number | null;
+  characters: number | null;
+  size: number;
+  /** 刪掉的內容還佔著的位元組數，整理之後會收回 */
+  reclaimable: number;
+  path: string;
 }
 
 // 系統相關
