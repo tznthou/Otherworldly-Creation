@@ -155,7 +155,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
       </div>
       
       {/* 統計信息 */}
-      <div className="flex items-center justify-between mt-3 pt-3 border-t border-warm-gold/10/50">
+      <div className="flex items-center justify-between mt-3 pt-3 border-t border-warm-gold/10">
         <div className="flex items-center space-x-4 text-sm text-text-secondary/80">
           <span>總共 {filteredIllustrations.length} 張插畫</span>
           <span>•</span>
