@@ -10,8 +10,7 @@ const KEY: &str = "novel_templates";
 pub async fn get_saved_templates() -> Result<Option<Value>, String> {
     let db = get_db().map_err(|e| e.to_string())?;
     let conn = db.lock().unwrap();
-    let saved = read(&conn).map_err(|e| format!("讀不到之前存的模板: {}", e))?;
-    saved.map(|text| serde_json::from_str(&text).map_err(|e| format!("之前存的模板讀不懂: {}", e))).transpose()
+    read(&conn)
 }
 
 #[tauri::command]
@@ -21,8 +20,13 @@ pub async fn save_templates(templates: Value) -> Result<(), String> {
     write(&conn, &templates).map_err(|e| format!("模板存不進去: {}", e))
 }
 
-fn read(conn: &Connection) -> rusqlite::Result<Option<String>> {
-    conn.query_row("SELECT value FROM settings WHERE key = ?1", [KEY], |row| row.get(0)).optional()
+/// 讀不懂要說出來。當成「沒存過」的話，下一次存就把它們蓋掉了
+fn read(conn: &Connection) -> Result<Option<Value>, String> {
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [KEY], |row| row.get::<_, String>(0))
+        .optional()
+        .map_err(|e| format!("讀不到之前存的模板: {}", e))?
+        .map(|text| serde_json::from_str(&text).map_err(|e| format!("之前存的模板讀不懂: {}", e)))
+        .transpose()
 }
 
 fn write(conn: &Connection, templates: &Value) -> rusqlite::Result<()> {
@@ -49,12 +53,21 @@ mod tests {
         write(&conn, &json!({ "custom": [{ "name": "鯨歌世界" }] })).unwrap();
         write(&conn, &json!({ "custom": [{ "name": "「星」之書" }], "disabled": ["isekai-default"] })).unwrap();
 
-        let saved: Value = serde_json::from_str(&read(&conn).unwrap().unwrap()).unwrap();
-        assert_eq!(saved, json!({ "custom": [{ "name": "「星」之書" }], "disabled": ["isekai-default"] }));
+        let saved = read(&conn).unwrap();
+        assert_eq!(saved, Some(json!({ "custom": [{ "name": "「星」之書" }], "disabled": ["isekai-default"] })));
         let rows: Vec<String> = conn
             .prepare("SELECT key FROM settings ORDER BY key").unwrap()
             .query_map([], |row| row.get(0)).unwrap()
             .map(Result::unwrap).collect();
         assert_eq!(rows, [KEY, "other"]);
+    }
+
+    #[test]
+    fn templates_that_cannot_be_read_are_not_called_empty() {
+        let conn = Connection::open_in_memory().unwrap();
+        assert!(read(&conn).unwrap_err().contains("讀不到"));
+        crate::database::migrations::run_migrations(&conn).unwrap();
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, '{\"custom\":[')", [KEY]).unwrap();
+        assert!(read(&conn).unwrap_err().contains("讀不懂"));
     }
 }
