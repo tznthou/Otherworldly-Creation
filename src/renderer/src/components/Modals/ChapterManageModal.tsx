@@ -69,6 +69,7 @@ const ChapterManageModal: React.FC<ChapterManageModalProps> = ({
     if (!validate()) return;
 
     setIsSubmitting(true);
+    let saved = false;
 
     try {
       await dispatch(updateChapter({
@@ -79,6 +80,7 @@ const ChapterManageModal: React.FC<ChapterManageModalProps> = ({
           status: chapterStatus,
         }),
       })).unwrap();
+      saved = true;
 
       if (chapterOrder !== position) {
         const ids = moveTo(inOrder(allChapters).map(c => c.id), chapter.id, chapterOrder);
@@ -95,9 +97,8 @@ const ChapterManageModal: React.FC<ChapterManageModalProps> = ({
       handleClose();
     } catch (error) {
       log.error('更新章節失敗:', error);
-      setErrors({
-        title: '更新章節失敗，請稍後再試',
-      });
+      const reason = (error as Error)?.message ?? String(error);
+      setErrors({ title: saved ? `名稱和狀態已經存好，順序沒有變動：${reason}` : `沒有存進去：${reason}` });
     } finally {
       setIsSubmitting(false);
     }

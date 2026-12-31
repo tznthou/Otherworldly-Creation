@@ -353,6 +353,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                       className="w-full aspect-video object-cover rounded mb-2"
                       loading="lazy"
                       fallbackIcon="🎨"
+                      draggable={false}
                     />
                     <p className="text-xs text-text-secondary truncate">
                       {image.display_name || image.original_prompt?.slice(0, 50) || `圖片 ${index + 1}`}

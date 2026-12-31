@@ -113,6 +113,40 @@ describe('拖曳調整章節順序', () => {
   });
 });
 
+describe('把東西拖到稿子上放開', () => {
+  const dropOnManuscript = async (carried: Record<string, string>) => {
+    const text = document.querySelector('[data-slate-string]')!;
+    const caret = document.createRange();
+    caret.setStart(text.firstChild!, 2);
+    Object.assign(document, { caretRangeFromPoint: () => caret });
+    const event = createEvent.drop(text, { dataTransfer: { getData: (type: string) => carried[type] ?? '' } });
+    await act(async () => {
+      fireEvent(text, Object.assign(event, { clientX: 1, clientY: 1 }));
+      // 放下之後編輯器隔一下才會取得焦點
+      await new Promise(resolve => setTimeout(resolve, 30));
+    });
+    // 不留到自動存檔才寫，免得寫進下一條測試
+    await act(async () => { fireEvent.click(screen.getByTitle('儲存 (Ctrl+S)')); });
+    return document.querySelector('[data-slate-editor]')!.textContent;
+  };
+  afterEach(() => { Reflect.deleteProperty(document, 'caretRangeFromPoint'); });
+
+  it('章節不會變成稿子裡的一串字', async () => {
+    database(['甲', '乙']);
+    await open();
+    const carried: Record<string, string> = {};
+    fireEvent.dragStart(row('乙'), { dataTransfer: { setData: (type: string, value: string) => { carried[type] = value; } } });
+    expect(Object.keys(carried)).toHaveLength(1);
+    expect(await dropOnManuscript(carried)).toBe('這是第一章的內容。');
+  });
+
+  it('別處的文字照樣拖得進來', async () => {
+    database(['甲', '乙']);
+    await open();
+    expect(await dropOnManuscript({ 'text/plain': '霧' })).toBe('這是霧第一章的內容。');
+  });
+});
+
 describe('第幾章', () => {
   it('照現在的位置算，不看存著的舊編號', async () => {
     database(['丙', '甲'], [3, 1]);
@@ -130,6 +164,31 @@ describe('第幾章', () => {
     fireEvent.click(row('甲'));
     await batch('反轉章節順序');
     expect(screen.getByRole('heading', { name: '第 3 章' })).toBeInTheDocument();
+  });
+
+  it('換順序後，上一章、下一章照新的順序走', async () => {
+    database(['甲', '乙', '丙']);
+    await open();
+    fireEvent.click(row('丙'));
+    await drag('丙', '甲');
+    expect(screen.getByTitle('上一章')).toBeDisabled();
+    fireEvent.click(screen.getByTitle('下一章'));
+    expect(screen.getByRole('heading', { name: '第 2 章' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('下一章'));
+    expect(screen.getByRole('heading', { name: '第 3 章' })).toBeInTheDocument();
+    expect(screen.getByTitle('下一章')).toBeDisabled();
+  });
+
+  it('刪掉正在寫的這章，換到現在的第一章', async () => {
+    database(['甲', '乙', '丙']);
+    await open();
+    await batch('反轉章節順序');
+    fireEvent.click(row('乙'));
+    fireEvent.click(screen.getByRole('button', { name: '「乙」的選單' }));
+    fireEvent.click(screen.getByText('刪除章節'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '刪除' })); });
+    expect(list()).toEqual(['1.丙', '2.甲']);
+    expect(screen.getByRole('heading', { name: '第 1 章' })).toBeInTheDocument();
   });
 
   it('刪掉中間一章再新增，新的排在最後而且不重號', async () => {
@@ -249,6 +308,26 @@ describe('在「管理章節」改順序', () => {
     fireEvent.change(screen.getByPlaceholderText('輸入章節標題'), { target: { value: '序' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '儲存變更' })); });
     expect(calls.map(([name]) => name)).toEqual(['update']);
+  });
+
+  it('名稱存好了、順序沒動，兩件事分開說', async () => {
+    database(['甲', '乙', '丙']);
+    await open();
+    mockTauriCommand('reorder_chapters', () => { throw new Error('磁碟空間不足'); });
+    fireEvent.change(await manage('甲'), { target: { value: '3' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '儲存變更' })); });
+    expect(screen.getByText('名稱和狀態已經存好，順序沒有變動：磁碟空間不足')).toBeInTheDocument();
+    expect(list()).toEqual(['1.甲', '2.乙', '3.丙']);
+  });
+
+  it('名稱沒存進去就說原因，順序也不動', async () => {
+    const calls = database(['甲', '乙', '丙']);
+    await open();
+    mockTauriCommand('update_chapter', () => { throw new Error('資料庫忙碌'); });
+    fireEvent.change(await manage('甲'), { target: { value: '3' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '儲存變更' })); });
+    expect(screen.getByText('沒有存進去：資料庫忙碌')).toBeInTheDocument();
+    expect(reordered(calls)).toEqual([]);
   });
 
   it('名稱還在存的時候換了順序，存好後不會跳回舊位置', async () => {
