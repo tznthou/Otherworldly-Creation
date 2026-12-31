@@ -36,6 +36,7 @@ beforeEach(() => {
   localStorage.setItem('visualCreation_tutorialCompleted', 'true');
   sent = [];
   answer = request => ({ status: 'drawn', illustration: { ...picture(`圖${sent.length}`), original_prompt: request.description } });
+  mockTauriCommand('get_ai_providers', () => ({ success: true, providers: [] }));
   mockTauriCommand('get_characters_by_project_id', () => []);
   mockTauriCommand('get_pollinations_token_info', () => null);
   mockTauriCommand('list_image_models', () => []);
@@ -224,6 +225,16 @@ describe('翻成英文', () => {
     fireEvent.click(screen.getByRole('button', { name: '翻成英文' }));
     await screen.findByText(/還沒有選好寫作用的 AI/);
     expect(description().value).toBe('城堡');
+  });
+
+  it('讀不到 AI 服務清單時說讀不到，不說還沒有選', async () => {
+    mockTauriCommand('get_ai_providers', () => { throw new Error('資料庫忙碌'); });
+    const { store } = await open();
+    await waitFor(() => expect(store.getState().ai.connectionError).not.toBeNull());
+    fireEvent.change(description(), { target: { value: '城堡' } });
+    fireEvent.click(screen.getByRole('button', { name: '翻成英文' }));
+    await screen.findByText(/讀不到 AI 服務清單：資料庫忙碌/);
+    expect(screen.queryByText(/還沒有選好寫作用的 AI/)).toBeNull();
   });
 });
 

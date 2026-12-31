@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../../../../api';
 import { useAppDispatch, useAppSelector } from '../../../../hooks/redux';
+import { useAIConnection } from '../../../../hooks/useAIConnection';
 import { selectModel, selectProvider } from '../../../../store/slices/aiSlice';
 import { openModal } from '../../../../store/slices/uiSlice';
 import { setDescription } from '../../../../store/slices/visualCreationSlice';
@@ -14,6 +15,7 @@ const TranslateDescription: React.FC = () => {
   const description = useAppSelector(state => state.visualCreation.description);
   const provider = useAppSelector(selectProvider);
   const model = useAppSelector(selectModel);
+  const { reason: unreachable } = useAIConnection();
   const [isAsking, setIsAsking] = useState(false);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +64,7 @@ const TranslateDescription: React.FC = () => {
 
       {needsAi && (
         <p role="alert" className="text-sm text-yellow-400">
-          還沒有選好寫作用的 AI 和模型，沒辦法翻譯。
+          {unreachable ?? '還沒有選好寫作用的 AI 和模型'}，沒辦法翻譯。
           <button type="button" onClick={() => dispatch(openModal('aiSettings'))} className="ml-2 underline">前往 AI 設定</button>
         </p>
       )}
