@@ -5,7 +5,7 @@ import { Chapter } from '../../api/models';
 import { deleteProject } from './projectsSlice';
 
 /** 打了但還沒寫進資料庫的稿子。edit 用來分辨「寫完的是不是最新那一版」 */
-export type UnsavedChapters = Record<string, { projectId: string; content: Descendant[]; edit: number }>;
+export type UnsavedChapters = Record<string, { projectId: string; title: string; content: Descendant[]; edit: number }>;
 
 interface ChaptersState {
   chapters: Chapter[];
@@ -106,7 +106,7 @@ const chaptersSlice = createSlice({
       const listed = state.chapters.find(c => c.id === current.id);
       if (listed) Object.assign(listed, { content, wordCount });
       state.edits += 1;
-      state.unsaved[current.id] = { projectId: current.projectId, content, edit: state.edits };
+      state.unsaved[current.id] = { projectId: current.projectId, title: current.title, content, edit: state.edits };
     },
   },
   extraReducers: (builder) => {

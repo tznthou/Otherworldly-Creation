@@ -56,7 +56,8 @@ export function createAppStore(preloadedState?: Record<string, unknown>) {
           },
         },
         thunk: true, // 確保 thunk 中間件被啟用
-      }).concat(chapterSaving),
+        // 放最前面，dispatch 的型別才會先對到它回傳的 Promise
+      }).prepend(chapterSaving),
   });
   keepEditorSettings(store);
   return store;

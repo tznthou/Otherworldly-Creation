@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAppDispatch } from '../../hooks/redux';
+import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
 import api from '../../api';
 import { useRestoreBackup, type BackupMessage } from '../../hooks/useRestoreBackup';
@@ -15,6 +15,8 @@ const BackupManagerModal: React.FC = () => {
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [message, setMessage] = useState<BackupMessage | null>(null);
   const { chosen, isRestoring, result, choose, restore, cancel } = useRestoreBackup(setMessage);
+  const unsaved = useAppSelector(state => state.chapters.unsaved);
+  const unsavedTitles = Object.values(unsaved).map(({ title }) => `〈${title}〉`).join('、');
 
   const handleClose = () => {
     dispatch(closeModal('backupManager'));
@@ -68,7 +70,9 @@ const BackupManagerModal: React.FC = () => {
           <h2 className="text-xl font-serif-tc text-warm-gold">💿 備份還原管理</h2>
           <button
             onClick={handleClose}
-            className="text-gray-400 hover:text-white"
+            disabled={isRestoring}
+            aria-label="關閉視窗"
+            className="text-gray-400 hover:text-white disabled:opacity-50"
           >
             ✕
           </button>
@@ -144,7 +148,8 @@ const BackupManagerModal: React.FC = () => {
         <div className="p-6 border-t border-warm-gold/10 flex justify-end">
           <button
             onClick={handleClose}
-            className="btn-secondary"
+            disabled={isRestoring}
+            className="btn-secondary disabled:opacity-50"
           >
             關閉
           </button>
@@ -154,7 +159,8 @@ const BackupManagerModal: React.FC = () => {
       <ConfirmDialog
         isOpen={chosen !== null}
         title="用備份取代目前的資料"
-        message={`目前所有作品會換成這份備份的內容：${chosen}。還原前會先自動另存一份目前的資料。`}
+        message={`目前所有作品會換成這份備份的內容：${chosen}。還原前會先自動另存一份目前的資料。${unsavedTitles
+          && `但${unsavedTitles}最後寫的字還沒存進去，不在那一份裡，還原後會不見。要留著的話先按「取消」，回到那一章把字複製出來。`}`}
         confirmText="還原"
         onCancel={cancel}
         onConfirm={restore}

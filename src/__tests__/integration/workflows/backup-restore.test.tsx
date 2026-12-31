@@ -1,11 +1,16 @@
 import React from 'react';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
-import { mockTauriCommand } from '../setup';
+import { createMockTauriChapter, mockTauriCommand } from '../setup';
 import { NotificationContainer } from '../../../renderer/src/components/UI/NotificationSystem';
 import DatabaseMaintenance from '../../../renderer/src/pages/DatabaseMaintenance/DatabaseMaintenance';
 import BackupManagerModal from '../../../renderer/src/components/Modals/BackupManagerModal';
 import { api } from '../../../renderer/src/api';
+import { createAppStore } from '../../../renderer/src/store/store';
+import { flushChapters } from '../../../renderer/src/store/chapterSaving';
+import {
+  fetchChaptersByProjectId, setCurrentChapter, updateCurrentChapterContent,
+} from '../../../renderer/src/store/slices/chaptersSlice';
 import { open } from '@tauri-apps/plugin-dialog';
 
 jest.mock('@tauri-apps/plugin-dialog', () => ({
@@ -92,6 +97,79 @@ describe('備份還原', () => {
     fireEvent.click(await screen.findByText('還原'));
     await waitFor(() => expect(screen.getByText(/這不是創世紀元的資料庫/)).toBeInTheDocument());
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('還原進行中不能關掉視窗，不然看不到結果，也不會重新載入', async () => {
+    let finish = () => {};
+    mockTauriCommand('restore_database', () => new Promise((_, reject) => {
+      finish = () => reject(new Error('這不是創世紀元的資料庫'));
+    }));
+    renderWithProviders(<BackupManagerModal />);
+    const closing = () => [screen.getByRole('button', { name: '關閉' }), screen.getByRole('button', { name: '關閉視窗' })];
+    closing().forEach(button => expect(button).toBeEnabled());
+
+    fireEvent.click(screen.getByText('選擇備份檔案'));
+    fireEvent.click(await screen.findByText('還原'));
+    await screen.findByText('還原中...');
+    closing().forEach(button => expect(button).toBeDisabled());
+
+    finish();
+    await screen.findByText(/這不是創世紀元的資料庫/);
+    closing().forEach(button => expect(button).toBeEnabled());
+  });
+
+  /** 〈燈塔〉最後寫的字存不進去，〈退潮〉存好了 */
+  const withUnsavedChapter = async () => {
+    mockTauriCommand('get_chapters_by_project_id', () => [
+      createMockTauriChapter({ id: 'c1', project_id: 'p1', title: '燈塔' }),
+      createMockTauriChapter({ id: 'c2', project_id: 'p1', title: '退潮' }),
+    ]);
+    mockTauriCommand('update_chapter', args => {
+      if ((args?.chapter as { id: string }).id === 'c1') throw new Error('存放作品的檔案已經損壞');
+    });
+    const store = createAppStore();
+    await store.dispatch(fetchChaptersByProjectId('p1'));
+    for (const written of store.getState().chapters.chapters) {
+      store.dispatch(setCurrentChapter(written));
+      store.dispatch(updateCurrentChapterContent([{ type: 'paragraph', children: [{ text: '最後寫的' }] }]));
+    }
+    await store.dispatch(flushChapters());
+    return store;
+  };
+
+  it.each([
+    ['備份視窗', <BackupManagerModal />, '選擇備份檔案', '還原'],
+    ['維護頁', <DatabaseMaintenance />, '匯入備份', '匯入'],
+  ])('從%s還原之後，存不進去的舊稿不會寫進剛還原的作品', async (_, entry, chooseFile, confirm) => {
+    (open as jest.Mock).mockResolvedValue(BACKUP);
+    const store = await withUnsavedChapter();
+    renderWithProviders(entry, { store });
+    fireEvent.click(await screen.findByText(chooseFile));
+    fireEvent.click(await screen.findByText(confirm));
+    await screen.findByRole('alertdialog', { name: '還原完成' });
+
+    const written: unknown[] = [];
+    mockTauriCommand('update_chapter', args => { written.push(args?.chapter); });
+    await store.dispatch(flushChapters());
+    expect(written).toEqual([]);
+  });
+
+  it('有稿子還沒存進去時，確認之前先點名是哪一章', async () => {
+    const store = await withUnsavedChapter();
+    renderWithProviders(<BackupManagerModal />, { store });
+    fireEvent.click(screen.getByText('選擇備份檔案'));
+    const warning = await screen.findByText(/還沒存進去/);
+    expect(warning).toHaveTextContent('〈燈塔〉');
+    expect(warning).toHaveTextContent('還原後會不見');
+    expect(warning).not.toHaveTextContent('退潮');
+    expect(restored).toEqual([]);
+  });
+
+  it('稿子都存好了就不提', async () => {
+    renderWithProviders(<BackupManagerModal />);
+    fireEvent.click(screen.getByText('選擇備份檔案'));
+    await screen.findByText('用備份取代目前的資料');
+    expect(screen.queryByText(/還沒存進去/)).not.toBeInTheDocument();
   });
 
   it('還原完成後按下重新載入，頁面真的會重新載入', async () => {

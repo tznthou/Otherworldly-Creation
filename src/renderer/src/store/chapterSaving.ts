@@ -1,4 +1,6 @@
 import { createAction, type Middleware } from '@reduxjs/toolkit';
+import { api } from '../api';
+import type { RestoreResult } from '../api/models';
 import { saveChapterContent, updateCurrentChapterContent, type UnsavedChapters } from './slices/chaptersSlice';
 import { addNotification } from './slices/notificationSlice';
 
@@ -9,7 +11,16 @@ const RETRY = 5000;
 /** 立刻把還沒存的稿子寫進去；全部寫成功才回 true */
 export const flushChapters = createAction('chapters/flush');
 
-type FlushDispatch = { (action: ReturnType<typeof flushChapters>): Promise<boolean> };
+/**
+ * 從備份還原。手上沒存進去的是還原前的稿子，之後再寫進去會蓋掉剛還原的內容，
+ * 所以從這裡開始不再存稿，還原失敗才繼續。
+ */
+export const restoreLibrary = createAction<string>('library/restore');
+
+type SavingDispatch = {
+  (action: ReturnType<typeof flushChapters>): Promise<boolean>;
+  (action: ReturnType<typeof restoreLibrary>): Promise<RestoreResult>;
+};
 type StateWithChapters = { chapters: { unsaved: UnsavedChapters; saveError: string | null } };
 
 /**
@@ -17,14 +28,15 @@ type StateWithChapters = { chapters: { unsaved: UnsavedChapters; saveError: stri
  *
  * 一次只送一筆：後端的指令是平行執行的，同時送兩筆，舊的那筆可能後寫完。
  */
-export const chapterSaving: Middleware<FlushDispatch, StateWithChapters> = api => {
+export const chapterSaving: Middleware<SavingDispatch, StateWithChapters> = store => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let waitingSince: number | undefined;
   let writing: Promise<boolean> = Promise.resolve(true);
   let warned = false;
+  let replaced = false;
 
-  const chapters = () => api.getState().chapters;
-  const dispatch = api.dispatch as (action: unknown) => Promise<unknown>;
+  const chapters = () => store.getState().chapters;
+  const dispatch = store.dispatch as (action: unknown) => Promise<unknown>;
 
   const writeAll = async () => {
     for (const [id, { content, edit }] of Object.entries(chapters().unsaved)) {
@@ -46,6 +58,7 @@ export const chapterSaving: Middleware<FlushDispatch, StateWithChapters> = api =
     clearTimeout(timer);
     timer = undefined;
     waitingSince = undefined;
+    if (replaced) return Promise.resolve(true);
     writing = writing.then(writeAll).then(saved => {
       if (!saved && timer === undefined) timer = setTimeout(save, RETRY);
       return saved;
@@ -59,9 +72,22 @@ export const chapterSaving: Middleware<FlushDispatch, StateWithChapters> = api =
     timer = setTimeout(save, Math.max(0, Math.min(PAUSE, waitingSince + LONGEST_WAIT - Date.now())));
   };
 
+  const restore = async (path: string) => {
+    await save();
+    replaced = true;
+    try {
+      return await api.database.restore(path);
+    } catch (error) {
+      replaced = false;
+      void save();
+      throw error;
+    }
+  };
+
   return next => action => {
     const result = next(action);
     if (updateCurrentChapterContent.match(action)) saveSoon();
+    if (restoreLibrary.match(action)) return restore(action.payload);
     return flushChapters.match(action) ? save() : result;
   };
 };

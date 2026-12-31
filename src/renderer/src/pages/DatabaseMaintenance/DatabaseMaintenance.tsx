@@ -11,6 +11,7 @@ import RestoreCompleteDialog from '../../components/UI/RestoreCompleteDialog';
 import { save, open } from '@tauri-apps/plugin-dialog';
 import { addNotification } from '../../store/slices/notificationSlice';
 import { AppDispatch } from '../../store/store';
+import { restoreLibrary } from '../../store/chapterSaving';
 import api from '../../api';
 import type { RestoreResult } from '../../api/models';
 
@@ -523,7 +524,7 @@ const DatabaseMaintenance: React.FC = () => {
     
     try {
       // 執行資料庫還原操作
-      setRestoreResult(await api.database.restore(confirmImport.filePath));
+      setRestoreResult(await dispatch(restoreLibrary(confirmImport.filePath)));
     } catch (error) {
       log.error('資料庫還原失敗:', error);
       dispatch(addNotification({

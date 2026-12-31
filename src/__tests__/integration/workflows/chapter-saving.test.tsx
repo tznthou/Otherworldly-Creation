@@ -6,7 +6,7 @@ import { createMockTauriChapter, createMockTauriProject, mockTauriCommand } from
 import { renderWithProviders } from '../utils/renderWithProviders';
 import ProjectEditor from '../../../renderer/src/pages/ProjectEditor/ProjectEditor';
 import { createAppStore } from '../../../renderer/src/store/store';
-import { flushChapters } from '../../../renderer/src/store/chapterSaving';
+import { flushChapters, restoreLibrary } from '../../../renderer/src/store/chapterSaving';
 import {
   deleteChapter, fetchChaptersByProjectId, setCurrentChapter, updateChapter, updateCurrentChapterContent,
 } from '../../../renderer/src/store/slices/chaptersSlice';
@@ -189,6 +189,72 @@ describe('稿子存檔', () => {
     await store.dispatch(deleteChapter('c1'));
     await pass(20_000);
     expect(db.writes).toHaveLength(0);
+  });
+});
+
+/** 手上沒存進去的是還原前的稿子。還原之後再寫進去，會蓋掉剛還原的那一章 */
+describe('從備份還原時', () => {
+  const RESULT = { safety_copy: '/backups/before-restore-1.db', can_restore_again: true, keys_to_reenter: [], address_changed: [] };
+  const BACKUP = '/backups/old.db';
+
+  it('還原開始之後，存不進去的舊稿不再重試；還原完關視窗也不寫、不攔', async () => {
+    const db = database();
+    const { store, type } = await openStore({ p1: [chapter('c1', 'p1', '甲')] });
+    db.fail('存放作品的檔案已經損壞');
+    type('甲乙');
+    await pass(600);
+    let finish = () => {};
+    mockTauriCommand('restore_database', () => new Promise(resolve => { finish = () => resolve(RESULT); }));
+    const restoring = store.dispatch(restoreLibrary(BACKUP));
+    await pass(0);
+    const tried = db.writes.length;
+
+    db.fail(null);
+    await pass(20_000);
+    expect(db.writes).toHaveLength(tried);
+
+    finish();
+    await expect(restoring).resolves.toEqual(RESULT);
+    await pass(20_000);
+    await expect(store.dispatch(flushChapters())).resolves.toBe(true);
+    expect(db.writes).toHaveLength(tried);
+    expect(db.stored).toEqual({});
+  });
+
+  it('正在寫的那一筆寫完才開始還原，還原前另存的那一份才會有它', async () => {
+    const db = database();
+    const { store, type } = await openStore({ p1: [chapter('c1', 'p1', '甲')] });
+    const release = db.hold();
+    type('甲乙');
+    await pass(600);
+    const restored: unknown[] = [];
+    mockTauriCommand('restore_database', args => { restored.push(args?.path); return RESULT; });
+    const restoring = store.dispatch(restoreLibrary(BACKUP));
+    await pass(1000);
+    expect(restored).toEqual([]);
+
+    release();
+    await pass(0);
+    await restoring;
+    expect(restored).toEqual([BACKUP]);
+    expect(db.stored.c1).toBe(JSON.stringify(text('甲乙')));
+  });
+
+  it('還原失敗就照常存稿，之前存不進去的也會再試', async () => {
+    const db = database();
+    const { store, type } = await openStore({ p1: [chapter('c1', 'p1', '甲')] });
+    db.fail('存放作品的檔案已經損壞');
+    type('甲乙');
+    await pass(600);
+    mockTauriCommand('restore_database', () => {
+      db.fail(null);
+      throw new Error('這個檔案不是創世紀元的備份');
+    });
+
+    await expect(store.dispatch(restoreLibrary(BACKUP))).rejects.toThrow('這個檔案不是創世紀元的備份');
+    await pass(600);
+    expect(db.stored.c1).toBe(JSON.stringify(text('甲乙')));
+    expect(store.getState().chapters.unsaved).toEqual({});
   });
 });
 

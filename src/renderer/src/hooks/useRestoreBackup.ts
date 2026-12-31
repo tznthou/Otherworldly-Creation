@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { useAppDispatch } from './redux';
 import api from '../api';
 import type { RestoreResult } from '../api/models';
 import { SettingsService } from '../services/settingsService';
+import { restoreLibrary } from '../store/chapterSaving';
 import { createLogger } from '../utils/logger';
 
 const log = createLogger('useRestoreBackup');
@@ -19,6 +21,7 @@ const backupFolder = async (): Promise<string | undefined> => {
 
 /** 從備份還原：選檔案、確認、換上去。備份視窗和「打不開作品」的畫面共用 */
 export const useRestoreBackup = (say: (message: BackupMessage | null) => void) => {
+  const dispatch = useAppDispatch();
   const [chosen, setChosen] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
   const [result, setResult] = useState<RestoreResult | null>(null);
@@ -49,7 +52,7 @@ export const useRestoreBackup = (say: (message: BackupMessage | null) => void) =
     setIsRestoring(true);
     say({ type: 'info', text: '正在還原備份...' });
     try {
-      setResult(await api.database.restore(chosen));
+      setResult(await dispatch(restoreLibrary(chosen)));
       say(null);
     } catch (error: unknown) {
       log.error('還原失敗:', error);
