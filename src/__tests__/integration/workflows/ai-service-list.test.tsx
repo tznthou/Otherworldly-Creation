@@ -217,6 +217,36 @@ it('一開始就讀不到清單時說讀不到，不說還沒有設定；再試�
   expect(screen.queryByText(failure)).not.toBeInTheDocument();
 });
 
+it('AI 設定讀不到清單時不說尚未配置，可以重新讀取', async () => {
+  mockTauriCommand('get_ai_providers', () => { throw new Error('資料庫忙碌'); });
+  const store = createAppStore();
+  renderWithProviders(<Layout><div /></Layout>, { store });
+  await act(async () => { store.dispatch(openModal('aiSettings')); });
+  expect(await screen.findByText('讀不到 AI 服務清單：資料庫忙碌')).toBeInTheDocument();
+  expect(screen.queryByText('尚未配置任何 AI 提供者')).not.toBeInTheDocument();
+
+  saved = [service('a', '甲')];
+  mockTauriCommand('get_ai_providers', () => ({ success: true, providers: saved }));
+  fireEvent.click(screen.getByRole('button', { name: '重新讀取' }));
+  expect(await screen.findByRole('heading', { name: '甲' })).toBeInTheDocument();
+});
+
+it('AI 設定裡一個服務都沒有時，可以新增第一個', async () => {
+  await writeWithSettingsOpen();
+  expect(screen.getByText('尚未配置任何 AI 提供者')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '新增第一個提供者' }));
+  expect(await screen.findByPlaceholderText('例如: OpenAI GPT-4')).toBeInTheDocument();
+});
+
+it('使用中的服務連不上時，AI 設定照樣列出每個服務，才改得了', async () => {
+  saved = [service('a', '甲'), service('b', '乙')];
+  mockTauriCommand('get_available_models', () => { throw new Error('連不上伺服器'); });
+  await writeWithSettingsOpen();
+  expect(screen.getAllByText(/連不上伺服器/).length).toBeGreaterThan(0);
+  expect(card('甲')).toBeInTheDocument();
+  expect(card('乙')).toBeInTheDocument();
+});
+
 it('讀不到之後再讀，發現真的沒有服務，就回到還沒有設定', async () => {
   mockTauriCommand('get_ai_providers', () => { throw new Error('資料庫忙碌'); });
   const store = createAppStore();

@@ -8,6 +8,7 @@ import {
 import ConfirmDialog from '../UI/ConfirmDialog';
 import { Icon, type IconName } from '../UI/Icon';
 import { api } from '../../api';
+import { useAIConnection } from '../../hooks/useAIConnection';
 import AIServiceGuide from './AIServiceGuide';
 import { createLogger } from '../../utils/logger';
 import type {
@@ -24,6 +25,7 @@ const log = createLogger('AISettingsModal');
 const AISettingsModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const { currentProviderId, providers } = useAppSelector(state => state.ai);
+  const { reason: listFailure } = useAIConnection();
   const modalRef = useRef<HTMLDivElement>(null);
   
   const [isLoading, setIsLoading] = useState(true);
@@ -606,7 +608,14 @@ const AISettingsModal: React.FC = () => {
                     </button>
                   </div>
 
-                  {providers.length === 0 ? (
+                  {providers.length === 0 && listFailure ? (
+                    <div className="bg-bg-light/50 border border-warm-gold/10 rounded-lg p-6 text-center">
+                      <p className="text-orange-400 break-words">{listFailure}</p>
+                      <button onClick={() => { void refreshProviders(); }} className="btn-secondary mt-4">
+                        重新讀取
+                      </button>
+                    </div>
+                  ) : providers.length === 0 ? (
                     <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg p-6 text-center">
                       <p className="text-gray-300">尚未配置任何 AI 提供者</p>
                       <button
