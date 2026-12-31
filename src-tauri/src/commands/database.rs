@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use super::recovery::restore_unopened;
 use crate::database::backup::{backup_db_file, backup_dir_for_db, create_backup_in_dir, restore_into, PreviousData};
 use crate::database::connection::get_db_path;
+use crate::database::{get_db, init_database};
 use crate::services::key_store::{
     drop_missing_markers, move_plaintext_secrets, service_addresses, system_store,
     withhold_keys_from_new_addresses, Prefer, SecretStore,
@@ -130,7 +131,7 @@ impl RestoreResult {
 }
 
 /// 舊備份可能帶著明文金鑰，還原後立刻搬進鑰匙圈
-pub(super) fn settle_restored_secrets(conn: &rusqlite::Connection, store: &dyn SecretStore) -> Vec<String> {
+fn settle_restored_secrets(conn: &rusqlite::Connection, store: &dyn SecretStore) -> Vec<String> {
     match move_plaintext_secrets(conn, store, Prefer::Keychain) {
         Ok(report) => report
             .failed
@@ -144,14 +145,26 @@ pub(super) fn settle_restored_secrets(conn: &rusqlite::Connection, store: &dyn S
     })
 }
 
+/// 換上去之前先處理備份裡的金鑰，回傳（要重新輸入的、位址不同所以沒沿用的）。
+/// `addresses` 是還原前每個服務的位址
+pub(super) fn settle_backup(
+    backup: &rusqlite::Connection,
+    addresses: &HashMap<String, String>,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let keys_to_reenter = settle_restored_secrets(backup, system_store());
+    Ok((keys_to_reenter, withhold_keys_from_new_addresses(backup, addresses)?))
+}
+
 /// 從備份還原。資料庫開得起來就寫進使用中的連線，打不開就換掉檔案
 #[tauri::command]
 pub async fn restore_database(path: String) -> Result<RestoreResult, String> {
     let db_path = get_db_path().map_err(|e| e.to_string())?;
     let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let Ok(db) = crate::database::get_db() else {
-        return restore_unopened(&db_path, Path::new(&path), &timestamp);
-    };
+    // 沒打開的話先再試一次。原因已經排除，檔案就是好的，不必換掉
+    if let Err(error) = init_database() {
+        return restore_unopened(&error, &db_path, Path::new(&path), &timestamp);
+    }
+    let db = get_db().map_err(|e| e.to_string())?;
     let mut live = db
         .lock()
         .map_err(|_| "資料庫鎖定狀態異常，請重新啟動應用程式".to_string())?;
@@ -161,23 +174,16 @@ pub async fn restore_database(path: String) -> Result<RestoreResult, String> {
         log::warn!("{}", e);
         HashMap::new()
     });
-    let previous = restore_into(
+    let (previous, (keys_to_reenter, address_changed)) = restore_into(
         &mut live,
         &db_path,
         Path::new(&path),
         &backup_dir_for_db(&db_path),
         &timestamp,
+        |backup| settle_backup(backup, &addresses),
     )?;
 
     log::info!("資料庫已從備份還原: {}，還原前的資料在 {}", path, previous.path.display());
-    let keys_to_reenter = settle_restored_secrets(&live, system_store());
-    let address_changed = withhold_keys_from_new_addresses(&live, &addresses).map_err(|e| {
-        format!(
-            "資料已還原，但無法確認備份裡的服務位址。使用 AI 功能之前，請先到 AI 設定檢查每個服務的位址。還原前的資料在 {}。原因：{}",
-            previous.path.display(),
-            e
-        )
-    })?;
     Ok(RestoreResult::new(previous, keys_to_reenter, address_changed))
 }
 

@@ -16,6 +16,8 @@ pub fn init_database() -> Result<()> {
     if DB_INSTANCE.get().is_some() {
         return Ok(());
     }
+    let now = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    backup::keep_leftover_wal(&connection::get_db_path()?, &now).map_err(anyhow::Error::msg)?;
     let db = connection::create_connection()?;
     // 要在留副本之前搬，不然金鑰會跟著副本留下來
     move_secrets_to_keychain(&db);

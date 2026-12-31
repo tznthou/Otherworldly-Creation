@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::{Connection, params};
 
 type Migration = fn(&Connection) -> Result<()>;
@@ -60,7 +60,7 @@ fn apply_pending(conn: &Connection, current_version: i32) -> Result<()> {
         [],
     )?;
     for (version, migrate) in MIGRATIONS.iter().filter(|(v, _)| *v > current_version) {
-        migrate(&tx).map_err(|e| anyhow::anyhow!("升級到版本 {} 失敗: {}", version, e))?;
+        migrate(&tx).with_context(|| format!("升級到版本 {} 失敗", version))?;
         update_version(&tx, *version)?;
     }
     tx.commit()?;

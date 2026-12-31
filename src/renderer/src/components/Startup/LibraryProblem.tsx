@@ -15,13 +15,14 @@ const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => 
   const [isRetrying, setIsRetrying] = useState(false);
   const { chosen, isRestoring, result, choose, restore, cancel } = useRestoreBackup(setMessage);
   const isBusy = isRetrying || isRestoring;
-  const { damaged, reason, detail, path, backup_dir } = problem;
+  const { damaged, in_use, reason, detail, path, backup_dir } = problem;
 
   const retry = async () => {
     setIsRetrying(true);
     setMessage(null);
     await onRetry();
     setIsRetrying(false);
+    setMessage({ type: 'error', text: '又試了一次，還是打不開。' });
   };
 
   const showFile = () => {
@@ -38,7 +39,7 @@ const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => 
         <p className="leading-relaxed text-gray-200">
           {reason}。程式停在這裡，沒有刪除任何東西。
           {damaged
-            ? '請選一份最近的備份還原，壞掉的那份會搬到備份資料夾留著。'
+            ? '請選一份最近的備份還原，壞掉的那份會另外收好，不會刪除。'
             : '處理好之後按「再試一次」。'}
         </p>
 
@@ -58,7 +59,7 @@ const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => 
 
         {damaged && (
           <p className="text-sm leading-relaxed text-gray-300">
-            沒有備份的話，請把這個檔案留著，裡面可能還有救得回來的章節。把它移到別的資料夾再開一次，程式會從空的書庫開始。
+            沒有備份的話，請把這個檔案留著，裡面可能還有救得回來的章節。把它和旁邊同名、結尾是 -wal 的檔案（有的話）一起移到別的資料夾，再開一次，程式會從空的書庫開始。
           </p>
         )}
 
@@ -69,13 +70,15 @@ const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => 
         )}
 
         <div className="flex gap-3">
-          <button
-            onClick={choose}
-            disabled={isBusy}
-            className={`${damaged ? 'btn-primary' : 'btn-secondary'} disabled:opacity-50`}
-          >
-            從備份還原
-          </button>
+          {!in_use && (
+            <button
+              onClick={choose}
+              disabled={isBusy}
+              className={`${damaged ? 'btn-primary' : 'btn-secondary'} disabled:opacity-50`}
+            >
+              從備份還原
+            </button>
+          )}
           <button
             onClick={retry}
             disabled={isBusy}
@@ -93,7 +96,7 @@ const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => 
       <ConfirmDialog
         isOpen={chosen !== null}
         title="用備份取代打不開的資料"
-        message={`作品會換成這份備份的內容：${chosen}。打不開的那份會搬到備份資料夾，不會刪除。`}
+        message={`作品會換成這份備份的內容：${chosen}。打不開的那份會另外收好，不會刪除。`}
         confirmText="還原"
         onCancel={cancel}
         onConfirm={restore}

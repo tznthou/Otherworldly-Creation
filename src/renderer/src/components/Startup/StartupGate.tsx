@@ -9,7 +9,7 @@ const StartupGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   const open = useCallback(async () => {
     const problem = await api.database.open().catch((error: Error): DatabaseProblem => (
-      { damaged: false, reason: error.message, detail: '', path: '', backup_dir: '' }
+      { damaged: false, in_use: false, reason: error.message, detail: '', path: '', backup_dir: '' }
     ));
     setState(problem ?? 'ready');
   }, []);

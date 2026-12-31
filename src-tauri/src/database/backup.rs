@@ -146,24 +146,28 @@ pub struct PreviousData {
 
 /// 從備份還原到使用中的連線，回傳還原前的資料存在哪裡
 ///
+/// `settle` 在換上去之前處理備份裡的金鑰與位址，失敗就什麼都不動。
+///
 /// 不直接覆蓋檔案：app 執行中有連線開著這個檔案，換掉底下的檔案會讓
 /// 舊連線的快取寫回新檔，兩份資料混在一起。改成先在暫存目錄把備份檢查完、
 /// 升級到目前的 schema，最後才用 SQLite 的交易一次寫入。
-pub fn restore_into(
+pub fn restore_into<T>(
     live: &mut Connection,
     live_path: &Path,
     source_path: &Path,
     safety_dir: &Path,
     timestamp: &str,
-) -> Result<PreviousData, String> {
+    settle: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<(PreviousData, T), String> {
     let staging = tempfile::tempdir().map_err(|e| format!("無法建立暫存目錄: {}", e))?;
     let staged = open_staged_copy(source_path, live_path, staging.path())?;
+    let settled = settle(&staged)?;
 
     let previous = match create_safety_copy(live_path, safety_dir, "restore", timestamp) {
         Ok(path) => PreviousData { path, can_restore_again: true },
         // 壞掉的資料庫過不了備份的檢查，但那正是最需要還原的時候
         Err(_) if is_damaged(live_path) => PreviousData {
-            path: keep_damaged_copy(live, safety_dir, timestamp)?,
+            path: keep_damaged_copy(live, &originals_dir_for_db(live_path), timestamp)?,
             can_restore_again: false,
         },
         Err(e) => return Err(e),
@@ -180,15 +184,16 @@ pub fn restore_into(
         return Err(format!("還原後的資料有問題，已退回原本的內容: {}", e));
     }
 
-    Ok(previous)
+    Ok((previous, settled))
 }
 
 /// 壞掉的資料庫照原樣抄一份。裡面可能還有救得回來的章節，所以不檢查，也不參加輪替
 fn keep_damaged_copy(live: &Connection, dir: &Path, timestamp: &str) -> Result<PathBuf, String> {
     let dest = dir.join(format!("damaged-{}.db", timestamp));
     let partial = sidecar_path(&dest, &format!(".partial-{}", uuid::Uuid::new_v4()));
-    let result = Connection::open(&partial)
+    let result = fs::create_dir_all(dir)
         .map_err(|e| e.to_string())
+        .and_then(|_| Connection::open(&partial).map_err(|e| e.to_string()))
         .and_then(|mut copy| {
             copy_database(live, &mut copy, -1)?;
             // 壞掉的檔案不能重整空白頁，改成移除金鑰的當下就把原本的位置蓋掉
@@ -209,11 +214,10 @@ fn keep_damaged_copy(live: &Connection, dir: &Path, timestamp: &str) -> Result<P
 
 /// 資料庫打不開時的還原：沒有連線可以寫，只能把檔案換掉
 ///
-/// 打不開的那組檔案整組搬進 `safety_dir`，不刪除。`settle` 在換上去之前處理備份裡的金鑰與位址。
+/// 打不開的那組檔案整組收好，不刪除。`settle` 在換上去之前處理備份裡的金鑰與位址。
 pub fn replace_unopened<T>(
     db_path: &Path,
     source_path: &Path,
-    safety_dir: &Path,
     timestamp: &str,
     settle: impl FnOnce(&Connection) -> Result<T, String>,
 ) -> Result<(PreviousData, T), String> {
@@ -222,7 +226,7 @@ pub fn replace_unopened<T>(
     let settled = settle(&staged)?;
 
     let state = if is_damaged(db_path) { "damaged" } else { "unopened" };
-    let kept = safety_dir.join(format!("{}-{}.db", state, timestamp));
+    let kept = originals_dir_for_db(db_path).join(format!("{}-{}.db", state, timestamp));
     let incoming = sidecar_path(db_path, &format!(".incoming-{}", uuid::Uuid::new_v4()));
     let result = Connection::open(&incoming)
         .map_err(|e| format!("無法寫入還原的資料: {}", e))
@@ -231,7 +235,7 @@ pub fn replace_unopened<T>(
             check_integrity(&fresh)?;
             close_as_single_file(fresh)
         })
-        .and_then(|_| swap_database_files(db_path, &kept, &incoming));
+        .and_then(|_| swap_database_files(db_path, &kept, &incoming, |from, to| fs::rename(from, to)));
     if let Err(e) = result {
         let _ = fs::remove_file(&incoming);
         let _ = remove_wal_sidecars(&incoming);
@@ -240,26 +244,71 @@ pub fn replace_unopened<T>(
     Ok((PreviousData { path: kept, can_restore_again: false }, settled))
 }
 
-/// 附屬檔要跟主檔一起搬走。留在原地的話，SQLite 會把舊內容套到新的主檔上
-fn swap_database_files(db_path: &Path, kept: &Path, incoming: &Path) -> Result<(), String> {
+/// 換掉主檔。主檔從頭到尾都在原處：先留一份，最後才一次蓋過去。
+/// 要是先搬走再放新的，中途被關掉的話，下次會開出空的書庫
+fn swap_database_files(
+    db_path: &Path,
+    kept: &Path,
+    incoming: &Path,
+    replace: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    keep_original(db_path, kept).map_err(|e| format!("還原失敗，原本的檔案沒有變動: {}", e))?;
+
+    // 附屬檔要先搬走。留在原地的話，SQLite 會把舊內容套到新的主檔上
     let mut moved = Vec::new();
-    let mut swap = || {
-        for suffix in ["-journal", "-wal", "-shm", ""] {
+    let swap = || {
+        for suffix in ["-journal", "-wal", "-shm"] {
             let from = sidecar_path(db_path, suffix);
             if from.exists() {
                 move_file_safe(&from, &sidecar_path(kept, suffix)).map_err(|e| e.to_string())?;
                 moved.push(suffix);
             }
         }
-        fs::rename(incoming, db_path).map_err(|e| e.to_string())
+        replace(incoming, db_path).map_err(|e| e.to_string())
     };
     let Err(reason) = swap() else { return Ok(()) };
 
-    for suffix in moved.into_iter().rev() {
-        move_file_safe(&sidecar_path(kept, suffix), &sidecar_path(db_path, suffix))
-            .map_err(|e| format!("還原失敗，原本的資料庫在 {}: {}", kept.display(), e))?;
+    let stuck: Vec<String> = moved
+        .into_iter()
+        .map(|suffix| (sidecar_path(kept, suffix), sidecar_path(db_path, suffix)))
+        .filter(|(away, home)| move_file_safe(away, home).is_err())
+        .map(|(away, _)| away.display().to_string())
+        .collect();
+    if stuck.is_empty() {
+        let _ = fs::remove_file(kept);
+        return Err(format!("還原失敗，原本的檔案沒有變動: {}", reason));
     }
-    Err(format!("還原失敗，原本的檔案沒有變動: {}", reason))
+    Err(format!("還原失敗: {}。最近寫的內容可能在這裡，請不要刪掉: {}", reason, stuck.join("、")))
+}
+
+fn keep_original(db_path: &Path, kept: &Path) -> Result<(), String> {
+    if kept.exists() {
+        return Err(format!("目標位置已有同名檔案: {}", kept.display()));
+    }
+    if let Some(dir) = kept.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    // 同一個磁碟上不必真的抄一份。有些磁碟格式不支援，才照抄
+    fs::hard_link(db_path, kept).or_else(|_| {
+        fs::copy(db_path, kept).map(|_| ()).map_err(|e| {
+            let _ = fs::remove_file(kept);
+            e.to_string()
+        })
+    })
+}
+
+/// 主檔不見、只剩 -wal 時，SQLite 建新檔會把它刪掉。裡面可能有最後寫的幾章，先收起來
+pub fn keep_leftover_wal(db_path: &Path, timestamp: &str) -> Result<(), String> {
+    let wal = sidecar_path(db_path, "-wal");
+    let size = |path: &Path| fs::metadata(path).map_or(0, |file| file.len());
+    if size(db_path) > 0 || size(&wal) == 0 {
+        return Ok(());
+    }
+    let kept = originals_dir_for_db(db_path).join(format!("leftover-{}.db-wal", timestamp));
+    move_file_safe(&wal, &kept)
+        .map_err(|e| format!("存放作品的檔案不見了，旁邊的 {} 又收不起來: {}", wal.display(), e))?;
+    log::warn!("主檔不見了，留下來的 -wal 收在 {}", kept.display());
+    Ok(())
 }
 
 /// 分頁大小不同就不是一對。SQLite 3.54 以前硬讀會把記憶體裡的舊內容當成資料（CVE-2026-119375）
@@ -321,7 +370,7 @@ fn open_staged_copy(source_path: &Path, live_path: &Path, staging: &Path) -> Res
         return Err("這份備份來自較新版本的創世紀元，請先更新程式再還原".to_string());
     }
     migrations::run_migrations(&conn)
-        .map_err(|e| format!("無法把這份舊備份升級到目前的格式: {}", e))?;
+        .map_err(|e| format!("無法把這份舊備份升級到目前的格式: {:#}", e))?;
 
     Ok(conn)
 }
@@ -369,6 +418,11 @@ pub fn backup_dir_for_db(db_path: &Path) -> PathBuf {
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .join("backups")
+}
+
+/// 還原時換下來、有問題的原檔。裡面可能還有金鑰，不和備份放在一起：備份會被整個資料夾複製走
+fn originals_dir_for_db(db_path: &Path) -> PathBuf {
+    db_path.parent().unwrap_or_else(|| Path::new(".")).join("originals")
 }
 
 /// 在指定目錄產生一份備份，並依保留上限刪掉最舊的幾份
@@ -729,7 +783,7 @@ mod backup_tests {
         }
         fn run_at(&mut self, source: &Path, timestamp: &str) -> Result<PreviousData, String> {
             let (live_path, safety) = (self.path("live.db"), self.path("backups"));
-            restore_into(&mut self.live, &live_path, source, &safety, timestamp)
+            restore_into(&mut self.live, &live_path, source, &safety, timestamp, |_| Ok(())).map(|(previous, ())| previous)
         }
         /// 關掉連線、寫壞檔案、再打開，和「上次關閉之後磁碟出錯」一樣
         fn damage(&mut self) {
@@ -739,6 +793,10 @@ mod backup_tests {
         }
         fn kept(&self) -> Vec<String> {
             names_in(&self.path("backups"))
+        }
+        /// 換下來的原檔可能還有金鑰，不能和備份放在一起
+        fn originals(&self) -> Vec<String> {
+            names_in(&self.path("originals"))
         }
     }
 
@@ -1016,7 +1074,9 @@ mod backup_tests {
         let newest: String =
             kept.query_row("SELECT content FROM chapters WHERE id = 'c2'", [], |r| r.get(0)).unwrap();
         assert_eq!(newest, "今天新寫的", "還讀得到的稿子要留著");
-        assert_eq!(t.kept(), ["damaged-20261231-090000.db"], "不能留下半成品");
+        assert_eq!(previous.path, t.path("originals/damaged-20261231-090000.db"));
+        assert_eq!(t.originals(), ["damaged-20261231-090000.db"], "不能留下半成品");
+        assert!(t.kept().is_empty(), "備份資料夾會被整個複製走，壞掉的原檔不能放進去");
 
         for i in 0..SAFETY_KEEP + 2 {
             let healthy = t.run_at(&backup, &format!("2027010{}-000000", i)).unwrap();
@@ -1062,17 +1122,40 @@ mod backup_tests {
         t.damage();
         let before = fs::read(t.path("live.db")).unwrap();
 
-        fs::write(t.path("backups"), "占住備份資料夾的位置").unwrap();
+        fs::write(t.path("originals"), "占住資料夾的位置").unwrap();
         assert!(t.run(&backup).unwrap_err().contains("沒有繼續"));
-        fs::remove_file(t.path("backups")).unwrap();
+        fs::remove_file(t.path("originals")).unwrap();
 
-        fs::create_dir(t.path("backups")).unwrap();
-        fs::write(t.path("backups/damaged-20261230-120000.db"), "上一次留下的").unwrap();
+        fs::create_dir(t.path("originals")).unwrap();
+        fs::write(t.path("originals/damaged-20261230-120000.db"), "上一次留下的").unwrap();
         assert!(t.run(&backup).unwrap_err().contains("沒有繼續"));
 
         assert_eq!(fs::read(t.path("live.db")).unwrap(), before);
-        assert_eq!(t.kept(), ["damaged-20261230-120000.db"]);
-        assert_eq!(fs::read(t.path("backups/damaged-20261230-120000.db")).unwrap(), "上一次留下的".as_bytes());
+        assert_eq!(t.originals(), ["damaged-20261230-120000.db"]);
+        assert_eq!(fs::read(t.path("originals/damaged-20261230-120000.db")).unwrap(), "上一次留下的".as_bytes());
+    }
+
+    /// 備份裡的金鑰或位址處理不了，就不能先把資料換過去
+    #[test]
+    fn the_backup_is_settled_before_the_live_data_changes() {
+        let mut t = Restore::new(&["原稿"]);
+        let backup = good_backup(t.dir.path());
+        let (live_path, safety) = (t.path("live.db"), t.path("backups"));
+
+        let refused = restore_into(&mut t.live, &live_path, &backup, &safety, "20261231-090000", |_| {
+            Err::<(), _>("金鑰處理失敗".to_string())
+        });
+        assert_eq!(refused.unwrap_err(), "金鑰處理失敗");
+        assert_eq!(contents(&t.live), ["原稿"]);
+        assert!(t.kept().is_empty());
+
+        let (_, answer) = restore_into(&mut t.live, &live_path, &backup, &safety, "20261231-090000", |conn| {
+            conn.execute("UPDATE chapters SET content = '處理過的'", []).map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(answer, 1);
+        assert_eq!(contents(&t.live), ["處理過的"]);
+        assert_eq!(contents(&Connection::open(&backup).unwrap()), ["備份裡的第一章"], "使用者的備份檔不能被改到");
     }
 
     /// 鑰匙圈不能用時金鑰會暫時留在資料庫裡。照抄壞掉的檔案時也不能把它帶出去
@@ -1160,21 +1243,21 @@ mod backup_tests {
     #[test]
     fn an_unopenable_database_is_moved_aside_and_replaced() {
         let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let (path, backups) = (unopenable(home.path()), home.path().join("backups"));
+        let (path, originals) = (unopenable(home.path()), home.path().join("originals"));
         let backup = good_backup(elsewhere.path());
         let broken = snapshot(home.path());
 
         let (previous, settled) =
-            replace_unopened(&path, &backup, &backups, "20261231-090000", |conn| Ok(contents(conn))).unwrap();
+            replace_unopened(&path, &backup, "20261231-090000", |conn| Ok(contents(conn))).unwrap();
 
         assert_eq!(settled, ["備份裡的第一章"], "換上去之前就要能處理備份裡的金鑰");
-        assert_eq!(previous.path, backups.join("damaged-20261231-090000.db"));
+        assert_eq!(previous.path, originals.join("damaged-20261231-090000.db"));
         assert!(!previous.can_restore_again);
-        assert_eq!(names_in(home.path()), ["backups", "live.db"], "新的主檔旁邊不能有舊的附屬檔或半成品");
+        assert_eq!(names_in(home.path()), ["live.db", "originals"], "新的主檔旁邊不能有舊的附屬檔或半成品");
         assert_eq!(contents(&Connection::open(&path).unwrap()), ["備份裡的第一章"]);
         let moved = |(name, bytes): (String, Vec<u8>)| (name.replace("live", "damaged-20261231-090000"), bytes);
-        assert_eq!(snapshot(&backups), broken.into_iter().map(moved).collect::<Vec<_>>(), "原本的檔案要一個位元組都不差");
-        assert!(backups.join("damaged-20261231-090000.db-shm").exists());
+        assert_eq!(snapshot(&originals), broken.into_iter().map(moved).collect::<Vec<_>>(), "原本的檔案要一個位元組都不差");
+        assert!(originals.join("damaged-20261231-090000.db-shm").exists());
     }
 
     /// 檔案沒壞卻打不開（例如少了紀錄版本的那張表），檔名不能說它壞了
@@ -1184,14 +1267,8 @@ mod backup_tests {
         let path = home.path().join("live.db");
         Connection::open(&path).unwrap().execute_batch("CREATE TABLE projects (id)").unwrap();
 
-        let (previous, _) = replace_unopened(
-            &path,
-            &good_backup(elsewhere.path()),
-            &home.path().join("backups"),
-            "20261231-090000",
-            |_| Ok(()),
-        )
-        .unwrap();
+        let (previous, _) =
+            replace_unopened(&path, &good_backup(elsewhere.path()), "20261231-090000", |_| Ok(())).unwrap();
 
         assert_eq!(previous.path.file_name().unwrap(), "unopened-20261231-090000.db");
     }
@@ -1200,27 +1277,106 @@ mod backup_tests {
     #[test]
     fn a_failed_replacement_leaves_everything_in_place() {
         let (home, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let (path, backups) = (unopenable(home.path()), home.path().join("backups"));
+        let (path, originals) = (unopenable(home.path()), home.path().join("originals"));
         let backup = good_backup(elsewhere.path());
         let broken = snapshot(home.path());
         let not_a_backup = elsewhere.path().join("photo.db");
         fs::write(&not_a_backup, "照片").unwrap();
         let run = |source: &Path, settle: fn(&Connection) -> Result<(), String>| {
-            replace_unopened(&path, source, &backups, "20261231-090000", settle).map(|_| ()).unwrap_err()
+            replace_unopened(&path, source, "20261231-090000", settle).map(|_| ()).unwrap_err()
         };
 
         assert!(run(&not_a_backup, |_| Ok(())).contains("不是資料庫"));
         assert!(run(&path, |_| Ok(())).contains("正在使用"));
         assert!(run(&elsewhere.path().join("missing.db"), |_| Ok(())).contains("不存在"));
         assert_eq!(run(&backup, |_| Err("金鑰處理失敗".to_string())), "金鑰處理失敗");
-        assert!(!backups.exists(), "還沒真的要換，就不該搬動任何東西");
+        assert!(!originals.exists(), "還沒真的要換，就不該搬動任何東西");
 
-        // 附屬檔搬走之後，主檔的位置被占住：已經搬走的要搬回來
-        fs::create_dir(&backups).unwrap();
-        fs::write(backups.join("damaged-20261231-090000.db"), "上一次留下的").unwrap();
+        // 要留的位置已經有東西：不能蓋過去
+        fs::create_dir(&originals).unwrap();
+        fs::write(originals.join("damaged-20261231-090000.db"), "上一次留下的").unwrap();
         assert!(run(&backup, |_| Ok(())).contains("沒有變動"));
 
         assert_eq!(snapshot(home.path()), broken);
-        assert_eq!(snapshot(&backups), [("damaged-20261231-090000.db".to_string(), "上一次留下的".into())]);
+        assert_eq!(snapshot(&originals), [("damaged-20261231-090000.db".to_string(), "上一次留下的".into())]);
+    }
+
+    /// 換到一半被關掉的話，下次不能開出空的書庫：主檔要一直在原處，直到新的蓋上去
+    #[test]
+    fn the_main_file_stays_put_until_the_new_one_covers_it() {
+        let home = tempfile::tempdir().unwrap();
+        let path = unopenable(home.path());
+        let (incoming, kept) = (home.path().join("incoming.db"), home.path().join("originals/damaged-1.db"));
+        fs::write(&incoming, "新的主檔").unwrap();
+        let before = snapshot(home.path());
+        let main_file = fs::read(&path).unwrap();
+
+        let refused = swap_database_files(&path, &kept, &incoming, |from, to| {
+            assert_eq!((from, to), (incoming.as_path(), path.as_path()));
+            assert_eq!(fs::read(&path).unwrap(), main_file);
+            assert_eq!(fs::read(&kept).unwrap(), main_file);
+            for suffix in ["-journal", "-wal", "-shm"] {
+                assert!(!sidecar_path(&path, suffix).exists(), "{} 還在的話，會被套到新的主檔上", suffix);
+                assert!(sidecar_path(&kept, suffix).exists());
+            }
+            Err(std::io::Error::other("檔案被占用"))
+        })
+        .unwrap_err();
+
+        assert!(refused.contains("沒有變動") && refused.contains("檔案被占用"), "{}", refused);
+        assert_eq!(snapshot(home.path()), before);
+        assert!(names_in(&home.path().join("originals")).is_empty(), "沒換成就不該留下東西");
+    }
+
+    /// 有一個搬不回去，其他的還是要搬，並說清楚剩下的在哪
+    #[test]
+    fn one_file_that_cannot_go_back_does_not_strand_the_others() {
+        let home = tempfile::tempdir().unwrap();
+        let path = unopenable(home.path());
+        let kept = home.path().join("originals/damaged-1.db");
+        let before = snapshot(home.path());
+
+        let refused = swap_database_files(&path, &kept, &home.path().join("incoming.db"), |_, _| {
+            fs::write(sidecar_path(&path, "-shm"), "別的程式剛建立的").unwrap();
+            Err(std::io::Error::other("檔案被占用"))
+        })
+        .unwrap_err();
+
+        assert_eq!(snapshot(home.path()), before, "主檔、-wal、-journal 都要回到原位");
+        assert!(refused.contains("檔案被占用") && !refused.contains("沒有變動"), "{}", refused);
+        assert!(refused.contains(&*sidecar_path(&kept, "-shm").to_string_lossy()), "{}", refused);
+        assert_eq!(names_in(&home.path().join("originals")), ["damaged-1.db", "damaged-1.db-shm"]);
+    }
+
+    /// 只剩 -wal、主檔不見的話，SQLite 建新檔時會順手刪掉它，裡面可能有最後寫的幾章
+    #[test]
+    fn a_wal_without_its_main_file_is_put_away() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("live.db");
+        let wal = sidecar_path(&path, "-wal");
+        let put_away = home.path().join("originals");
+
+        keep_leftover_wal(&path, "1").unwrap();
+        fs::write(&wal, "").unwrap();
+        keep_leftover_wal(&path, "1").unwrap();
+        fs::write(&path, "主檔").unwrap();
+        fs::write(&wal, "正常使用中的").unwrap();
+        keep_leftover_wal(&path, "1").unwrap();
+        assert_eq!(names_in(home.path()), ["live.db", "live.db-wal"], "正常的檔案不能動");
+
+        fs::write(&path, "").unwrap();
+        keep_leftover_wal(&path, "1").unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::write(&wal, "最後寫的幾章").unwrap();
+        keep_leftover_wal(&path, "2").unwrap();
+        assert_eq!(snapshot(&put_away), [
+            ("leftover-1.db-wal".to_string(), "正常使用中的".into()),
+            ("leftover-2.db-wal".to_string(), "最後寫的幾章".into()),
+        ]);
+        assert!(!wal.exists());
+
+        fs::write(&wal, "搬不走").unwrap();
+        assert!(keep_leftover_wal(&path, "2").is_err(), "搬不走就不能往下開，不然會被刪掉");
+        assert!(wal.exists());
     }
 }

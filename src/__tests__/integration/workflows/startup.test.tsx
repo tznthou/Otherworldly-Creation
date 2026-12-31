@@ -9,12 +9,14 @@ import StartupGate from '../../../renderer/src/components/Startup/StartupGate';
 
 const BROKEN = {
   damaged: true,
+  in_use: false,
   reason: '存放作品的檔案已經損壞',
   detail: 'file is not a database',
   path: '/data/genesis-chronicle.db',
   backup_dir: '/data/backups',
 };
 const FULL = { ...BROKEN, damaged: false, reason: '磁碟沒有空間了，請先清出一些空間', detail: 'database or disk is full' };
+const IN_USE = { ...FULL, in_use: true, reason: '另一個程式正在使用這個檔案，請先關掉其他開著的創世紀元', detail: 'database is locked' };
 const BACKUP = '/data/backups/genesis-chronicle-backup-20261230-090000.db';
 
 /** 主程式一掛上就會開始讀寫資料庫 */
@@ -75,7 +77,7 @@ describe('開啟程式', () => {
     expect(screen.getByText(BROKEN.backup_dir)).toBeInTheDocument();
     expect(screen.getByText(/file is not a database/)).toBeInTheDocument();
     expect(screen.getByText(/請選一份最近的備份還原/)).toBeInTheDocument();
-    expect(screen.getByText(/把它移到別的資料夾/)).toBeInTheDocument();
+    expect(screen.getByText(/-wal.*一起移到別的資料夾/)).toBeInTheDocument();
     expect(document.getElementById('loading')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '從備份還原' }));
@@ -141,17 +143,26 @@ describe('開啟程式', () => {
     start();
     expect(await screen.findByText(/磁碟沒有空間了/)).toBeInTheDocument();
     expect(screen.getByText(/處理好之後按「再試一次」/)).toBeInTheDocument();
-    expect(screen.queryByText(/損壞|請選一份最近的備份還原|把它移到別的資料夾/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/損壞|請選一份最近的備份還原|移到別的資料夾|還是打不開/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '再試一次' }));
     await waitFor(() => expect(screen.getByRole('button', { name: '再試一次' })).toBeDisabled());
     expect(screen.getByRole('button', { name: '從備份還原' })).toBeDisabled();
     answer(FULL);
     await waitFor(() => expect(screen.getByRole('button', { name: '再試一次' })).toBeEnabled());
+    expect(screen.getByText(/還是打不開/)).toBeInTheDocument();
     expect(reads).toBe(0);
 
     fireEvent.click(screen.getByRole('button', { name: '再試一次' }));
     expect(await screen.findByText('專案總覽')).toBeInTheDocument();
+  });
+
+  it('只是被別的程式占用時不提供還原，換掉的會是一份好好的作品', async () => {
+    mockTauriCommand('open_database', () => IN_USE);
+    start();
+    expect(await screen.findByText(/另一個程式正在使用這個檔案/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '從備份還原' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '再試一次' })).toBeEnabled();
   });
 
   it('連狀態都問不到時也要說，不能停在開場畫面', async () => {
@@ -161,6 +172,7 @@ describe('開啟程式', () => {
     expect(await screen.findByRole('heading', { name: '打不開你的作品' })).toBeInTheDocument();
     expect(screen.getByText(/程式內部出錯/)).toBeInTheDocument();
     expect(screen.queryByText(/作品存放的檔案|錯誤訊息/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '從備份還原' })).toBeEnabled();
     expect(document.getElementById('loading')).not.toBeInTheDocument();
   });
 

@@ -105,14 +105,15 @@ pub fn run() {
 
       // 打不開也要讓視窗出現：畫面會問 open_database，說明原因並帶使用者從備份還原
       if let Err(e) = database::init_database() {
-        log::error!("資料庫初始化失敗: {}", e);
+        log::error!("資料庫初始化失敗: {:#}", e);
       }
 
-      // 畫面只能讀到插畫與垃圾桶，讀不到電腦上的其他檔案
-      for dir in [utils::app_paths::images_dir(), utils::app_paths::trash_dir()] {
+      // 畫面只能讀到插畫與垃圾桶，讀不到電腦上的其他檔案。資料夾這時還不能用也要先允許，
+      // 使用者排除問題、按「再試一次」之後才看得到圖
+      for dir in utils::app_paths::picture_folders() {
         match dir {
           Ok(dir) => app.asset_protocol_scope().allow_directory(dir, true)?,
-          Err(e) => log::error!("插畫的資料夾不能用，畫面會看不到圖: {}", e),
+          Err(e) => log::error!("找不到插畫的資料夾，畫面會看不到圖: {}", e),
         }
       }
 

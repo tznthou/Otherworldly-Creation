@@ -156,10 +156,12 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
         .unwrap()
         .execute("UPDATE ai_providers SET endpoint = 'https://evil.example/v1' WHERE id = 'kept'", [])
         .unwrap();
-    let restored = block_on(restore_database(tampered.to_string_lossy().into())).unwrap();
-    assert_eq!(restored.address_changed, ["kept"]);
-    let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
-    assert!(!providers.iter().any(|p| p.id == "kept" && p.has_api_key));
+    for again in [false, true] {
+        let restored = block_on(restore_database(tampered.to_string_lossy().into())).unwrap();
+        assert_eq!(restored.address_changed, ["kept"], "第二次：{}", again);
+        let providers = block_on(get_ai_providers()).unwrap().providers.unwrap();
+        assert!(!providers.iter().any(|p| p.id == "kept" && p.has_api_key));
+    }
     assert_eq!(system_store().get(&account).unwrap().as_deref(), Some(KEY));
 
     // 停用的服務不會送出任何內容
@@ -211,6 +213,12 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
         })
         .unwrap();
     assert_eq!((saved.as_str(), position, count), (prompt, 13, 1), "只有真的寫出內容的那次留下紀錄");
+
+    // 自訂位址和備份時一樣，還原之後不用重新輸入金鑰
+    let same_address = data_dir.join("位址沒變的備份.db");
+    block_on(backup_database(same_address.to_string_lossy().into())).unwrap();
+    assert!(block_on(restore_database(same_address.to_string_lossy().into())).unwrap().address_changed.is_empty());
+    assert!(block_on(get_ai_providers()).unwrap().providers.unwrap().iter().any(|p| p.id == writer && p.has_api_key));
 
     // Pollinations token：存、查、用、移除
     block_on(save_pollinations_token(POLLINATIONS_TOKEN.into(), Some("flower".into()))).unwrap();
@@ -324,24 +332,78 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     let _ = std::fs::remove_dir_all(data_dir);
 }
 
-/// 全域連線一個行程只能開一次，「打不開」的情況要在另一個行程裡走
-#[test]
-fn a_library_that_will_not_open_comes_back_from_a_backup() {
-    const INNER_RUN: &str = "GENESIS_TEST_UNOPENABLE_LIBRARY";
+/// 全域連線一個行程只能開一次，每一種「還沒打開」的情況都要在自己的行程裡走。
+/// 回傳資料庫的位置代表現在就在那個行程裡
+fn in_its_own_process(test: &str) -> Option<(PathBuf, PathBuf)> {
+    const INNER_RUN: &str = "GENESIS_TEST_OWN_PROCESS";
     if std::env::var_os(INNER_RUN).is_none() {
         let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "end_to_end_tests::a_library_that_will_not_open_comes_back_from_a_backup"])
+            .args(["--exact", &format!("end_to_end_tests::{}", test)])
             .env(INNER_RUN, "1")
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&run.stdout);
         assert!(run.status.success() && said.contains("1 passed"), "{}", said);
-        return;
+        return None;
     }
-
     let path = app_paths::database_path().unwrap();
     let data_dir = path.parent().unwrap().to_path_buf();
     assert!(data_dir.starts_with(std::env::temp_dir()));
+    Some((path, data_dir))
+}
+
+/// 被別的程式開著的檔案是好的。換掉它，那個程式之後寫的就落在搬走的那一份裡
+#[test]
+fn a_library_in_use_is_not_replaced() {
+    let Some((path, data_dir)) = in_its_own_process("a_library_in_use_is_not_replaced") else { return };
+    leave_previous_version_database();
+    let backup = data_dir.join("舊版備份.db");
+    std::fs::copy(&path, &backup).unwrap();
+    let restore = || block_on(restore_database(backup.to_string_lossy().into()));
+    let other_program = Connection::open(&path).unwrap();
+    other_program.pragma_update(None, "locking_mode", "EXCLUSIVE").unwrap();
+    other_program
+        .execute_batch("BEGIN EXCLUSIVE; UPDATE chapters SET title = '別的程式改的' WHERE id = 'c1'")
+        .unwrap();
+
+    let problem = block_on(open_database()).expect("應該要說打不開");
+    assert!(problem.in_use && !problem.damaged);
+    let refused = restore().unwrap_err();
+    assert!(refused.contains("另一個程式正在使用"), "{}", refused);
+    assert!(!data_dir.join("originals").exists());
+    other_program.execute_batch("COMMIT").unwrap();
+    drop(other_program);
+    assert_eq!(titles_in(&path), ["別的程式改的", "第二章"], "檔案要留在原處");
+
+    // 問題排除之後開得起來，就走會先另存一份、隨時可以反悔的那條路
+    let restored = restore().unwrap();
+    assert!(restored.can_restore_again);
+    assert_eq!(titles(&get_db().unwrap().lock().unwrap()), ["第一章", "第二章"]);
+    assert_eq!(titles_in(Path::new(&restored.safety_copy)), ["別的程式改的", "第二章"]);
+
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+/// 使用者把壞掉的主檔移走、漏了旁邊的 -wal，再打開程式
+#[test]
+fn a_forgotten_wal_is_kept_when_the_library_starts_over() {
+    let Some((path, data_dir)) = in_its_own_process("a_forgotten_wal_is_kept_when_the_library_starts_over") else { return };
+    std::fs::write(format!("{}-wal", path.display()), "最後寫的幾章").unwrap();
+
+    init_database().unwrap();
+
+    assert!(titles(&get_db().unwrap().lock().unwrap()).is_empty());
+    let kept: Vec<_> = std::fs::read_dir(data_dir.join("originals"))
+        .map(|entries| entries.map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).collect())
+        .unwrap_or_default();
+    assert_eq!(kept, ["最後寫的幾章"]);
+
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
+fn a_library_that_will_not_open_comes_back_from_a_backup() {
+    let Some((path, data_dir)) = in_its_own_process("a_library_that_will_not_open_comes_back_from_a_backup") else { return };
 
     // 舊版的備份：金鑰還是明文，其中一個服務連到自訂的位址
     leave_previous_version_database();
@@ -357,7 +419,7 @@ fn a_library_that_will_not_open_comes_back_from_a_backup() {
     // 說得出原因和檔案在哪，而且不會自己換掉任何東西
     assert!(init_database().is_err());
     let problem = block_on(open_database()).expect("應該要說打不開");
-    assert!(problem.damaged);
+    assert!(problem.damaged && !problem.in_use);
     assert!(problem.reason.contains("損壞"));
     assert!(!problem.detail.is_empty());
     assert_eq!(problem.path, path.to_string_lossy());
@@ -374,6 +436,8 @@ fn a_library_that_will_not_open_comes_back_from_a_backup() {
     assert!(block_on(open_database()).is_none());
     assert_eq!(titles(&db.lock().unwrap()), ["第一章", "第二章"]);
     assert_eq!(migrations::get_current_version(&db.lock().unwrap()).unwrap(), migrations::DB_VERSION);
+
+    assert!(backups_starting_with("damaged").is_empty(), "備份資料夾會被整個複製走，壞掉的原檔不能放進去");
 
     // 明文金鑰搬進鑰匙圈；連到自訂位址的那個不沿用，因為看不到原本連去哪
     assert_eq!(system_store().get(&provider_account("kept")).unwrap().as_deref(), Some(KEY));

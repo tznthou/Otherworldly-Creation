@@ -216,6 +216,8 @@ export interface AIModelSearchRequest {
 export interface DatabaseProblem {
   /** 檔案內容壞了，要從備份還原。不是的話，排除原因再試一次就好 */
   damaged: boolean;
+  /** 別的程式正開著它，這時不能換掉檔案 */
+  in_use: boolean;
   reason: string;
   /** 原始的錯誤訊息 */
   detail: string;

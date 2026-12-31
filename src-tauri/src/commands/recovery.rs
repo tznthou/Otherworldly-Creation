@@ -5,16 +5,17 @@ use std::path::Path;
 
 use rusqlite::ErrorCode;
 
-use super::database::{settle_restored_secrets, RestoreResult};
+use super::database::{settle_backup, RestoreResult};
 use crate::database::backup::{backup_dir_for_db, is_damaged, replace_unopened};
 use crate::database::connection::get_db_path;
 use crate::database::init_database;
-use crate::services::key_store::{system_store, withhold_keys_from_new_addresses};
 
 #[derive(Debug, serde::Serialize)]
 pub struct DatabaseProblem {
     /// 檔案內容壞了，要從備份還原。不是的話，排除原因再試一次就好
     pub damaged: bool,
+    /// 別的程式正開著它，這時不能換掉檔案
+    pub in_use: bool,
     pub reason: String,
     /// 原始的錯誤訊息，回報問題時用
     pub detail: String,
@@ -29,9 +30,11 @@ pub async fn open_database() -> Option<DatabaseProblem> {
     let error = init_database().err()?;
     log::error!("打不開資料庫: {:#}", error);
     let path = get_db_path().unwrap_or_default();
-    let damaged = is_damaged(&path);
+    let in_use = is_in_use(&error);
+    let damaged = !in_use && is_damaged(&path);
     Some(DatabaseProblem {
         damaged,
+        in_use,
         reason: if damaged { "存放作品的檔案已經損壞".to_string() } else { explain(&error) },
         detail: format!("{:#}", error),
         backup_dir: backup_dir_for_db(&path).to_string_lossy().to_string(),
@@ -39,9 +42,16 @@ pub async fn open_database() -> Option<DatabaseProblem> {
     })
 }
 
+fn error_code(error: &anyhow::Error) -> Option<ErrorCode> {
+    error.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code)
+}
+
+fn is_in_use(error: &anyhow::Error) -> bool {
+    matches!(error_code(error), Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked))
+}
+
 fn explain(error: &anyhow::Error) -> String {
-    let code = error.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code);
-    match code {
+    match error_code(error) {
         Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
             "另一個程式正在使用這個檔案，請先關掉其他開著的創世紀元".to_string()
         }
@@ -50,21 +60,23 @@ fn explain(error: &anyhow::Error) -> String {
             "程式沒有權限讀寫這個檔案，或它所在的資料夾".to_string()
         }
         Some(ErrorCode::SystemIoFailure) => "讀寫磁碟時出錯，磁碟可能有問題".to_string(),
-        _ => error.to_string(),
+        _ => format!("{:#}", error),
     }
 }
 
-/// 資料庫沒打開時的還原。讀不到原本的服務位址，有自訂位址的一律請使用者重新輸入金鑰
+/// 資料庫沒打開時的還原，`error` 是打不開的原因。讀不到原本的服務位址，有自訂位址的一律請使用者重新輸入金鑰
 pub(super) fn restore_unopened(
+    error: &anyhow::Error,
     db_path: &Path,
     source_path: &Path,
     timestamp: &str,
 ) -> Result<RestoreResult, String> {
+    // 檔案是好的，只是有人開著。換掉的話，那個程式之後寫的會落在搬走的那一份裡
+    if is_in_use(error) {
+        return Err(explain(error));
+    }
     let (previous, (keys_to_reenter, address_changed)) =
-        replace_unopened(db_path, source_path, &backup_dir_for_db(db_path), timestamp, |backup| {
-            let keys_to_reenter = settle_restored_secrets(backup, system_store());
-            Ok((keys_to_reenter, withhold_keys_from_new_addresses(backup, &HashMap::new())?))
-        })?;
+        replace_unopened(db_path, source_path, timestamp, |backup| settle_backup(backup, &HashMap::new()))?;
     log::info!("打不開的資料庫已換成備份的內容，原本的檔案在 {}", previous.path.display());
 
     init_database().map_err(|e| {
@@ -101,6 +113,26 @@ mod tests {
             let reason = explain(&failure(code));
             assert!(reason.contains(expected), "{}: {}", code, reason);
         }
-        assert_eq!(explain(&anyhow::anyhow!("升級到版本 5 失敗: 原因")), "升級到版本 5 失敗: 原因");
+        assert_eq!(explain(&anyhow::anyhow!("原因").context("升級到版本 5 失敗")), "升級到版本 5 失敗: 原因");
+    }
+
+    /// 升級到一半才發現被占用，也是被占用。當成檔案有問題的話，好的檔案會被換掉
+    #[test]
+    fn being_in_use_is_recognised_during_an_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || {
+            let conn = rusqlite::Connection::open(dir.path().join("live.db")).unwrap();
+            conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+            conn
+        };
+        let (conn, other_program) = (open(), open());
+        conn.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE db_version (version INTEGER PRIMARY KEY)").unwrap();
+        other_program.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        let error = crate::database::migrations::run_migrations(&conn).unwrap_err();
+
+        assert!(error.to_string().contains("升級到版本 1 失敗"), "{:#}", error);
+        assert!(is_in_use(&error));
+        assert!(!is_in_use(&anyhow::anyhow!("其他原因").context("升級到版本 5 失敗")));
     }
 }

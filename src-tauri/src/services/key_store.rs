@@ -349,13 +349,14 @@ pub fn drop_missing_markers(conn: &Connection, store: &dyn SecretStore) -> Resul
 
 /// 每個服務目前的位址，還原前先記下來
 pub fn service_addresses(conn: &Connection) -> Result<HashMap<String, String>, String> {
-    conn.prepare("SELECT id, endpoint FROM ai_providers WHERE endpoint IS NOT NULL")
+    conn.prepare("SELECT id, endpoint FROM ai_providers WHERE endpoint IS NOT NULL AND api_key_encrypted IS NOT NULL")
         .and_then(|mut stmt| stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect())
         .map_err(|e| format!("無法讀取服務位址: {}", e))
 }
 
-/// 備份檔可能被別人改過：自訂位址和還原前不同，就不把鑰匙圈裡的金鑰交給它。
-/// 沒有自訂位址的服務只會連官方主機，不受影響。
+/// 金鑰只跟著原本的位址，和在設定頁改位址的規則一樣。備份裡的位址和還原前不同就不沿用，
+/// 不論是備份被人改過，或是還原前用自訂位址、備份裡用官方位址。
+/// 還原前的位址讀不到時當成官方的：備份也是官方位址才沿用。
 pub fn withhold_keys_from_new_addresses(
     conn: &Connection,
     before: &HashMap<String, String>,
@@ -365,13 +366,13 @@ pub fn withhold_keys_from_new_addresses(
         "SELECT id, name, endpoint FROM ai_providers WHERE api_key_encrypted = ?1 ORDER BY created_at",
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
+    fn custom(address: Option<&str>) -> Option<&str> {
+        address.filter(|text| !text.trim().is_empty())
+    }
     let mut withheld = Vec::new();
     for (id, name, endpoint) in marked {
-        let Some(endpoint) = endpoint.filter(|e| !e.trim().is_empty()) else {
-            continue;
-        };
         let known = before.get(&id).map(String::as_str);
-        if known.is_none() || !same_origin(known, Some(&endpoint)) {
+        if !same_origin(custom(known), custom(endpoint.as_deref())) {
             conn.execute("UPDATE ai_providers SET api_key_encrypted = NULL WHERE id = ?1", [&id])
                 .map_err(|e| e.to_string())?;
             withheld.push(name);
@@ -746,22 +747,36 @@ mod tests {
         let address = |id: &str, endpoint: Option<&str>| {
             conn.execute("UPDATE ai_providers SET endpoint = ?1 WHERE id = ?2", params![endpoint, id]).unwrap();
         };
-        for id in ["same", "moved", "unknown", "official", "blank"] {
-            add_provider(&conn, id, Some(IN_KEYCHAIN));
-            address(id, Some("https://mine.example/v1"));
+        let mine = Some("https://mine.example/v1");
+        let evil = Some("https://evil.example/v1");
+        let key = Some(IN_KEYCHAIN);
+        // 服務、還原前的位址與金鑰、備份裡的位址、金鑰能不能沿用。空的是官方位址
+        let cases = [
+            ("same", mine, key, Some("https://mine.example/v2"), true),
+            ("moved", mine, key, evil, false),
+            ("newly_custom", None, key, mine, false),
+            ("back_to_official", mine, key, None, false),
+            ("blanked", mine, key, Some(" "), false),
+            ("always_official", None, key, None, true),
+            ("official_as_blank", Some(""), key, Some(" "), true),
+            // 上一次還原已經扣下金鑰，但留下了那個位址。同一份備份再還原一次，不能就這樣放行
+            ("restored_twice", evil, None, evil, false),
+        ];
+        for (id, before, key, _, _) in cases {
+            add_provider(&conn, id, key);
+            address(id, before);
         }
-        let mut before = service_addresses(&conn).unwrap();
-        before.remove("unknown");
-
-        address("same", Some("https://mine.example/v2"));
-        address("moved", Some("https://evil.example/v1"));
-        address("official", None);
-        address("blank", Some(" "));
+        let before = service_addresses(&conn).unwrap();
+        for (id, _, _, in_backup, _) in cases {
+            address(id, in_backup);
+            conn.execute("UPDATE ai_providers SET api_key_encrypted = ?1 WHERE id = ?2", params![IN_KEYCHAIN, id]).unwrap();
+        }
 
         let withheld = withhold_keys_from_new_addresses(&conn, &before).unwrap();
-        assert_eq!(withheld.len(), 2);
-        for (id, kept) in [("same", true), ("moved", false), ("unknown", false), ("official", true), ("blank", true)] {
+
+        for (id, _, _, _, kept) in cases {
             assert_eq!(stored(&conn, id).is_some(), kept, "{}", id);
+            assert_eq!(!withheld.iter().any(|name| name == id), kept, "{} 要告訴使用者", id);
         }
     }
 
