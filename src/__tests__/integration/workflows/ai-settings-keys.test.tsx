@@ -65,13 +65,39 @@ describe('AI 設定的金鑰', () => {
       request = args?.request;
       return { success: true };
     });
-    await open({ endpoint: 'https://somewhere.example/v1' });
+    // 剛還原完，這台電腦沒有給那個位址的金鑰
+    await open({ endpoint: 'https://somewhere.example/v1', has_api_key: false });
     fireEvent.click(screen.getByText('編輯'));
     fireEvent.change(screen.getByDisplayValue('https://somewhere.example/v1'), { target: { value: '' } });
     expect(screen.getByPlaceholderText('留空就用官方位址')).toHaveValue('');
     fireEvent.click(screen.getByText('更新'));
 
     await waitFor(() => expect(request).toMatchObject({ id: 'p1', endpoint: '' }));
+  });
+
+  it('新增時改選別種服務，前一種填的位址、金鑰、模型都不會留著', async () => {
+    const requests: Record<string, unknown>[] = [];
+    mockTauriCommand('search_ai_models', args => {
+      requests.push(args?.request as Record<string, unknown>);
+      return { success: true, models: [] };
+    });
+    const pick = (type: string) => fireEvent.change(screen.getByRole('combobox'), { target: { value: type } });
+    const type = (placeholder: string, value: string) =>
+      fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+    await open();
+    fireEvent.click(screen.getByText('+ 新增提供者'));
+    type('http://127.0.0.1:11434', 'http://192.168.1.5:11434');
+    type('例如: llama3.2', 'llama3');
+    pick('openai');
+    type('輸入您的 API 金鑰', 'fake-key');
+    fireEvent.click(screen.getByRole('button', { name: /搜尋模型/ }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0]).toEqual({ provider_type: 'openai', api_key: 'fake-key', endpoint: undefined, provider_id: undefined });
+    expect(screen.getByPlaceholderText('例如: gpt-4')).toHaveValue('');
+
+    pick('ollama');
+    pick('openai');
+    expect(screen.getByPlaceholderText('輸入您的 API 金鑰')).toHaveValue('');
   });
 
   it('用官方位址的服務不問位址', async () => {

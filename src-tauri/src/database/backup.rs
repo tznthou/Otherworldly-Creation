@@ -81,12 +81,19 @@ fn looks_like_database(path: &Path) -> bool {
 }
 
 fn write_verified_copy(source: &Connection, partial: &Path) -> Result<(), String> {
-    let mut dest = Connection::open(partial).map_err(|e| format!("無法建立備份檔: {}", e))?;
+    // 目的地可能是網路磁碟或同步資料夾。鑰匙圈壞掉時金鑰會暫時留在資料庫裡，
+    // 所以先在記憶體裡清乾淨才寫過去，不能跟著備份檔離開這台電腦
+    let mut clean = Connection::open_in_memory()
+        // 重整也留在記憶體裡做。這台電腦的磁碟滿了，照樣要能備份到隨身碟
+        .and_then(|conn| conn.pragma_update(None, "temp_store", "MEMORY").map(|_| conn))
+        .map_err(|e| format!("無法準備備份: {}", e))?;
+    copy_database(source, &mut clean, 100)?;
+    check_integrity(&clean).map_err(|e| format!("{}，請從之前的備份還原", e))?;
+    leave_keys_out_of_copy(&clean)?;
 
-    copy_database(source, &mut dest, 100)?;
-    check_integrity(&dest).map_err(|e| format!("{}，請從之前的備份還原", e))?;
-    // 鑰匙圈壞掉時金鑰會暫時留在資料庫裡，但不能跟著備份檔離開這台電腦
-    leave_keys_out_of_copy(&dest)?;
+    let mut dest = Connection::open(partial).map_err(|e| format!("無法建立備份檔: {}", e))?;
+    copy_database(&clean, &mut dest, -1)?;
+    check_integrity(&dest).map_err(|e| format!("寫好的備份檢查沒過，請換個位置再試一次: {}", e))?;
     close_as_single_file(dest)
 }
 
@@ -1209,6 +1216,64 @@ mod backup_tests {
         assert_eq!(contents(&t.live), ["原稿"]);
         assert!(!gone.exists());
         assert_eq!(contents(&Connection::open(t.path("live.db")).unwrap()), ["原稿"]);
+    }
+
+    /// 記憶體裡的資料庫開始有內容之後就不能換頁面大小，和來源不一樣的話會複製不過去
+    #[test]
+    fn a_library_with_another_page_size_can_be_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let (live_path, copy) = (dir.path().join("live.db"), dir.path().join("copy.db"));
+        Connection::open(&live_path).unwrap().execute_batch("PRAGMA page_size = 8192; VACUUM").unwrap();
+        let live = open_app_db(&live_path, &["原稿", &"稿".repeat(4000)]);
+        let page_size: i64 = live.query_row("PRAGMA page_size", [], |row| row.get(0)).unwrap();
+        assert_eq!(page_size, 8192);
+
+        backup_db_file(&live_path, &copy).unwrap();
+
+        assert_eq!(contents(&Connection::open(&copy).unwrap()).len(), 2);
+    }
+
+    /// 目的地可能是網路磁碟或同步資料夾，還沒清掉金鑰的內容連暫存檔都不能寫過去。
+    /// 只在 unix 跑：Windows 上別人正在讀的檔案不一定改得了名字，會干擾備份本身
+    #[cfg(unix)]
+    #[test]
+    fn nothing_uncleaned_is_ever_written_to_the_destination() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (live_path, shared) = (dir.path().join("live.db"), dir.path().join("shared"));
+        let live = open_app_db(&live_path, &["原稿", &"稿".repeat(2_000_000)]);
+        live.execute_batch(
+            "INSERT INTO ai_providers (id, name, provider_type, api_key_encrypted, model)
+             VALUES ('a', 'a', 'openai', 'fake-key-of-a-deleted-service', 'm');
+             DELETE FROM ai_providers;",
+        )
+        .unwrap();
+        live.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        let start_has_key = |path: &Path| {
+            let mut start = Vec::new();
+            fs::File::open(path).is_ok_and(|file| file.take(1 << 20).read_to_end(&mut start).is_ok())
+                && start.windows(29).any(|window| window == b"fake-key-of-a-deleted-service")
+        };
+        assert!(start_has_key(&live_path), "測試資料要先真的留著殘跡");
+
+        let done = AtomicBool::new(false);
+        let seen = std::thread::scope(|scope| {
+            let watching = scope.spawn(|| {
+                let mut seen = 0;
+                while !done.load(Ordering::SeqCst) {
+                    seen += names_in(&shared).iter().filter(|name| start_has_key(&shared.join(name))).count();
+                }
+                seen
+            });
+            let result = backup_db_file(&live_path, &shared.join("backup.db"));
+            done.store(true, Ordering::SeqCst);
+            result.unwrap();
+            watching.join().unwrap()
+        });
+
+        assert_eq!(seen, 0);
+        assert_eq!(contents(&Connection::open(shared.join("backup.db")).unwrap()).len(), 2);
     }
 
     /// 還原途中別的連線寫成功的每一筆，不是在還原前的副本裡，就是在還原後的資料裡

@@ -25,6 +25,9 @@ const ENDPOINT_EXAMPLES: Record<string, string> = {
   openrouter: 'https://openrouter.ai/api/v1',
 };
 
+/** 換了服務種類就不適用的欄位。位址和金鑰留著的話，會把這一家的金鑰送到那一家去 */
+const FILLED_FOR_ONE_TYPE = { endpoint: undefined, api_key: undefined, model: '' };
+
 const AISettingsModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const currentProviderId = useAppSelector(state => state.ai.currentProviderId);
@@ -451,7 +454,7 @@ const AISettingsModal: React.FC = () => {
           <label className="block text-gray-300 mb-2">提供者類型</label>
           <select
             value={formData.provider_type}
-            onChange={(e) => setFormData({ provider_type: e.target.value })}
+            onChange={(e) => setFormData({ provider_type: e.target.value, ...FILLED_FOR_ONE_TYPE })}
             className="w-full bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
             disabled={isEdit} // 編輯時不允許修改類型
           >

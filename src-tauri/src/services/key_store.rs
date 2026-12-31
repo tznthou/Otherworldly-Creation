@@ -316,7 +316,7 @@ pub fn move_plaintext_secrets(conn: &Connection, store: &dyn SecretStore) -> Res
 pub fn leave_keys_out_of_copy(copy: &Connection) -> Result<(), String> {
     replace_keys_with_markers(copy)?;
     // 以前改掉、刪掉的還留在檔案的空白處，重整之後才真的不見
-    copy.execute_batch("VACUUM").map_err(|e| format!("無法從備份移除金鑰: {}", e))
+    copy.execute_batch("VACUUM").map_err(|e| format!("無法整理備份: {}", e))
 }
 
 /// 改成鑰匙圈標記，還原時才知道要請使用者重新輸入哪幾個。原本的位置當場蓋掉，不必重整檔案
