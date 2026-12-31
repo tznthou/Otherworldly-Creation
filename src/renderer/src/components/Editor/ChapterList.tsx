@@ -280,7 +280,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
                         <MenuItem icon="✏️" onClick={() => {
                           renameCancelled.current = false;
                           setRenaming({ id: chapter.id, title: chapter.title });
-                        }}>重命名</MenuItem>
+                        }}>重新命名</MenuItem>
                         <MenuItem icon="⚙️" onClick={() => handleEditChapter(chapter)}>管理章節</MenuItem>
                         <MenuItem icon="📋" onClick={() => navigator.clipboard.writeText(chapter.title)}>複製標題</MenuItem>
                         <MenuItem 

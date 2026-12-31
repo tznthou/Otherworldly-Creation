@@ -144,7 +144,7 @@ export interface API {
   aiHistory: {
     create: (history: Omit<AIGenerationHistory, 'id' | 'createdAt'>) => Promise<AIGenerationHistory>;
     query: (params: AIHistoryQueryParams) => Promise<AIGenerationHistory[]>;
-    markSelected: (historyId: string, projectId: string) => Promise<void>;
+    markSelected: (historyId: string, projectId: string, selected: boolean) => Promise<void>;
     delete: (historyId: string) => Promise<void>;
     cleanup: (projectId: string, keepCount: number) => Promise<number>;
   };

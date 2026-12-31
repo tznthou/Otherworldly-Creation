@@ -807,7 +807,7 @@ const AIWritingPanel: React.FC<AIWritingPanelProps> = ({ projectId, chapterId, e
       {showAIHistory && (
         <div className="mt-4 border-t border-warm-gold/10 pt-4">
           <AIHistoryPanel
-            key={options.at(-1)?.timestamp.getTime() ?? 0}
+            key={`${chapterId} ${options.at(-1)?.timestamp.getTime() ?? 0}`}
             projectId={projectId}
             chapterId={chapterId}
           />

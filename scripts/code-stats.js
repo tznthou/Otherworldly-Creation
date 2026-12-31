@@ -48,7 +48,7 @@ class CodeStatsAnalyzer {
         this.rootDir = process.cwd();
         this.outputDir = path.join(this.rootDir, '.stats');
         this.clocCommand = this.detectClocCommand();
-        this.standardCommand = `${this.clocCommand} . --exclude-dir=node_modules,target,.git --include-lang=TypeScript,Rust,JavaScript`;
+        this.standardCommand = `${this.clocCommand} . --vcs=git --include-lang=TypeScript,Rust,JavaScript`;
         this.timestamp = new Date().toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-');
     }
 

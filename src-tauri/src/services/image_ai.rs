@@ -276,7 +276,7 @@ impl ImageClient {
             send_for_bytes(self.service.name(), self.signed(request), self.key.as_deref(), MAX_ENCODED_BYTES).await?;
         let body = String::from_utf8_lossy(&body);
         let encoded = match self.service {
-            ImageService::Google => google_image(http::parse_json(&body).map_err(|e| anyhow!(e))?)?,
+            ImageService::Google => google_image(http::parse_json(&body).map_err(|e| anyhow!(e))?, self.key.as_deref())?,
             _ => {
                 let reply: ImageReply = http::parse_json(&body).map_err(|e| anyhow!(e))?;
                 reply
@@ -290,7 +290,7 @@ impl ImageClient {
     }
 }
 
-fn google_image(reply: GoogleReply) -> Result<String> {
+fn google_image(reply: GoogleReply, key: Option<&str>) -> Result<String> {
     if let Some(reason) = reply.prompt_feedback.and_then(|feedback| feedback.block_reason) {
         bail!("Google 不願意畫這個內容（{}），請換個描述", reason);
     }
@@ -311,7 +311,7 @@ fn google_image(reply: GoogleReply) -> Result<String> {
     match (said.trim(), ending) {
         ("", Some(reason)) => bail!("Google 沒有畫出圖片（{}）", reason),
         ("", None) => bail!("Google 沒有回傳圖片"),
-        (said, _) => bail!("Google 沒有畫圖，只回了文字：{}", http::error_excerpt(said, None)),
+        (said, _) => bail!("Google 沒有畫圖，只回了文字：{}", http::error_excerpt(said, key)),
     }
 }
 
@@ -428,11 +428,11 @@ mod tests {
         for (body, expected) in [
             (r#"{"promptFeedback":{"blockReason":"SAFETY"}}"#, "SAFETY"),
             (r#"{"candidates":[{"finishReason":"IMAGE_SAFETY"}]}"#, "IMAGE_SAFETY"),
-            (r#"{"candidates":[{"content":{"parts":[{"text":"我只會寫字"}]}}]}"#, "我只會寫字"),
+            (r#"{"candidates":[{"content":{"parts":[{"text":"我只會寫字 KEY"}]}}]}"#, "我只會寫字"),
         ] {
-            let (client, _) = client(ImageService::Google, vec![ok(body)]);
+            let (client, _) = client(ImageService::Google, vec![ok(&body.replace("KEY", KEY))]);
             let error = block_on(client.draw("城", Some("m"), 1)).unwrap_err().to_string();
-            assert!(error.contains(expected), "{}", error);
+            assert!(error.contains(expected) && !error.contains(KEY), "{}", error);
         }
     }
 

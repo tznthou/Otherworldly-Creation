@@ -11,7 +11,10 @@ use serde_json::json;
 use tauri::async_runtime::block_on;
 
 use crate::commands::ai_providers::{ask_ai, create_ai_provider, delete_ai_provider, generate_ai_text, get_ai_providers};
-use crate::commands::chapter::{get_chapter_by_id, get_chapters_by_project_id};
+use crate::commands::chapter::{delete_chapter, get_chapter_by_id, get_chapters_by_project_id, update_chapter};
+use crate::commands::character::{
+    create_character, create_character_relationship, delete_character, get_characters_by_project_id, update_character,
+};
 use crate::commands::database::{backup_database, health_check, restore_database, run_database_maintenance};
 use crate::commands::illustration::history::get_illustration_history;
 use crate::commands::illustration::generate::adopt_illustrations;
@@ -194,8 +197,10 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     let writer = block_on(create_ai_provider(serde_json::from_value(service).unwrap())).unwrap().data.unwrap().id;
     let generate = || block_on(generate_ai_text(serde_json::from_value(write_on(&writer)).unwrap())).unwrap();
     assert_eq!(generate().generated_text.as_deref(), Some("她回過頭。\n\n「走吧。」"));
-    let request = sent.recv().unwrap();
-    let body: serde_json::Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let next_body = || -> serde_json::Value {
+        serde_json::from_str(sent.recv().unwrap().split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    let body = next_body();
     let prompt = body["messages"][1]["content"].as_str().unwrap();
     for part in ["第一本", "很久以前", "城門開了。\n莉亞停下腳步。", "天亮了。", "600 字"] {
         assert!(prompt.contains(part), "缺少 {}\n{}", part, prompt);
@@ -205,6 +210,8 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     let thought_only = generate();
     assert!(!thought_only.success && thought_only.generated_text.is_none() && thought_only.error.is_some());
     assert_eq!(block_on(ask_ai(writer.clone(), "gpt-4o".into(), "分析".into())).unwrap(), "分析結果");
+    next_body();
+    assert_eq!(next_body()["temperature"], 0.3, "分析要照著內容答，不能和續寫一樣自由發揮");
     let (saved, position, count): (String, i64, i64) = db
         .lock()
         .unwrap()
@@ -333,6 +340,25 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert_eq!(block_on(read_image_as_base64("new.jpg".into())).unwrap(), STANDARD.encode(&picture));
     block_on(delete_illustrations(ids(), "permanent".into(), None, None)).unwrap();
     assert!(!shown.exists());
+
+    // 章節與角色：命令真的改到資料庫
+    block_on(update_chapter(serde_json::from_value(json!({ "id": "c2", "title": "第二章改名" })).unwrap())).unwrap();
+    block_on(delete_chapter("c1".into())).unwrap();
+    assert_eq!(titles(&db.lock().unwrap()), ["第二章改名"]);
+    let add = |name: &str| {
+        let person = json!({ "project_id": "p2", "name": name });
+        block_on(create_character(serde_json::from_value(person).unwrap())).unwrap()
+    };
+    let cast = || -> Vec<(String, usize)> {
+        let people = block_on(get_characters_by_project_id("p2".into())).unwrap();
+        people.into_iter().map(|person| (person.character.name, person.relationships.len())).collect()
+    };
+    let (ellen, lia) = (add("艾倫"), add("莉亞"));
+    block_on(create_character_relationship(ellen.clone(), lia.clone(), "青梅竹馬".into(), None)).unwrap();
+    block_on(update_character(serde_json::from_value(json!({ "id": ellen, "name": "艾倫改名" })).unwrap())).unwrap();
+    assert_eq!(cast(), [("艾倫改名".to_string(), 1), ("莉亞".to_string(), 0)]);
+    block_on(delete_character(lia)).unwrap();
+    assert_eq!(cast(), [("艾倫改名".to_string(), 0)]);
 
     drop(db);
     let _ = std::fs::remove_dir_all(data_dir);

@@ -548,8 +548,8 @@ export const tauriAPI: API = {
         createdAt: result.created_at,
       }));
     },
-    markSelected: (historyId, projectId) => 
-      safeInvoke('mark_ai_history_selected', { historyId, projectId }),
+    markSelected: (historyId, projectId, selected) =>
+      safeInvoke('mark_ai_history_selected', { historyId, projectId, selected }),
     delete: (historyId) => 
       safeInvoke('delete_ai_history', { historyId }),
     cleanup: (projectId, keepCount) => 

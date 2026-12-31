@@ -108,6 +108,9 @@ mod tests {
         assert_eq!(full_model_id("gpt-4o"), "openai/gpt-4o");
         assert_eq!(full_model_id("o3-mini"), "openai/o3-mini");
         assert_eq!(full_model_id("claude-sonnet-5-6"), "anthropic/claude-sonnet-5-6");
+        assert_eq!(full_model_id("gemini-2.5-pro"), "google/gemini-2.5-pro");
+        assert_eq!(full_model_id("llama-3.3-70b"), "meta-llama/llama-3.3-70b");
+        assert_eq!(full_model_id("mixtral-8x7b"), "mistralai/mixtral-8x7b");
         assert_eq!(full_model_id("x-ai/grok-4"), "x-ai/grok-4");
         assert_eq!(full_model_id("mystery"), "mystery");
     }

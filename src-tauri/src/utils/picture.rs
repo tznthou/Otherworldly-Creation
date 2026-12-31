@@ -153,11 +153,11 @@ mod tests {
 
     #[test]
     fn half_transparent_colours_are_mixed_with_white_in_jpg() {
-        let pixels = RgbaImage::from_pixel(16, 16, Rgba([200, 0, 100, 51]));
+        let pixels = RgbaImage::from_pixel(16, 16, Rgba([200, 0, 100, 100]));
         let picture = Picture { format: ImageFormat::Png, pixels: DynamicImage::ImageRgba8(pixels) };
         let jpg = picture.convert("jpg", 100).unwrap();
         let mixed = image::load_from_memory(&jpg).unwrap().to_rgb8().get_pixel(8, 8).0;
-        for (channel, expected) in mixed.iter().zip([244i32, 204, 224]) {
+        for (channel, expected) in mixed.iter().zip([233i32, 155, 194]) {
             assert!((i32::from(*channel) - expected).abs() <= 3, "{:?}", mixed);
         }
     }

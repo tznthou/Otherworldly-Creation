@@ -1,7 +1,7 @@
 # 測試指南 - Genesis Chronicle
 
 **建立日期**: 2025-10-11
-**最後校正**: 2026-08-05（jest 基礎設施修復 + 殭屍測試清除）
+**最後校正**: 2026-12-31
 **策略**: 方案 A - 保守派（漸進式改進），TDD 只往前套用
 
 ---
@@ -9,7 +9,7 @@
 ## 📋 測試策略總覽
 
 ### 核心原則
-1. **測試是工具，不是枷鎖** - 測試失敗只警告，不阻止發布
+1. **測試失敗就不發布** - PR 的 CI、`npm run pre-release`、發版的 workflow 都會擋下來
 2. **新功能優先** - 為新功能寫測試，舊程式碼可選
 3. **簡單優先** - 優先寫單元測試，避免複雜的集成測試
 4. **務實主義** - 不追求 100% 覆蓋率，只測關鍵路徑
@@ -17,9 +17,10 @@
    它讓「有測試」變成假象。見下方〈2026-08-05 的清除〉
 
 ### 當前狀態
-- **靜態檢查**: ✅ TypeScript / ESLint / Rust 全過（`src/__tests__` 不在 tsconfig include 內）
-- **動態測試**: 11 passed / 1 skipped，全部真的碰到產品程式碼
-- **Pre-release**: ✅ 測試失敗不阻止發布
+- **靜態檢查**: TypeScript / ESLint / Rust 都在 CI 裡跑，型別檢查包含 `src/__tests__`
+- **前端測試**: 分三組。`unit` 在 `src/renderer` 裡、`integration` 在 `src/__tests__/integration`、`scripts` 測發布腳本
+- **後端測試**: 寫在各個 `.rs` 檔裡；`src-tauri/src/end_to_end_tests.rs` 用真的資料庫把主要流程從頭走到尾
+- **目前有幾個**: 看 `main` 最新一次 CI，數字不寫在這裡
 
 ---
 
@@ -42,7 +43,7 @@ npm test -- --watch
 
 ### Pre-release 檢查
 ```bash
-# 完整檢查（包括可選測試）
+# 完整檢查，前端或 Rust 測試有一個沒過就不能發布
 npm run pre-release
 
 # 發布準備（統計 + README + 檢查）
@@ -55,7 +56,9 @@ npm run release-ready
 
 ### 測試模板：簡單單元測試
 
-創建文件：`src/utils/__tests__/myNewFeature.test.ts`
+創建文件：`src/renderer/src/utils/__tests__/myNewFeature.test.ts`
+
+放在 `src/renderer` 和 `src/__tests__/integration` 以外的測試不會被執行。
 
 ```typescript
 /**
@@ -86,7 +89,9 @@ describe('myNewFunction', () => {
 
 ### 測試模板：React 組件測試
 
-創建文件：`src/components/__tests__/MyComponent.test.tsx`
+創建文件：`src/renderer/src/components/__tests__/MyComponent.test.tsx`
+
+會讀寫資料的畫面不要用這個，改用下面〈要餵資料給元件〉的寫法，放在 `src/__tests__/integration/workflows/`。
 
 ```typescript
 /**
@@ -207,9 +212,7 @@ test('計算折扣', () => {
 **方案**: polyfill 移到環境層 `src/__tests__/setup-env.ts`
 
 ### 問題 4：`src/__tests__` 不在 tsconfig 的 include 內
-**狀態**: ⏳ 未處理
-**影響**: 測試碼不受型別檢查，編輯器對 `toBeInTheDocument` 等會顯示紅線，
-`npx tsc --noEmit` 卻是綠的。納入檢查是好事，但要先確認不會噴出既有錯誤。
+**狀態**: ✅ 已修復，測試碼也會做型別檢查
 
 ---
 
@@ -243,17 +246,15 @@ jest 基礎設施修好後（`12a5823`），六個 suite 從「載入失敗」�
 在此之前檯面上的「20 passing」，扣掉重複註冊的佔位測試、測自己 handler 的兩個、
 以及整組測 mock 的七個，真正有效的只有 `CharacterModal` 的 8 個。
 
-### 待補清單（原測試的意圖，功能本身仍在）
+### 還沒有畫面測試的地方
 
-刪掉的是實作，不是需求。這些流程目前**沒有任何自動化覆蓋**：
+2026-12-31 用 `npm test -- --coverage` 量的。當時刪掉的那些流程大多已經補上，剩這幾塊：
 
-- **專案**：建立流程、列表與搜尋、刪除、設定更新、匯入 / 匯出、載入失敗的重試
-- **角色**：建立（含從模板）、編輯、能力管理、關係建立與一致性檢查、搜尋與原型過濾、引用檢查後刪除
-- **編輯器**：章節 CRUD 與重新排序、AI 續寫（含參數調整與失敗處理）、自動儲存、閱讀模式
-- **跨模組**：新使用者從建專案到寫作的完整路徑、錯誤恢復、大量資料下的響應性
-- **通用互動**：模態框開關（ESC / 背景點擊）、表單驗證、通知系統、拖放排序、鍵盤導航與 ARIA
+- **角色關係**：編輯視窗（`Characters/RelationshipEditor.tsx`）與關係圖（`RelationshipVisualization.tsx`）。存取本身有後端測試
+- **進度面板**：`Progress/ProgressIndicator.tsx`
+- **音效與粒子特效**：`SoundManager.ts`、`UI/ParticleEffect.tsx`
 
-補的時候一個一個來，每個都要先確認 UI 真的長那樣，別再憑想像寫。
+補的時候一個一個來，先確認畫面真的長那樣，別憑想像寫。
 
 ### 順帶挖出的產品缺口：Context Engineering 前端沒接
 
@@ -268,7 +269,6 @@ jest 基礎設施修好後（`12a5823`），六個 suite 從「載入失敗」�
 ### 不強制要求
 - ❌ 不要求 100% 覆蓋率
 - ❌ 不要求所有舊程式碼補測試
-- ❌ 不阻止跳過測試發布
 
 ### 建議目標（可選）
 - ✅ 新功能：50%+ 覆蓋率（關鍵邏輯）
@@ -281,20 +281,20 @@ jest 基礎設施修好後（`12a5823`），六個 suite 從「載入失敗」�
 
 ### 階段 1：基礎建設（已完成）✅
 - [x] 修復 Jest 配置（2026-08-05 才真正修好：`@/` 別名、testMatch、Tauri v2 的 `__TAURI_INTERNALS__`）
-- [x] 修改 pre-release 為可選測試
+- [x] 測試沒過就不能發布（2026-08-08 起）
 - [x] 建立測試模板
 - [x] 清除殭屍測試，讓綠燈代表產品行為
 - [x] `mockTauriCommand()` 命令通道 + `createAppStore()` 共用 store 組裝
 
 ### 階段 2：新功能測試（進行中）
-- [ ] 為下一個新功能寫測試
-- [ ] CI 加上 `npm test` 與 `cargo test`，**含 Windows job**
-- [ ] 逐步補回上方〈待補清單〉的流程
+- [x] 新功能先寫測試
+- [x] CI 跑 `npm test` 與 `cargo test`，含 Windows
+- [ ] 改到上方〈還沒有畫面測試的地方〉時順便補
 
 ### 階段 3：關鍵路徑（未來）
 - [x] 路徑與搬檔測試
 - [x] 金鑰保管與對外連線測試
-- [ ] AI Provider trait 測試（可選）
+- [x] AI 服務的請求與回應
 
 ---
 
@@ -359,23 +359,20 @@ test('works', () => {});
 
 ## 🆘 遇到問題？
 
-### 測試失敗不會阻止發布
-- Pre-release 會顯示警告
-- 但仍然可以繼續發布
-- 可以稍後修復
+### 測試失敗
+- 先看是哪一個、錯在哪一行，修好才能發布
+- 不要跳過或刪掉測試讓它變綠
 
 ### 不確定怎麼寫測試
 - 從簡單的純函數開始
 - 參考現有測試（CharacterModal.test.tsx）
-- 不強制要求，可以先跳過
 
 ### 測試太複雜
 - 考慮簡化功能設計
-- 或者標記為 skip，稍後再補
 - 記住：**測試是工具，不是目的**
 
 ---
 
-**最後更新**: 2025-10-11
+**最後更新**: 2026-12-31
 **維護者**: Genesis Chronicle Team
 **問題回報**: 透過 GitHub Issues

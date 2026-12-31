@@ -293,7 +293,7 @@ mod tests {
         }
         conn.execute(
             "INSERT INTO character_relationships (id, from_character_id, to_character_id, relationship_type, description)
-             VALUES ('r', 'a', 'b', '青梅竹馬', '')",
+             VALUES ('r', 'a', 'b', '青梅竹馬', ''), ('s', 'b', 'a', '暗戀', ' 沒說出口 ')",
             [],
         )
         .unwrap();
@@ -308,7 +308,7 @@ mod tests {
     fn the_model_sees_the_story_around_the_cursor() {
         let prompt = continuation_prompt(&library(), &at("城門緩緩打開。\n莉亞、艾倫……停下腳步。", "天亮了。", 0)).unwrap();
         for part in [
-            "書名：星之書", "簡介：少年與龍", "類型：異世界", "年齡：17", "個性：倔強", "艾倫對莉亞：青梅竹馬", "城門\n",
+            "書名：星之書", "簡介：少年與龍", "類型：異世界", "年齡：17", "個性：倔強", "艾倫對莉亞：青梅竹馬\n", "莉亞對艾倫：暗戀（沒說出口）", "城門\n",
             "讓她先開口", "【續寫位置之前的內容】\n城門緩緩打開。\n莉亞、艾倫……停下腳步。", "【續寫位置之後的內容】\n天亮了。", "600 字",
         ] {
             assert!(prompt.contains(part), "缺少 {}\n{}", part, prompt);
@@ -328,6 +328,11 @@ mod tests {
         assert!(first < second, "要照故事順序");
         let tight = prompt(22);
         assert!(tight.contains("第一章結尾。") && !tight.contains("第一章開頭。") && tight.contains("（只附結尾）"), "{}", tight);
+        // 第二章剛好放滿，或放到一半，都不再往前帶
+        for chars in [13, 10] {
+            let full = prompt(chars);
+            assert!(full.contains("第二章結尾。") && !full.contains("啟程"), "{}", full);
+        }
     }
 
     #[test]
@@ -351,6 +356,9 @@ mod tests {
         assert_eq!(ending("甲甲甲。乙乙乙乙。丙丙丙丙。", 11), "乙乙乙乙。丙丙丙丙。");
         assert_eq!(ending("她說：「走吧。」他點頭。", 7), "他點頭。");
         assert_eq!(ending(&"字".repeat(50), 10), "字".repeat(10));
+        // 標點離切點太遠時照字數切，不然會丟掉一大半
+        assert_eq!(ending("甲甲甲甲甲甲甲甲甲甲。乙", 10), "甲甲甲甲甲甲甲甲。乙");
+        assert_eq!(opening("甲。乙乙乙乙乙乙乙乙乙乙", 10), "甲。乙乙乙乙乙乙乙乙");
         assert_eq!(opening("甲甲甲。乙乙乙。丙丙", 9), "甲甲甲。乙乙乙。");
         assert_eq!(opening(&"字".repeat(50), 10), "字".repeat(10));
         assert_eq!(chapter_text("不是 JSON"), "");

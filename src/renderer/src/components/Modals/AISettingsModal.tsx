@@ -527,7 +527,7 @@ const AISettingsModal: React.FC = () => {
               placeholder={
                 formData.provider_type === 'openai' ? '例如: gpt-4' :
                 formData.provider_type === 'gemini' ? '例如: gemini-2.5-flash 或 gemini-2.5-pro' :
-                formData.provider_type === 'claude' ? '例如: claude-3-sonnet' :
+                formData.provider_type === 'claude' ? '例如: claude-sonnet-5-6' :
                 formData.provider_type === 'openrouter' ? '例如: openai/gpt-4' :
                 '例如: llama3.2'
               }

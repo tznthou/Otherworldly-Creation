@@ -44,7 +44,7 @@ describe('設定頁', () => {
     store.dispatch(updateUISettings({ showStatusBar: false }));
     unmount();
     renderWithProviders(<SettingsMain />, { store });
-    openTab('界面');
+    openTab('介面');
     expect(await screen.findByLabelText(/顯示狀態列/)).not.toBeChecked();
     expect(screen.getByRole('button', { name: /儲存設定/ })).toBeEnabled();
   });

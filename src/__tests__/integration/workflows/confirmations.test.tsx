@@ -45,7 +45,7 @@ describe('章節重新命名', () => {
         onSelectChapter={() => {}} onCreateChapter={() => {}} />,
     );
     fireEvent.click(screen.getByRole('button', { name: '「第一章」的選單' }));
-    fireEvent.click(screen.getByText('重命名'));
+    fireEvent.click(screen.getByText('重新命名'));
     const input = screen.getByLabelText('章節標題');
     fireEvent.change(input, { target: { value: '序章' } });
     return input;
