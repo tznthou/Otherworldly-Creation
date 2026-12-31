@@ -7,6 +7,7 @@ import { mockTauriCommand } from '../setup';
 import Layout from '../../../renderer/src/components/Layout/Layout';
 import Dashboard from '../../../renderer/src/pages/Dashboard/Dashboard';
 import AIWritingPanel from '../../../renderer/src/components/Editor/AIWritingPanel';
+import { TemplateImportWizard } from '../../../renderer/src/components/Templates/TemplateImportWizard';
 import { NotificationContainer } from '../../../renderer/src/components/UI/NotificationSystem';
 import { connectAI, setCurrentModel } from '../../../renderer/src/store/slices/aiSlice';
 import { openModal } from '../../../renderer/src/store/slices/uiSlice';
@@ -245,6 +246,21 @@ it('使用中的服務連不上時，AI 設定照樣列出每個服務，才改�
   expect(screen.getAllByText(/連不上伺服器/).length).toBeGreaterThan(0);
   expect(card('甲')).toBeInTheDocument();
   expect(card('乙')).toBeInTheDocument();
+});
+
+it.each([
+  ['讀不到清單就說讀不到', () => { throw new Error('資料庫忙碌'); }, /讀不到 AI 服務清單：資料庫忙碌/],
+  ['真的沒有服務就請人去新增', () => ({ success: true, providers: [] }), /請先到設定新增 AI 服務/],
+])('匯入模板要分析時，%s', async (_, list, told) => {
+  mockTauriCommand('get_ai_providers', list);
+  const store = createAppStore();
+  await act(async () => { await store.dispatch(connectAI()); });
+  renderWithProviders(<TemplateImportWizard isOpen onClose={jest.fn()} onComplete={jest.fn()} />, { store });
+  fireEvent.change(screen.getByPlaceholderText('在此貼上您的小說內容...'), { target: { value: '霧散開的時候，碼頭上多了一個人。'.repeat(40) } });
+  fireEvent.click(screen.getByRole('button', { name: '使用此內容' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /下一步/ })); });
+  fireEvent.click(await screen.findByRole('button', { name: /開始分析/ }));
+  expect(await screen.findByText(told)).toBeInTheDocument();
 });
 
 it('讀不到之後再讀，發現真的沒有服務，就回到還沒有設定', async () => {

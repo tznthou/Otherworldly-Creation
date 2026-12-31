@@ -5,6 +5,7 @@ import { api } from '../../api';
 import { selectModel, selectProvider } from '../../store/slices/aiSlice';
 import { createCustomTemplate } from '../../store/slices/templatesSlice';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
+import { useAIConnection } from '../../hooks/useAIConnection';
 import type { NovelParseResult, AnalysisOptions } from '../../services/novelAnalysisService';
 import type { AnalysisProgress } from '../../services/novelAnalysisService';
 import type { NovelTemplate } from '../../types/template';
@@ -37,6 +38,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
   const dispatch = useAppDispatch();
   const provider = useAppSelector(selectProvider);
   const model = useAppSelector(selectModel);
+  const { reason: unreachable } = useAIConnection();
   const [currentStep, setCurrentStep] = useState<WizardStep>('upload');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileContent, setFileContent] = useState<string>('');
@@ -163,7 +165,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
   const handleStartAnalysis = useCallback(async () => {
     if (!parseResult) return;
     if (!provider || !model) {
-      setError('分析要用到 AI，請先到設定新增 AI 服務並選好模型');
+      setError(unreachable ?? '分析要用到 AI，請先到設定新增 AI 服務並選好模型');
       return;
     }
 
@@ -194,7 +196,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
     } finally {
       setIsProcessing(false);
     }
-  }, [parseResult, options, provider, model]);
+  }, [parseResult, options, provider, model, unreachable]);
 
   // 儲存模板
   const handleSaveTemplate = useCallback(async () => {
