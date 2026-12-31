@@ -280,6 +280,7 @@ describe('從備份還原時', () => {
     await expect(Promise.all(both)).resolves.toEqual([RESULT, RESULT]);
     await expect(store.dispatch(restoreLibrary(BACKUP))).resolves.toEqual(RESULT);
     expect(restored).toEqual([BACKUP]);
+    expect(store.getState().library.isRestoring).toBe(false);
   });
 
   it('還原失敗就照常存稿，之前存不進去的也會再試', async () => {

@@ -401,7 +401,7 @@ fn a_library_in_use_is_not_replaced() {
     let other_program = Connection::open(&path).unwrap();
     assert_eq!(titles(&other_program), ["第一章", "第二章"]);
     let refused = restore().unwrap_err();
-    assert!(refused.contains("別的程式開著"), "{}", refused);
+    assert!(refused.contains("正在使用中"), "{}", refused);
     drop(other_program);
     assert!(restore().unwrap().can_restore_again);
 

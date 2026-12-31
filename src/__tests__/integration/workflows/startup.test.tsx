@@ -93,6 +93,19 @@ describe('開啟程式', () => {
     expect(reads).toBe(0);
   });
 
+  it('選了備份又取消，什麼都不換', async () => {
+    mockTauriCommand('open_database', () => BROKEN);
+    start();
+    fireEvent.click(await screen.findByRole('button', { name: '從備份還原' }));
+    await screen.findByText('用備份取代打不開的資料');
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    expect(screen.queryByText('用備份取代打不開的資料')).not.toBeInTheDocument();
+    expect(screen.queryByText('正在還原備份')).not.toBeInTheDocument();
+    expect(restored).toEqual([]);
+    expect(screen.getByRole('button', { name: '從備份還原' })).toBeEnabled();
+  });
+
   it('備份存在別的資料夾時，選檔案的視窗就停在那裡', async () => {
     jest.spyOn(SettingsService, 'loadSettings').mockResolvedValue({
       ...DEFAULT_SETTINGS,

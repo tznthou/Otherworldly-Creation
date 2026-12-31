@@ -16,7 +16,11 @@ type SavingDispatch = {
   (action: ReturnType<typeof flushChapters>): Promise<boolean>;
   (action: ReturnType<typeof restoreLibrary>): Promise<RestoreResult>;
 };
-type StateWithChapters = { chapters: { unsaved: UnsavedChapters; saveError: string | null } };
+type StateWithChapters = {
+  chapters: { unsaved: UnsavedChapters; saveError: string | null };
+  ai: { generating: boolean };
+  visualCreation: { isDrawing: boolean };
+};
 
 /**
  * 全 app 唯一會把稿子寫進資料庫的地方。
@@ -68,6 +72,13 @@ export const chapterSaving: Middleware<SavingDispatch, StateWithChapters> = stor
     timer = setTimeout(save, Math.max(0, Math.min(PAUSE, waitingSince + LONGEST_WAIT - Date.now())));
   };
 
+  /** 還沒做完的會在還原之後才寫回來，混進剛還原的作品裡 */
+  const unfinishedWork = () => {
+    const { ai, visualCreation } = store.getState();
+    if (visualCreation.isDrawing) return '插畫還在畫，現在不能還原。等它畫完，或到插畫中心按「畫完這張就停」，再試一次';
+    return ai.generating ? 'AI 還在寫，現在不能還原。等它寫完再試一次' : null;
+  };
+
   /**
    * 手上沒存進去的是還原前的稿子，之後再寫進去會蓋掉剛還原的內容，
    * 所以寫完最後一次就不再存稿，還原失敗才繼續。
@@ -81,12 +92,14 @@ export const chapterSaving: Middleware<SavingDispatch, StateWithChapters> = stor
     } catch (error) {
       restoring = undefined;
       dispatch(restoreFailed());
-      void save();
       throw error;
     }
   };
 
   return next => action => {
+    const reason = restoreLibrary.match(action) && !restoring ? unfinishedWork() : null;
+    if (reason) return Promise.reject(new Error(reason));
+
     const result = next(action);
     if (updateCurrentChapterContent.match(action)) saveSoon();
     if (restoreLibrary.match(action)) return (restoring ??= restore(action.payload));

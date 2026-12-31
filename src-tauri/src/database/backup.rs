@@ -8,11 +8,13 @@
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
+use super::connection::{apply_settings, open_existing};
 use super::migrations;
 use crate::services::key_store::leave_keys_out_of_copy;
 use crate::utils::path_utils::move_file_safe;
@@ -145,6 +147,25 @@ fn means_damage(error: &rusqlite::Error) -> bool {
     matches!(error.sqlite_error_code(), Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase))
 }
 
+/// 換資料的時候鎖住
+static REPLACING: Mutex<()> = Mutex::new(());
+
+fn hold(replacing: &Mutex<()>) -> MutexGuard<'_, ()> {
+    replacing.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 程式要結束時叫這個：等正在換的資料換完，之後也不再開始換。
+///
+/// macOS 從 Dock 選「結束」或登出時，不會經過關視窗那條路，畫面擋不住。
+/// 停在換到一半的話，下次打開會是少了最近內容的作品。
+pub fn finish_replacing_before_exit() {
+    hold_forever(&REPLACING);
+}
+
+fn hold_forever(replacing: &'static Mutex<()>) {
+    std::mem::forget(hold(replacing));
+}
+
 /// 還原期間只有自己能讀寫。別的程式還開著的話就不還原：它正在寫的會被蓋掉，
 /// 手上的舊稿之後也會寫進還原好的資料裡。
 ///
@@ -152,26 +173,38 @@ fn means_damage(error: &rusqlite::Error) -> bool {
 fn keep_others_out(live: &Connection) -> Result<(), String> {
     live.pragma_update(None, "locking_mode", "EXCLUSIVE")
         .and_then(|_| live.execute_batch("BEGIN EXCLUSIVE; COMMIT"))
-        .or_else(|e| match e.sqlite_error_code() {
-            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
-                let _ = live.pragma_update(None, "locking_mode", "NORMAL");
-                Err("作品的檔案還有別的程式開著，請關掉其他開著的創世紀元，再試一次".to_string())
-            }
-            // 壞掉的資料庫連這一步都可能失敗，但那正是最需要還原的時候
-            _ => {
-                log::warn!("還原前拿不到獨佔鎖: {}", e);
-                Ok(())
-            }
-        })
+        .or_else(|e| why_not_alone(&e).map_or(Ok(()), Err))
 }
 
-/// 改回一般模式之後還要再寫一次，SQLite 才會真的放開
-fn let_others_in(live: &Connection) {
-    let released = live
-        .pragma_update(None, "locking_mode", "NORMAL")
-        .and_then(|_| live.execute_batch("BEGIN IMMEDIATE; COMMIT"));
-    if let Err(e) = released {
-        log::error!("還原之後沒有放開資料庫，其他功能會讀不到: {}", e);
+fn why_not_alone(error: &rusqlite::Error) -> Option<String> {
+    match error.sqlite_error_code() {
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Some(
+            "作品的檔案正在使用中，現在不能還原。請關掉其他開著的創世紀元；如果正在備份或匯出，等它做完再試一次"
+                .to_string(),
+        ),
+        // 壞掉的資料庫連這一步都可能失敗，但那正是最需要還原的時候
+        _ if means_damage(error) => None,
+        _ => Some(format!("沒辦法確定作品的檔案沒有別的程式在用，為了安全沒有繼續: {}", error)),
+    }
+}
+
+/// 換一條新的連線，把獨佔放掉。
+///
+/// 只改回一般模式不一定放得開：沒搶到的時候，Windows 會留著一個讓新連線進不來的鎖，
+/// 直到這條連線關掉為止。
+fn let_others_in(live: &mut Connection, live_path: &Path) {
+    let fresh = match open_existing(live_path) {
+        Ok(fresh) => fresh,
+        Err(e) => {
+            log::error!("還原之後換不了新的連線，其他功能會讀不到資料庫: {}", e);
+            return;
+        }
+    };
+    if let Err((_, e)) = std::mem::replace(live, fresh).close() {
+        log::error!("還原用的連線關不掉，其他功能會讀不到資料庫: {}", e);
+    }
+    if let Err(e) = apply_settings(live) {
+        log::warn!("還原之後的連線有設定沒套上: {}", e);
     }
 }
 
@@ -202,9 +235,10 @@ pub fn restore_into<T>(
     let staged = open_staged_copy(source_path, live_path, staging.path())?;
     let settled = settle(&staged)?;
 
-    keep_others_out(live)?;
-    let replaced = replace_content(live, &staged, live_path, safety_dir, timestamp);
-    let_others_in(live);
+    let _replacing = hold(&REPLACING);
+    let replaced = keep_others_out(live)
+        .and_then(|_| replace_content(live, &staged, live_path, safety_dir, timestamp));
+    let_others_in(live, live_path);
     replaced.map(|previous| (previous, settled))
 }
 
@@ -276,6 +310,7 @@ pub fn replace_unopened<T>(
     let staged = open_staged_copy(source_path, db_path, staging.path())?;
     let settled = settle(&staged)?;
 
+    let _replacing = hold(&REPLACING);
     let state = if is_damaged(db_path) { "damaged" } else { "unopened" };
     let kept = originals_dir_for_db(db_path).join(format!("{}-{}.db", state, timestamp));
     let incoming = sidecar_path(db_path, &format!(".incoming-{}", uuid::Uuid::new_v4()));
@@ -446,7 +481,7 @@ pub fn create_safety_copy(
     let dest = dir.join(format!("{}{}-{}.db", SAFETY_PREFIX, reason, timestamp));
     let copied = if dest.exists() { Err(already_there(&dest)) } else { back_up(source, &dest) };
     copied.map_err(|e| format!("無法先備份目前的資料，為了安全沒有繼續: {}", e))?;
-    prune_backups(dir, &format!("{}{}-", SAFETY_PREFIX, reason), SAFETY_KEEP)?;
+    prune_backups(&dest, &format!("{}{}-", SAFETY_PREFIX, reason), SAFETY_KEEP)?;
     Ok(dest)
 }
 
@@ -505,23 +540,25 @@ pub fn create_backup_in_dir(
 
     // 0 視為不限制。若照字面刪到只剩 0 份，會把剛建好的那份也刪掉。
     if let Some(max) = max_files.filter(|max| *max > 0) {
-        prune_backups(dir, AUTO_BACKUP_PREFIX, max)?;
+        prune_backups(&dest, AUTO_BACKUP_PREFIX, max)?;
     }
 
     Ok(dest)
 }
 
-/// 只保留最新的幾份
+/// 只保留剛做好的這份和最新的幾份，一共 `keep` 份
 ///
 /// 檔名時間戳是零填補的固定格式，字典序即時間序，不必讀 mtime——
 /// 同一秒內建立的檔案 mtime 會相同，排不出先後。
-fn prune_backups(dir: &Path, prefix: &str, keep: usize) -> Result<(), String> {
-    let mut backups: Vec<PathBuf> = fs::read_dir(dir)
+/// 剛做好的不看時間：電腦的時鐘往回調過，它看起來反而是最舊的。
+fn prune_backups(just_made: &Path, prefix: &str, keep: usize) -> Result<(), String> {
+    let mut backups: Vec<PathBuf> = fs::read_dir(just_made.parent().unwrap_or_else(|| Path::new(".")))
         .map_err(|e| format!("無法讀取備份目錄: {}", e))?
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
         .filter(|path| {
-            path.is_file()
+            path != just_made
+                && path.is_file()
                 && path
                     .file_name()
                     .and_then(|name| name.to_str())
@@ -530,7 +567,7 @@ fn prune_backups(dir: &Path, prefix: &str, keep: usize) -> Result<(), String> {
         .collect();
     backups.sort();
 
-    let excess = backups.len().saturating_sub(keep);
+    let excess = (backups.len() + 1).saturating_sub(keep);
     for path in backups.into_iter().take(excess) {
         fs::remove_file(&path)
             .map_err(|e| format!("無法刪除舊備份 {}: {}", path.display(), e))?;
@@ -1026,11 +1063,12 @@ mod backup_tests {
         let started = Instant::now();
         let while_writing = t.run(&backup).unwrap_err();
         other.execute_batch("COMMIT").unwrap();
+        t.live.busy_timeout(Duration::from_millis(100)).unwrap();
         let while_open = t.run(&backup).unwrap_err();
 
         assert!(started.elapsed() < Duration::from_secs(5), "不能一直停在還原中");
         for refused in [while_writing, while_open] {
-            assert!(refused.contains("別的程式開著"), "{}", refused);
+            assert!(refused.contains("關掉其他開著的創世紀元") && refused.contains("正在備份或匯出"), "{}", refused);
         }
         assert_eq!(contents(&t.live), ["別的程式正在寫"]);
         assert!(t.kept().is_empty(), "沒有要換，就不必另存一份");
@@ -1059,7 +1097,64 @@ mod backup_tests {
 
         let failed = t.run(&backup).unwrap_err();
 
-        assert!(failed.contains("損壞") && !failed.contains("別的程式"), "{}", failed);
+        assert!(failed.contains("損壞") && !failed.contains("正在使用中"), "{}", failed);
+    }
+
+    /// 拿不到獨佔鎖時，只有檔案真的壞了才可以照樣還原
+    #[test]
+    fn only_damage_lets_a_restore_go_on_without_being_alone() {
+        use rusqlite::ffi::*;
+        let said = |code| why_not_alone(&rusqlite::Error::SqliteFailure(Error::new(code), None));
+        for code in [SQLITE_CORRUPT, SQLITE_NOTADB] {
+            assert_eq!(said(code), None, "{}", code);
+        }
+        for code in [SQLITE_BUSY, SQLITE_LOCKED] {
+            assert!(said(code).unwrap().contains("正在使用中"), "{}", code);
+        }
+        for code in [SQLITE_IOERR, SQLITE_FULL, SQLITE_NOMEM, SQLITE_READONLY] {
+            let reason = said(code).unwrap();
+            assert!(reason.contains("為了安全沒有繼續") && !reason.contains("正在使用中"), "{}: {}", code, reason);
+        }
+    }
+
+    /// 程式要結束時，換到一半的要換完，還沒開始的不能再開始
+    #[test]
+    fn nothing_is_replaced_once_the_app_is_closing() {
+        let mut t = Restore::new(&["原稿"]);
+        let (backups, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let backup = good_backup(backups.path());
+        let (broken, source) = (unopenable(elsewhere.path()), backup.clone());
+        let before = snapshot(elsewhere.path());
+
+        let closing = hold(&REPLACING);
+        let restores = [
+            std::thread::spawn(move || t.run(&backup).map(|_| contents(&t.live))),
+            std::thread::spawn(move || {
+                replace_unopened(&broken, &source, "20261231-090000", |_| Ok(()))
+                    .map(|_| contents(&Connection::open(&broken).unwrap()))
+            }),
+        ];
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(restores.iter().all(|restore| !restore.is_finished()), "程式要結束了還在換");
+        assert_eq!(snapshot(elsewhere.path()), before);
+
+        drop(closing);
+        for restore in restores {
+            assert_eq!(restore.join().unwrap().unwrap(), ["備份裡的第一章"]);
+        }
+    }
+
+    #[test]
+    fn closing_waits_for_the_replacement_and_then_keeps_the_door_shut() {
+        static DOOR: Mutex<()> = Mutex::new(());
+        let replacing = hold(&DOOR);
+        let closing = std::thread::spawn(|| hold_forever(&DOOR));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!closing.is_finished(), "還沒換完就讓程式結束了");
+
+        drop(replacing);
+        closing.join().unwrap();
+        assert!(DOOR.try_lock().is_err());
     }
 
     /// 還原成功或中途放棄之後，其他功能自己開的連線都要能照常讀寫
@@ -1083,6 +1178,28 @@ mod backup_tests {
         t.run(&backup).unwrap();
         write("還原之後");
         assert_eq!(contents(&t.live), ["還原之後"]);
+
+        let usual = Connection::open_in_memory().unwrap();
+        apply_settings(&usual).unwrap();
+        for setting in ["foreign_keys", "synchronous", "temp_store", "cache_size", "locking_mode"] {
+            let read = |conn: &Connection| {
+                conn.pragma_query_value(None, setting, |row| row.get::<_, rusqlite::types::Value>(0)).unwrap()
+            };
+            assert_eq!(read(&t.live), read(&usual), "還原之後的 {} 和平常不一樣", setting);
+        }
+    }
+
+    /// 作品的檔案剛好被移走時，不能換成一個空的：接下來寫的會進到那裡，看起來像作品全不見了
+    #[test]
+    fn the_connection_stays_when_the_library_file_is_gone() {
+        let mut t = Restore::new(&["原稿"]);
+        let gone = t.path("moved/live.db");
+        fs::create_dir(t.path("moved")).unwrap();
+
+        let_others_in(&mut t.live, &gone);
+
+        assert_eq!(contents(&t.live), ["原稿"]);
+        assert!(!gone.exists());
     }
 
     /// 還原途中別的連線寫成功的每一筆，不是在還原前的副本裡，就是在還原後的資料裡
@@ -1223,6 +1340,29 @@ mod backup_tests {
         names.sort();
         assert_eq!(names.len(), SAFETY_KEEP + 1, "{:?}", names);
         assert_eq!(names[0], "before-restore-20260102-000000.db", "應該刪最舊的");
+    }
+
+    /// 電腦的時鐘往回調過，剛做好的那份看起來最舊。刪掉它的話，還原前的稿子就一份都不剩
+    #[test]
+    fn a_copy_just_made_is_never_the_one_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open_db_with_uncheckpointed_rows(&dir.path().join("source.db"), 1);
+        let safety = dir.path().join("safety");
+        for i in 0..SAFETY_KEEP {
+            create_safety_copy(&conn, &safety, "restore", &format!("2027010{}-000000", i)).unwrap();
+        }
+
+        let kept = create_safety_copy(&conn, &safety, "restore", "20261231-000000").unwrap();
+
+        assert!(kept.is_file());
+        let names = names_in(&safety);
+        assert_eq!(names.len(), SAFETY_KEEP, "{:?}", names);
+        assert!(!names.contains(&"before-restore-20270100-000000.db".to_string()), "其他的還是刪最舊的");
+
+        let daily = dir.path().join("daily");
+        create_backup_in_dir(&dir.path().join("source.db"), &daily, "20270101-000000", Some(1)).unwrap();
+        let kept = create_backup_in_dir(&dir.path().join("source.db"), &daily, "20261231-000000", Some(1)).unwrap();
+        assert_eq!(names_in(&daily), [kept.file_name().unwrap().to_string_lossy()]);
     }
 
     // ---------- 資料庫壞掉時 ----------
@@ -1586,9 +1726,13 @@ mod backup_tests {
         let home = tempfile::tempdir().unwrap();
         let (from, to) = (home.path().join("live.db"), home.path().join("damaged.db"));
         fs::write(&from, "原本的").unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(&from, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
 
         copy_to_new_file(&from, &to).unwrap();
         assert_eq!(fs::read(&to).unwrap(), "原本的".as_bytes());
+        // 只有自己讀得到的檔案，抄出來也不能變成別人讀得到
+        assert_eq!(fs::metadata(&to).unwrap().permissions(), fs::metadata(&from).unwrap().permissions());
 
         fs::write(&to, "先來的").unwrap();
         assert_eq!(copy_to_new_file(&from, &to).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);

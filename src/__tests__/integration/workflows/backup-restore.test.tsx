@@ -1,5 +1,5 @@
 import React from 'react';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, screen, waitFor, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { createMockTauriChapter, mockTauriCommand } from '../setup';
 import DatabaseMaintenance from '../../../renderer/src/pages/DatabaseMaintenance/DatabaseMaintenance';
@@ -11,6 +11,9 @@ import { flushChapters } from '../../../renderer/src/store/chapterSaving';
 import {
   fetchChaptersByProjectId, setCurrentChapter, updateCurrentChapterContent,
 } from '../../../renderer/src/store/slices/chaptersSlice';
+import { generateTextWithProvider } from '../../../renderer/src/store/slices/aiSlice';
+import { drawRequests } from '../../../renderer/src/store/slices/visualCreationSlice';
+import type { AIGenerationRequestData } from '../../../renderer/src/api/models';
 
 /** 還原中與還原完成的畫面在最外層，和程式裡一樣包起來 */
 const showModal = (store = createAppStore()) =>
@@ -83,7 +86,32 @@ describe('備份還原', () => {
     await screen.findByText('用備份取代目前的資料');
     fireEvent.click(screen.getByText('取消'));
     expect(screen.queryByText('用備份取代目前的資料')).not.toBeInTheDocument();
+    expect(screen.queryByText('正在還原備份')).not.toBeInTheDocument();
     expect(restored).toEqual([]);
+  });
+
+  it('插畫還在畫、AI 還在寫的時候不還原：做完才寫回來的會混進剛還原的作品', async () => {
+    const store = createAppStore();
+    const writing = {} as AIGenerationRequestData;
+    const work = [
+      [drawRequests.pending('r1', 'p1'), drawRequests.fulfilled(0, 'r1', 'p1'), /插畫還在畫/],
+      [generateTextWithProvider.pending('r2', writing), generateTextWithProvider.fulfilled('', 'r2', writing), /AI 還在寫/],
+    ] as const;
+    showModal(store);
+    for (const [started, finished, reason] of work) {
+      act(() => { store.dispatch(started); });
+      fireEvent.click(screen.getByText('選擇備份檔案'));
+      fireEvent.click(await screen.findByText('還原'));
+      expect(await screen.findByText(reason)).toBeInTheDocument();
+      expect(screen.queryByText('正在還原備份')).not.toBeInTheDocument();
+      expect(restored).toEqual([]);
+      act(() => { store.dispatch(finished); });
+    }
+
+    fireEvent.click(screen.getByText('選擇備份檔案'));
+    fireEvent.click(await screen.findByText('還原'));
+    await screen.findByRole('alertdialog', { name: '還原完成' });
+    expect(restored).toEqual([BACKUP]);
   });
 
   it('還原失敗時顯示原因，不會假裝完成', async () => {

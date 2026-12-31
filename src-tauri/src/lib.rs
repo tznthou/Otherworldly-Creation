@@ -207,6 +207,11 @@ pub fn run() {
       test_pollinations_token,
       // Context Optimization commands
     ])
-    .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while running tauri application")
+    .run(|_app, event| {
+      if let tauri::RunEvent::Exit = event {
+        database::backup::finish_replacing_before_exit();
+      }
+    });
 }
