@@ -108,7 +108,7 @@
       "general": "一般",
       "ai": "AI",
       "editor": "編輯器",
-      "ui": "界面",
+      "ui": "介面",
       "templates": "模板管理",
       "backup": "備份",
       "database": "資料庫",
@@ -118,7 +118,7 @@
     },
     "general": {
       "title": "一般設定",
-      "language": "界面語言",
+      "language": "介面語言",
       "languageAndRegion": "語言與地區",
       "autoSave": "啟用自動儲存",
       "autoSaveSection": "自動儲存",
@@ -282,7 +282,7 @@
       "autoIndent": "自動縮排"
     },
     "ui": {
-      "title": "界面設定",
+      "title": "介面設定",
       "layout": "版面配置",
       "sidebarWidth": "側邊欄寬度",
       "showStatusBar": "顯示狀態列",

@@ -68,7 +68,7 @@ services/         ──┘                          ├──▶ services/     
 | Ollama | 本地執行、隱私優先 | llama3.2、qwen2.5 |
 | OpenAI | 通用品質基準 | gpt-4o、gpt-4o-mini |
 | Google Gemini | 多模態、長上下文 | gemini-2.5-flash、gemini-2.5-pro |
-| Anthropic Claude | 角色心理與邏輯 | claude-3.5-sonnet、claude-3.5-haiku |
+| Anthropic Claude | 角色心理與邏輯 | claude-opus-5-6、claude-sonnet-5-6 |
 | OpenRouter | 統一接口 | 100+ 模型 |
 
 ### 資料層 `database/`

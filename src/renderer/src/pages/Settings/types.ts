@@ -18,7 +18,7 @@ export interface SettingsComponentProps {
 
 export const SETTINGS_TABS: SettingsTabConfig[] = [
   { id: 'general', name: '一般設定', iconName: 'Cog6Tooth', iconVariant: 'outline' },
-  { id: 'ui', name: '界面', iconName: 'PaintBrush', iconVariant: 'solid' },
+  { id: 'ui', name: '介面', iconName: 'PaintBrush', iconVariant: 'solid' },
   { id: 'templates', name: '模板管理', iconName: 'DocumentText', iconVariant: 'outline' },
   { id: 'backup', name: '備份', iconName: 'CloudArrowUp', iconVariant: 'solid' },
   { id: 'database', name: '資料庫維護', iconName: 'CircleStack', iconVariant: 'solid' },

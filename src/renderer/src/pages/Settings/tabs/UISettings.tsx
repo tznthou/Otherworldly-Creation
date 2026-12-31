@@ -9,7 +9,7 @@ const OPTIONS = [
 
 const UISettings: React.FC<SettingsComponentProps> = ({ settings, dispatch }) => (
   <div className="max-w-4xl space-y-6">
-    <h2 className="text-2xl font-serif-tc font-bold text-warm-gold">界面設定</h2>
+    <h2 className="text-2xl font-serif-tc font-bold text-warm-gold">介面設定</h2>
 
     <div className="bg-bg-light/50 border border-warm-gold/10 rounded-3xl p-6 space-y-4">
       {OPTIONS.map(({ key, label, hint }) => (

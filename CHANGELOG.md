@@ -22,12 +22,14 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - New illustrations are saved as drafts and go into the book only after you press "採用" (adopt). Closing the window no longer loses them
 - Illustrations can be exported as JPG, PNG or lossless WebP to a folder you choose. Files with the same name get a number
 - Help is searchable, and AI settings lists what each of the five services can do and where to get a key
+- Chapters can be reordered by dragging, and both dragging and sorting can be undone. Numbers follow the position, so there are no gaps or repeats
+- When your library file is damaged or will not open, the app says why and lets you restore a backup from there. The original file is set aside, never deleted
 
 ### Changed
 - Renaming an illustration changes only its display name. The file on disk and the original prompt stay as they were
 - The gallery no longer stops at the latest 100 images
 - Removed the "virtual e-book filenames" switch; renaming never touches the original file now, so the switch did nothing
-- Removed about 46,000 lines nothing could reach: illustration version management, character consistency, the backend batch queue, and 11 npm packages. 43 commands the interface never called are gone too
+- Removed about 46,000 lines nothing could reach: illustration version management, character consistency, the backend batch queue, and 13 npm packages. 43 commands the interface never called are gone too
 
 - The seven "smart context" options became one switch and one slider. What the old ones computed was never sent to the AI
 - The manuscript, chapter list and AI panel scroll separately, and the manuscript now uses the full height
@@ -40,6 +42,8 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - "Plot analysis" is now "Plot clues" and "Character analysis" is now "Character lines". They list sentences found in your manuscript and where they are. Some of the old scores, ratios and advice were fixed values, others were arbitrary
 - Windows and buttons all use the warm palette, with dark text on gold buttons so it can be read
 - Opening a book or an analysis window no longer raises a notification; those covered the buttons in the top right corner
+- The database page lists how many books you have, the space they take and where the file is, with two buttons: tidy up, and back up or restore. Automatic repair, the WAL switch and incremental cleanup did nothing useful and are gone
+- E-book layout lost "drag to sort", "start processing" and a suitability score that was made up. Image info shows size, orientation and file size, and warns when a picture has too few pixels to print well
 
 ### Fixed
 - Opening a second book still showed the previous book's chapter in the editor
@@ -68,7 +72,6 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - "Batch rename" did nothing when clicked
 - PDF export included illustrations from other projects
 - More than ten features (illustration restore, temporary images and others) failed on click because the two sides disagreed on argument names
-- "Incremental cleanup" never freed any space
 - Data was read from the wrong place when the Windows user name contained `dev`, or when the app was opened straight from Downloads
 - Most notifications never appeared: exports, backups, deletions and failed saves all reported to a list nothing displayed
 - Failure messages now say why. The real reason was dropped on the way to the screen and replaced with "please try again later"
@@ -98,6 +101,20 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 - **Adding a character saved only the name and background. Age, gender, appearance, personality and archetype were dropped. Please check characters you added on the character page and fill in what is missing**
 - **Editing a character deleted the relationships other characters had with them. Characters you edited before may have lost some, so please check**
 - Deleting a character first lists the relationships that go with it, and says why if it fails
+- **The magic system, reincarnation rules and similar fields filled in for a new book were never saved. They now go at the end of the book's description, where AI writing reads them too. Earlier ones cannot be recovered; you can type them into the description under "編輯專案" (edit project)**
+- Imported, copied and disabled templates were forgotten after a restart
+- Creating, editing or deleting a book could fail without a reason, and characters or a first chapter that were not created went unmentioned
+- After adding or changing an AI service, writing and the sidebar kept using the old one, and going back to the overview switched to the default again
+- Searching for models in AI settings left the list behind when you went on to edit another service
+- When books could not be read, the overview said there were none, and the editor went back to the overview after three seconds. Both give the reason and a retry now
+- Restore stops and explains when another copy of the app is open. Quitting halfway waits for it to finish
+- After a restore, a manuscript still open on screen was written back over the restored text
+- Automatic backups failed without a word, and a full disk was reported as "not an error"
+- Sorting chapters could not be undone and could stop halfway, and sorting by title put chapter 10 before chapter 2
+- "Edit" on the chapter page always opened the first chapter
+- The same chapter had different word counts on different screens, and the status bar was one edit behind
+- A picture just placed in e-book layout disappeared if you changed tabs right away. Image names were cut off at about 66 Chinese characters; 200 are allowed now
+- Some headings and numbers could not be seen on the dark background
 - Google and OpenRouter illustrations used retired models and failed every time
 - Broken files and error pages returned by an image service were saved as pictures
 - An image service that is switched off now says so, instead of asking for the key again
@@ -110,10 +127,10 @@ Two notes on how versions here map to git tags: 1.0.0 and 1.0.1 were released wi
 
 ### Security
 - API keys now live only in the system keychain (macOS Keychain, Windows Credential Manager). They used to sit in the database, encoded but not encrypted. The first launch of this version moves them over
-- Backups no longer contain keys. **Older backup files still do. If you ever shared one or kept it somewhere others can read, replace those keys and delete the file**
+- Backups no longer contain keys, including deleted ones still lingering in the database file. **Older backup files still do. If you ever shared one or kept it somewhere others can read, replace those keys and delete the file**
 - Keys are never sent to the interface and never appear in logs or error messages
 - If the keychain does not actually delete a key, the app says so and keeps the service in the list so you can try again
-- Changing a service address requires entering the key again. A restored backup that points a service at another host does not get the key either
+- An API key goes only to the address it was saved for, and a new address asks for it again. A restored backup that points a service at another host does not get the key either; you are asked to check the address first
 - Connections that carry a key must be encrypted, unless the service runs on your own computer or local network
 - Every connection has a time limit and a size limit, and redirects cannot carry a key to another site
 - Errors about unreadable replies no longer quote the reply, which could contain a key
