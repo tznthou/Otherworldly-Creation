@@ -7,7 +7,7 @@ import { NovelTemplate, TEMPLATE_TYPES } from '../../types/template';
 
 const TemplateManagerModal: React.FC = () => {
   const dispatch = useAppDispatch();
-  const { templates, loading } = useAppSelector(state => state.templates);
+  const { templates, loading, error } = useAppSelector(state => state.templates);
   const [localSelectedTemplate, setLocalSelectedTemplate] = useState<NovelTemplate | null>(null);
   const [view, setView] = useState<'list' | 'detail'>('list');
 
@@ -101,8 +101,14 @@ const TemplateManagerModal: React.FC = () => {
               </p>
             </div>
 
+            {error && (
+              <p role="alert" className="mb-6 rounded-lg border border-red-500/50 bg-red-900/40 p-3 text-sm text-red-200">
+                自己的模板讀不到，下面只有內建的：{error}
+              </p>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {templates.map((template) => (
+              {templates.filter(template => template.isActive !== false).map((template) => (
                 <div key={template.id} className="card card-hover group cursor-pointer" onClick={() => handleTemplateSelect(template)}>
                   <div className="relative overflow-hidden">
                     {/* 背景漸變 */}

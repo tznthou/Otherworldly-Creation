@@ -30,6 +30,7 @@ import { useNotification } from '../../components/UI/NotificationSystem';
 import { OperationStatus } from '../../components/UI/StatusIndicator';
 import { SimpleProgressBar } from '../../components/UI/ProgressIndicator';
 import { MiniErrorFallback } from '../../components/UI/ErrorFallback';
+import { PROJECT_TYPES } from '../../types/template';
 
 const ProjectEditorContent: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -220,12 +221,7 @@ const ProjectEditorContent: React.FC = () => {
             {currentProject.name}
           </h1>
           <div className="flex items-center justify-between">
-            <p className="text-sm text-gray-400">
-              {currentProject.type === 'isekai' && '異世界'}
-              {currentProject.type === 'school' && '校園'}
-              {currentProject.type === 'scifi' && '科幻'}
-              {currentProject.type === 'fantasy' && '奇幻'}
-            </p>
+            <p className="text-sm text-gray-400">{PROJECT_TYPES[currentProject.type]}</p>
             <div className="flex items-center space-x-2">
               <span className="text-xs px-2 py-1 rounded-full bg-bg-light/50 backdrop-blur-sm text-warm-gold" style={{ backgroundColor: '#2a2139' }}>
                 {currentProject?.novelLength === 'short' && '短篇'}

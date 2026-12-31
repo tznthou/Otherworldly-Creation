@@ -175,6 +175,11 @@ export const tauriAPI: API = {
     },
   },
   
+  templates: {
+    getSaved: () => safeInvoke('get_saved_templates'),
+    save: (templates) => safeInvoke('save_templates', { templates }),
+  },
+
   chapters: {
     getByProjectId: async (projectId) => {
       log.debug('🔍 [API] 調用 Tauri 後端獲取章節:', projectId);

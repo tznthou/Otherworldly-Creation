@@ -39,7 +39,7 @@ const DeleteProjectModal: React.FC = () => {
       dispatch(addNotification({
         type: 'error',
         title: '刪除失敗',
-        message: '刪除專案時發生錯誤，請稍後再試',
+        message: `專案沒有刪掉：${(error as Error).message}`,
       }));
     } finally {
       setIsSubmitting(false);

@@ -97,16 +97,10 @@ export interface NovelTemplate {
   isActive?: boolean;             // 是否啟用
 }
 
-// 模板應用結果
-export interface TemplateApplicationResult {
-  success: boolean;
-  message: string;
-  appliedSettings: {
-    worldSetting: WorldSetting;
-    createdCharacters: string[];  // 創建的角色 ID
-    projectSettings: Record<string, unknown>;
-  };
-  errors?: string[];
+/** 存進資料庫的部分：自己的模板，以及被停用的內建模板 */
+export interface SavedTemplates {
+  custom: NovelTemplate[];
+  disabled: string[];
 }
 
 // 模板管理相關
@@ -122,12 +116,14 @@ export interface TemplateSortOptions {
   direction: 'asc' | 'desc';
 }
 
-// 模板驗證錯誤
-export interface TemplateValidationError {
-  field: string;
-  message: string;
-  severity: 'error' | 'warning';
-}
+/** 專案類型的顯示名稱 */
+export const PROJECT_TYPES = {
+  blank: '空白專案',
+  isekai: '異世界',
+  school: '校園',
+  scifi: '科幻',
+  fantasy: '奇幻'
+};
 
 // 常量定義
 export const TEMPLATE_TYPES: Record<TemplateType, string> = {
@@ -142,7 +138,6 @@ export const DEFAULT_TEMPLATE_VERSION = '1.0.0';
 // 模板狀態
 export interface TemplateState {
   templates: NovelTemplate[];
-  currentTemplate: NovelTemplate | null;
   loading: boolean;
   error: string | null;
   filters: TemplateFilters;
