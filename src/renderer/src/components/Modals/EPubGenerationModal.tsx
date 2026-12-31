@@ -59,7 +59,7 @@ const EPubGenerationModal: React.FC = () => {
             checked={options.include_illustrations}
             onChange={e => change({ include_illustrations: e.target.checked })}
           />
-          放入這本作品的插畫
+          放入這本作品的插畫（集中放在第一章前面）
         </label>
       </div>
     </ExportBookDialog>

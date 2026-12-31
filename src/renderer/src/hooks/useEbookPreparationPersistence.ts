@@ -147,7 +147,7 @@ export const useEbookPreparationPersistence = (
     if (!projectId) return;
 
     // 只有確認不會毀掉既有資料時才標記還原完成。標記後呼叫端會建立空白配置
-    // 並在一秒後自動存檔，所以任何「資料還沒安置好」的情況都不能標記。
+    // 並自動存檔，所以任何「資料還沒安置好」的情況都不能標記。
     let safeToProceed = true;
 
     try {
@@ -296,16 +296,10 @@ export const useEbookPreparationPersistence = (
     }
   }, [projectId, loadFromStorage]);
 
-  // 自動儲存：監聽配置變化。還原完成且配置確實屬於本專案才寫入
+  // 自動儲存：還原完成且配置確實屬於本專案才寫入。
+  // 每次變動當下就寫：延後寫的話，拖完圖馬上切到別的分頁，最後一次變動就不見了
   useEffect(() => {
-    if (autoSave && isHydrated && belongsToProject) {
-      // 延遲儲存，避免頻繁寫入
-      const timeoutId = setTimeout(() => {
-        saveToStorage();
-      }, 1000);
-
-      return () => clearTimeout(timeoutId);
-    }
+    if (autoSave && isHydrated && belongsToProject) saveToStorage();
   }, [autoSave, isHydrated, belongsToProject, saveToStorage]);
 
   return {

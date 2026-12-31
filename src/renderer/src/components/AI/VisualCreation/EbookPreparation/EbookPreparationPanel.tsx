@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../../../../store/store';
+import { fetchChaptersByProjectId } from '../../../../store/slices/chaptersSlice';
 import { addNotification } from '../../../../store/slices/notificationSlice';
 import { api } from '../../../../api';
 import type { IllustrationHistoryItem, RenameRequest } from '../../../../types/illustration';
 import BatchRenamePanel from './components/BatchRenamePanel';
-import MetadataAnalysisPanel from './components/MetadataAnalysisPanel';
-import DragDropClassificationPanel, { ImageCategory } from './components/DragDropClassificationPanel';
+import ImageInfoPanel from './components/ImageInfoPanel';
 import ChapterConfigurationPanel from './components/ChapterConfigurationPanel';
 import SimplePreviewPanel from './components/SimplePreviewPanel';
 import { createLogger } from '../../../../utils/logger';
@@ -35,12 +35,18 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
   className = ''
 }) => {
   const [activeTab, setActiveTab] = useState<'organize' | 'configure' | 'preview'>('organize');
-  const [organizeSubTab, setOrganizeSubTab] = useState<'rename' | 'metadata' | 'classify'>('rename');
+  const [organizeSubTab, setOrganizeSubTab] = useState<'rename' | 'metadata'>('rename');
 
   const dispatch = useDispatch<AppDispatch>();
 
   // 從 Redux 取得目前專案
   const currentProject = useSelector((state: RootState) => state.projects.currentProject);
+  const projectId = currentProject?.id;
+  const hasChapters = useSelector((state: RootState) => state.chapters.chapters.some(c => c.projectId === projectId));
+
+  useEffect(() => {
+    if (projectId && !hasChapters) dispatch(fetchChaptersByProjectId(projectId));
+  }, [dispatch, projectId, hasChapters]);
 
   // 過濾選中的圖片
   const selectedImages = useMemo(() => {
@@ -66,42 +72,26 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
       id: 'organize' as const,
       name: '圖片整理',
       icon: '🏷️',
-      description: '批次重命名和元資料分析'
+      description: '改名與查看圖片資訊'
     },
     {
       id: 'configure' as const,
       name: '章節配置',
       icon: '📖',
-      description: '設定圖片在電子書中的位置'
+      description: '安排圖片要放在哪一章'
     },
     {
       id: 'preview' as const,
       name: '排版預覽',
       icon: '👁️',
-      description: '預覽電子書排版效果'
+      description: '看看安排的樣子'
     }
   ];
 
   // 子標籤配置（僅用於 organize）
   const organizeSubTabs = [
-    {
-      id: 'rename' as const,
-      name: '批次重命名',
-      icon: '🏷️',
-      description: '智能重命名和分類'
-    },
-    {
-      id: 'metadata' as const,
-      name: '元資料分析',
-      icon: '📊',
-      description: '圖片品質和適用性分析'
-    },
-    {
-      id: 'classify' as const,
-      name: '拖放分類',
-      icon: '🗂️',
-      description: '拖拽圖片進行分類整理'
-    }
+    { id: 'rename' as const, name: '批次改名', icon: '🏷️' },
+    { id: 'metadata' as const, name: '圖片資訊', icon: '📊' }
   ];
 
   useEffect(() => {
@@ -132,24 +122,19 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
     }
   };
 
-  const handleClassificationChange = (classifications: Record<string, ImageCategory>) => {
-    // 分類結果目前僅存在於子元件的本地狀態，切換分頁即遺失
-    log.debug('拖放分類（尚未持久化）', classifications);
-  };
-
   const renderOrganizeContent = () => {
     return (
       <div className="space-y-6">
         {/* 統計面板 */}
         <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-4">
-          <h4 className="text-base font-medium text-text-secondary/20 mb-3 flex items-center">
+          <h4 className="text-base font-medium text-text-primary mb-3 flex items-center">
             <span className="text-xl mr-2">📊</span>
             圖片統計
           </h4>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <div className="bg-bg-light/40 p-3 rounded">
               <div className="text-text-secondary/80">總數量</div>
-              <div className="text-lg font-semibold text-text-secondary/20">{stats.totalImages}</div>
+              <div className="text-lg font-semibold text-text-primary">{stats.totalImages}</div>
             </div>
             <div className="bg-bg-light/40 p-3 rounded">
               <div className="text-text-secondary/80">已完成</div>
@@ -157,11 +142,11 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
             </div>
             <div className="bg-bg-light/40 p-3 rounded">
               <div className="text-text-secondary/80">總大小</div>
-              <div className="text-lg font-semibold text-text-secondary/20">{formatFileSize(stats.totalSize)}</div>
+              <div className="text-lg font-semibold text-text-primary">{formatFileSize(stats.totalSize)}</div>
             </div>
             <div className="bg-bg-light/40 p-3 rounded">
               <div className="text-text-secondary/80">平均尺寸</div>
-              <div className="text-lg font-semibold text-text-secondary/20">
+              <div className="text-lg font-semibold text-text-primary">
                 {stats.avgDimensions.width}×{stats.avgDimensions.height}
               </div>
             </div>
@@ -172,15 +157,12 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
         <div className="bg-gradient-to-r from-blue-900/30 to-purple-900/30 border border-warm-gold/40 rounded-lg p-4">
           <h4 className="text-warm-gold font-medium mb-2 flex items-center">
             <span className="text-xl mr-2">💡</span>
-            功能說明
+            這裡能做什麼
           </h4>
-          <p className="text-warm-gold/80 text-sm mb-3">
-            這是一個獨立的電子書排版預備工具，幫助您組織和準備圖片，<strong>不會影響現有的完美 PDF 輸出功能</strong>。
-          </p>
           <ul className="text-warm-gold/80 text-sm space-y-1">
-            <li>• <strong>批次重命名：</strong>智能重命名和分類整理</li>
-            <li>• <strong>元資料分析：</strong>圖片品質和電子書適用性評估</li>
-            <li>• <strong>拖放分類：</strong>直觀的拖拽式圖片分類管理</li>
+            <li>• <strong>批次改名：</strong>一次改好多張圖在圖庫裡的名稱</li>
+            <li>• <strong>圖片資訊：</strong>尺寸、方向與檔案大小，看哪幾張放大會糊</li>
+            <li>• <strong>章節配置：</strong>安排圖片放在哪一章，再到「排版預覽」看樣子</li>
           </ul>
         </div>
 
@@ -212,15 +194,8 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
           )}
 
           {organizeSubTab === 'metadata' && (
-            <MetadataAnalysisPanel
+            <ImageInfoPanel
               selectedImages={selectedImages}
-            />
-          )}
-
-          {organizeSubTab === 'classify' && (
-            <DragDropClassificationPanel
-              selectedImages={selectedImages}
-              onClassificationChange={handleClassificationChange}
             />
           )}
         </div>
@@ -239,7 +214,7 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
             <div className="space-y-6">
               <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-6 text-center">
                 <div className="text-6xl mb-4">📚</div>
-                <h3 className="text-xl font-semibold text-text-secondary/40 mb-2">請先選擇專案</h3>
+                <h3 className="text-xl font-semibold text-text-secondary mb-2">請先選擇專案</h3>
                 <p className="text-text-secondary/80">章節配置需要先選擇一個專案</p>
               </div>
             </div>
@@ -248,6 +223,7 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
         return (
           <ChapterConfigurationPanel
             selectedImages={selectedImages}
+            illustrations={illustrations}
             projectId={currentProject.id}
           />
         );
@@ -258,7 +234,7 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
             <div className="space-y-6">
               <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-6 text-center">
                 <div className="text-6xl mb-4">📚</div>
-                <h3 className="text-xl font-semibold text-text-secondary/40 mb-2">請先選擇專案</h3>
+                <h3 className="text-xl font-semibold text-text-secondary mb-2">請先選擇專案</h3>
                 <p className="text-text-secondary/80">排版預覽需要先選擇一個專案</p>
               </div>
             </div>
@@ -266,7 +242,7 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
         }
         return (
           <SimplePreviewPanel
-            selectedImages={selectedImages}
+            illustrations={illustrations}
             projectId={currentProject.id}
           />
         );
@@ -285,13 +261,13 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
             📚
           </div>
           <div>
-            <h2 className="text-xl font-semibold text-text-secondary/20">電子書排版預備</h2>
-            <p className="text-sm text-text-secondary/80">智能圖片整理與排版配置工具</p>
+            <h2 className="text-xl font-semibold text-text-primary">電子書排版預備</h2>
+            <p className="text-sm text-text-secondary/80">整理圖片名稱，安排圖片放在哪一章</p>
           </div>
         </div>
         <button
           onClick={onClose}
-          className="text-text-secondary/80 hover:text-text-secondary/40 p-2 rounded-lg hover:bg-bg-light/50 backdrop-blur-sm transition-colors"
+          className="text-text-secondary/80 hover:text-text-primary p-2 rounded-lg hover:bg-bg-light/50 backdrop-blur-sm transition-colors"
           title="關閉"
         >
           ✕
@@ -308,8 +284,8 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
               className={`
                 flex items-center space-x-2 px-4 py-3 border-b-2 text-sm font-medium transition-colors
                 ${activeTab === tab.id
-                  ? 'border-warm-gold text-warm-gold bg-warm-gold/50/10'
-                  : 'border-transparent text-text-secondary/80 hover:text-text-secondary/40 hover:bg-bg-light/50 backdrop-blur-sm'
+                  ? 'border-warm-gold text-warm-gold bg-warm-gold/10'
+                  : 'border-transparent text-text-secondary/80 hover:text-text-primary hover:bg-bg-light/50 backdrop-blur-sm'
                 }
               `}
             >
@@ -337,15 +313,6 @@ export const EbookPreparationPanel: React.FC<EbookPreparationPanelProps> = ({
               className="px-4 py-2 text-sm font-medium text-text-secondary bg-bg-light/50 backdrop-blur-sm hover:bg-bg-dark/80 rounded-lg transition-colors"
             >
               關閉
-            </button>
-            {/* 這個按鈕從未綁定 onClick，點了不會有任何事發生。
-                在真正的處理流程接上之前，明確停用並標示，避免誤導使用者。 */}
-            <button
-              disabled
-              title="批次處理流程尚未實作"
-              className="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-blue-600 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
-            >
-              開始處理（尚未實作）
             </button>
           </div>
         </div>

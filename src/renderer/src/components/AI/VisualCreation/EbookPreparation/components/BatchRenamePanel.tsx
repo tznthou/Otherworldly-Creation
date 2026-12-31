@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState } from 'react';
 import { IllustrationHistoryItem } from '../../../../../types/illustration';
 import type { RenameRequest } from '../../../../../types/illustration';
+import { illustrationName } from '../../../../../utils/illustrationName';
 
 interface BatchRenamePanelProps {
   selectedImages: IllustrationHistoryItem[];
@@ -14,12 +15,45 @@ interface RenamingRule {
   enabled: boolean;
 }
 
-interface RenamingTemplate {
-  id: string;
-  name: string;
-  description: string;
-  rules: RenamingRule[];
-}
+const twoDigits = (n: number | string) => String(n).padStart(2, '0');
+
+const chapterIn = (image: Pick<IllustrationHistoryItem, 'original_prompt'>): string | undefined => {
+  const found = image.original_prompt.match(/第\s*(\d+)\s*章|chapter[_\s-]*(\d+)/i);
+  return found?.[1] ?? found?.[2];
+};
+
+const nameBy = (
+  rules: RenamingRule[],
+  image: Pick<IllustrationHistoryItem, 'original_prompt' | 'image_path'>,
+  index: number,
+): string => {
+  const parts: string[] = [];
+  const endings: string[] = [];
+  for (const { type, value, enabled } of rules) {
+    if (!enabled) continue;
+    if (type === 'numbering') {
+      parts.push(twoDigits(index + 1));
+    } else if (type === 'chapter') {
+      const chapter = chapterIn(image);
+      if (chapter) parts.push(`ch${twoDigits(chapter)}`);
+    } else if (value.trim()) {
+      (type === 'suffix' ? endings : parts).push(value.trim());
+    }
+  }
+  const name = [...parts, ...endings].join('-');
+  return name && name + (image.image_path?.match(/\.\w+$/)?.[0] ?? '');
+};
+
+const rule = (type: RenamingRule['type'], value = ''): RenamingRule => ({ id: `${type}-${value}`, type, value, enabled: true });
+
+const TEMPLATES = [
+  { id: 'chapter-covers', name: '章節封面', rules: [rule('prefix', 'chapter'), rule('numbering'), rule('suffix', 'cover')] },
+  { id: 'character-portraits', name: '人物肖像', rules: [rule('prefix', 'character'), rule('category', 'portrait'), rule('numbering')] },
+  { id: 'scene-illustrations', name: '場景插圖', rules: [rule('prefix', 'scene'), rule('chapter'), rule('numbering')] },
+].map(template => ({
+  ...template,
+  description: `例如 ${nameBy(template.rules, { original_prompt: '第 2 章', image_path: '.png' }, 0)}`,
+}));
 
 const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
   selectedImages,
@@ -28,153 +62,28 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
   const [activeTemplate, setActiveTemplate] = useState<string>('custom');
 
   const [isApplying, setIsApplying] = useState(false);
-  const [customRules, setCustomRules] = useState<RenamingRule[]>([
-    {
-      id: 'category',
-      type: 'category',
-      value: 'illustration',
-      enabled: true
-    },
-    {
-      id: 'numbering',
-      type: 'numbering',
-      value: 'sequential',
-      enabled: true
-    }
-  ]);
+  const [customRules, setCustomRules] = useState<RenamingRule[]>([rule('category', 'illustration'), rule('numbering')]);
 
-  // 內建範本
-  const templates: RenamingTemplate[] = useMemo(() => [
-    {
-      id: 'chapter-covers',
-      name: '章節封面',
-      description: '適用於章節封面圖片：chapter-01-cover.jpg',
-      rules: [
-        { id: '1', type: 'prefix', value: 'chapter', enabled: true },
-        { id: '2', type: 'numbering', value: 'sequential', enabled: true },
-        { id: '3', type: 'suffix', value: 'cover', enabled: true }
-      ]
-    },
-    {
-      id: 'character-portraits',
-      name: '人物肖像',
-      description: '適用於人物肖像圖片：character-name-portrait.jpg',
-      rules: [
-        { id: '1', type: 'prefix', value: 'character', enabled: true },
-        { id: '2', type: 'category', value: 'portrait', enabled: true }
-      ]
-    },
-    {
-      id: 'scene-illustrations',
-      name: '場景插圖',
-      description: '適用於場景插圖：scene-chapter-01.jpg',
-      rules: [
-        { id: '1', type: 'prefix', value: 'scene', enabled: true },
-        { id: '2', type: 'chapter', value: 'auto', enabled: true }
-      ]
-    },
-    {
-      id: 'custom',
-      name: '自訂規則',
-      description: '使用自訂的重命名規則',
-      rules: customRules
-    }
-  ], [customRules]);
+  const templates = [...TEMPLATES, { id: 'custom', name: '自訂規則', description: '自己決定名稱由哪些部分組成', rules: customRules }];
+  const activeRules = templates.find(template => template.id === activeTemplate)!.rules;
 
-  // 生成預覽名稱
-  const generatePreviewName = useCallback((image: IllustrationHistoryItem, templateId: string, index: number): string => {
-    const template = templates.find(t => t.id === templateId);
-    // 從多個可能的檔案路徑中提取檔案名稱
-    const originalFilename = image.image_path?.split('/').pop() ||
-                           `image-${index + 1}`;
-    if (!template) return originalFilename;
+  const previews = selectedImages.map((image, index) => {
+    const oldName = illustrationName(image);
+    return { image, oldName, newName: nameBy(activeRules, image, index) || oldName };
+  });
 
-    let newName = '';
-    const parts: string[] = [];
-
-    template.rules.forEach(rule => {
-      if (!rule.enabled) return;
-
-      switch (rule.type) {
-        case 'prefix':
-          parts.push(rule.value);
-          break;
-        case 'suffix':
-          // suffix 會在最後處理
-          break;
-        case 'numbering':
-          if (rule.value === 'sequential') {
-            parts.push((index + 1).toString().padStart(2, '0'));
-          }
-          break;
-        case 'category':
-          parts.push(rule.value);
-          break;
-        case 'chapter':
-          if (rule.value === 'auto') {
-            // 嘗試從 prompt 或檔名推斷章節
-            const chapterMatch = (image.original_prompt || originalFilename || '').match(/第?(\d+)章|chapter[_\s-]*(\d+)/i);
-            if (chapterMatch) {
-              const chapterNum = chapterMatch[1] || chapterMatch[2];
-              parts.push(`ch${chapterNum.padStart(2, '0')}`);
-            } else {
-              parts.push('ch01');
-            }
-          } else {
-            parts.push(rule.value);
-          }
-          break;
-      }
-    });
-
-    newName = parts.join('-');
-
-    // 處理後綴
-    const suffixRule = template.rules.find(r => r.type === 'suffix' && r.enabled);
-    if (suffixRule) {
-      newName += `-${suffixRule.value}`;
-    }
-
-    // 添加副檔名
-    const originalExtension = originalFilename.split('.').pop() || 'jpg';
-    return `${newName}.${originalExtension}`;
-  }, [templates]);
-
-  // 生成所有預覽
-  const previews = useMemo(() => {
-    return selectedImages.map((image, index) => {
-      const oldName = image.display_name ||
-                     image.image_path?.split('/').pop() ||
-                     `image-${index + 1}`;
-      return {
-        image,
-        oldName,
-        newName: generatePreviewName(image, activeTemplate, index)
-      };
-    });
-  }, [selectedImages, activeTemplate, generatePreviewName]);
-
-  // 更新自訂規則
   const updateCustomRule = (ruleId: string, updates: Partial<RenamingRule>) => {
-    setCustomRules(prev => prev.map(rule =>
-      rule.id === ruleId ? { ...rule, ...updates } : rule
+    setCustomRules(prev => prev.map(existing =>
+      existing.id === ruleId ? { ...existing, ...updates } : existing
     ));
   };
 
-  // 添加自訂規則
   const addCustomRule = () => {
-    const newRule: RenamingRule = {
-      id: Date.now().toString(),
-      type: 'prefix',
-      value: '',
-      enabled: true
-    };
-    setCustomRules(prev => [...prev, newRule]);
+    setCustomRules(prev => [...prev, { ...rule('prefix'), id: Date.now().toString() }]);
   };
 
-  // 移除自訂規則
   const removeCustomRule = (ruleId: string) => {
-    setCustomRules(prev => prev.filter(rule => rule.id !== ruleId));
+    setCustomRules(prev => prev.filter(existing => existing.id !== ruleId));
   };
 
   const changed = previews.filter(p => p.oldName !== p.newName);
@@ -204,9 +113,9 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
 
       {/* 範本選擇 */}
       <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-4">
-        <h4 className="text-base font-medium text-text-secondary/20 mb-4 flex items-center">
+        <h4 className="text-base font-medium text-text-primary mb-4 flex items-center">
           <span className="text-xl mr-2">🏷️</span>
-          重命名範本
+          改名範本
         </h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {templates.map(template => (
@@ -214,14 +123,14 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
               key={template.id}
               className={`p-3 rounded-lg border cursor-pointer transition-all ${
                 activeTemplate === template.id
-                  ? 'border-warm-gold bg-warm-gold/50/10'
+                  ? 'border-warm-gold bg-warm-gold/10'
                   : 'border-warm-gold/10 bg-bg-light/40 hover:border-warm-gold/20'
               }`}
               onClick={() => setActiveTemplate(template.id)}
             >
               <div className="flex items-center justify-between mb-2">
                 <h5 className={`font-medium ${
-                  activeTemplate === template.id ? 'text-warm-gold' : 'text-text-secondary/40'
+                  activeTemplate === template.id ? 'text-warm-gold' : 'text-text-secondary'
                 }`}>
                   {template.name}
                 </h5>
@@ -239,7 +148,7 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
       {activeTemplate === 'custom' && (
         <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-4">
           <div className="flex items-center justify-between mb-4">
-            <h4 className="text-base font-medium text-text-secondary/20 flex items-center">
+            <h4 className="text-base font-medium text-text-primary flex items-center">
               <span className="text-xl mr-2">⚙️</span>
               自訂規則
             </h4>
@@ -247,12 +156,12 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
               onClick={addCustomRule}
               className="px-3 py-1 bg-warm-gold text-bg-dark text-sm rounded hover:bg-warm-gold transition-colors"
             >
-              添加規則
+              新增規則
             </button>
           </div>
 
           <div className="space-y-3">
-            {customRules.map((rule, _index) => (
+            {customRules.map(rule => (
               <div key={rule.id} className="flex items-center gap-3 p-3 bg-bg-light/40 rounded">
                 <input
                   type="checkbox"
@@ -264,7 +173,7 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
                 <select
                   value={rule.type}
                   onChange={(e) => updateCustomRule(rule.id, { type: e.target.value as RenamingRule['type'] })}
-                  className="px-2 py-1 bg-bg-dark/80 text-text-secondary/20 rounded text-sm"
+                  className="px-2 py-1 bg-bg-dark/80 text-text-primary rounded text-sm"
                 >
                   {ruleTypeOptions.map(option => (
                     <option key={option.value} value={option.value}>
@@ -273,31 +182,17 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
                   ))}
                 </select>
 
-                {rule.type === 'numbering' ? (
-                  <select
-                    value={rule.value}
-                    onChange={(e) => updateCustomRule(rule.id, { value: e.target.value })}
-                    className="flex-1 px-2 py-1 bg-bg-dark/80 text-text-secondary/20 rounded text-sm"
-                  >
-                    <option value="sequential">順序編號</option>
-                    <option value="roman">羅馬數字</option>
-                  </select>
-                ) : rule.type === 'chapter' ? (
-                  <select
-                    value={rule.value}
-                    onChange={(e) => updateCustomRule(rule.id, { value: e.target.value })}
-                    className="flex-1 px-2 py-1 bg-bg-dark/80 text-text-secondary/20 rounded text-sm"
-                  >
-                    <option value="auto">自動偵測</option>
-                    <option value="ch01">固定章節</option>
-                  </select>
+                {rule.type === 'numbering' || rule.type === 'chapter' ? (
+                  <span className="flex-1 px-2 py-1 text-sm text-text-secondary">
+                    {rule.type === 'numbering' ? '照選取的順序：01、02、03…' : '提示詞裡有「第 N 章」才會加上 chNN'}
+                  </span>
                 ) : (
                   <input
                     type="text"
                     value={rule.value}
                     onChange={(e) => updateCustomRule(rule.id, { value: e.target.value })}
-                    placeholder="輸入規則值"
-                    className="flex-1 px-2 py-1 bg-bg-dark/80 text-text-secondary/20 rounded text-sm"
+                    placeholder="要加上的文字"
+                    className="flex-1 px-2 py-1 bg-bg-dark/80 text-text-primary rounded text-sm"
                   />
                 )}
 
@@ -316,9 +211,9 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
 
       {/* 預覽結果 */}
       <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-4">
-        <h4 className="text-base font-medium text-text-secondary/20 mb-4 flex items-center">
+        <h4 className="text-base font-medium text-text-primary mb-4 flex items-center">
           <span className="text-xl mr-2">👁️</span>
-          重命名預覽 ({previews.length} 張圖片)
+          改名預覽 ({previews.length} 張圖片)
         </h4>
 
         <div className="max-h-64 overflow-y-auto space-y-2">
@@ -342,7 +237,7 @@ const BatchRenamePanel: React.FC<BatchRenamePanelProps> = ({
         <div className="mt-4 p-3 bg-bg-dark/80 rounded flex justify-between text-sm">
           <div>
             <span className="text-text-secondary/80">總計：</span>
-            <span className="text-text-secondary/40">{previews.length} 張圖片</span>
+            <span className="text-text-secondary">{previews.length} 張圖片</span>
           </div>
           <div>
             <span className="text-text-secondary/80">將變更：</span>
