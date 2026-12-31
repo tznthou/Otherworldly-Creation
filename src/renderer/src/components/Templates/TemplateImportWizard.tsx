@@ -2,8 +2,11 @@
 import React, { useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../api';
+import { selectModel, selectProvider } from '../../store/slices/aiSlice';
 import { createCustomTemplate } from '../../store/slices/templatesSlice';
+import { fillGaps } from '../../services/templateService';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
+import { useAIConnection } from '../../hooks/useAIConnection';
 import type { NovelParseResult, AnalysisOptions } from '../../services/novelAnalysisService';
 import type { AnalysisProgress } from '../../services/novelAnalysisService';
 import type { NovelTemplate } from '../../types/template';
@@ -11,7 +14,6 @@ import type { NovelTemplate } from '../../types/template';
 interface TemplateImportWizardProps {
   isOpen: boolean;
   onClose: () => void;
-  onComplete?: (template: NovelTemplate) => void;
 }
 
 type WizardStep = 'upload' | 'options' | 'analyzing' | 'preview' | 'saving';
@@ -30,13 +32,12 @@ const DEFAULT_OPTIONS: ImportOptions = {
 
 export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
   isOpen,
-  onClose,
-  onComplete
+  onClose
 }) => {
   const dispatch = useAppDispatch();
-  const { currentModel, currentProviderId, providers } = useAppSelector(state => state.ai);
-  const provider = providers.find(candidate => candidate.id === currentProviderId);
-  const model = currentModel || provider?.model;
+  const provider = useAppSelector(selectProvider);
+  const model = useAppSelector(selectModel);
+  const { reason: unreachable } = useAIConnection();
   const [currentStep, setCurrentStep] = useState<WizardStep>('upload');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileContent, setFileContent] = useState<string>('');
@@ -129,7 +130,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
           if (templateData.worldSetting && templateData.characterArchetypes) {
             // 直接作為模板匯入
             const template: NovelTemplate = {
-              ...templateData,
+              ...fillGaps(templateData),
               id: `import-${Date.now()}`,
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
@@ -163,7 +164,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
   const handleStartAnalysis = useCallback(async () => {
     if (!parseResult) return;
     if (!provider || !model) {
-      setError('分析要用到 AI，請先到設定新增 AI 服務並選好模型');
+      setError(unreachable ?? '分析要用到 AI，請先到設定新增 AI 服務並選好模型');
       return;
     }
 
@@ -194,27 +195,27 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
     } finally {
       setIsProcessing(false);
     }
-  }, [parseResult, options, provider, model]);
+  }, [parseResult, options, provider, model, unreachable]);
 
   // 儲存模板
   const handleSaveTemplate = useCallback(async () => {
     if (!generatedTemplate) return;
 
     setIsProcessing(true);
+    setError(null);
     setCurrentStep('saving');
 
     try {
       await dispatch(createCustomTemplate(generatedTemplate)).unwrap();
-      onComplete?.(generatedTemplate);
       onClose();
       resetWizard();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '模板儲存失敗');
+      setError(`模板沒有存進去：${(err as Error).message}`);
       setCurrentStep('preview');
     } finally {
       setIsProcessing(false);
     }
-  }, [generatedTemplate, dispatch, onComplete, onClose, resetWizard]);
+  }, [generatedTemplate, dispatch, onClose, resetWizard]);
 
   // 關閉精靈
   const handleClose = useCallback(() => {
@@ -237,7 +238,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-2xl font-bold">小說模板匯入精靈</h2>
-              <p className="text-warm-gold/60 mt-1">從小說內容自動生成創作模板</p>
+              <p className="text-warm-gold/80 mt-1">從小說內容自動生成創作模板</p>
             </div>
             <button
               onClick={handleClose}

@@ -37,7 +37,7 @@ describe('底部狀態列', () => {
     const Page = () => {
       const [ready, setReady] = useState<Editor>();
       editor = ready;
-      stats = useEditorStats(ready, content);
+      stats = useEditorStats(ready);
       return <SlateEditor value={content} onChange={() => {}} onEditorReady={setReady} />;
     };
     renderWithProviders(<Page />);
@@ -67,7 +67,7 @@ it('空白章節不會多出一個孤零零的 0', () => {
     createdAt: '2025-01-01', updatedAt: '2025-01-01',
   } as unknown as Chapter;
   renderWithProviders(<ChapterList chapters={[chapter]} selectedChapterId={null}
-    onSelectChapter={() => {}} onCreateChapter={() => {}} onReorderChapters={() => {}} />);
+    onSelectChapter={() => {}} onCreateChapter={() => {}} />);
   expect(screen.queryByText('0')).not.toBeInTheDocument();
   expect(screen.getByText('第一章')).toBeInTheDocument();
 });

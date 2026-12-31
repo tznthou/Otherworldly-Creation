@@ -1,13 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Descendant, Editor } from 'slate';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { 
   fetchChaptersByProjectId, 
   setCurrentChapter, 
   updateCurrentChapterContent,
-  updateChapter,
-  Chapter
+  selectCurrentPosition
 } from '../../store/slices/chaptersSlice';
 import { fetchProjectById } from '../../store/slices/projectsSlice';
 import { openModal } from '../../store/slices/uiSlice';
@@ -30,10 +29,13 @@ import { useNotification } from '../../components/UI/NotificationSystem';
 import { OperationStatus } from '../../components/UI/StatusIndicator';
 import { SimpleProgressBar } from '../../components/UI/ProgressIndicator';
 import { MiniErrorFallback } from '../../components/UI/ErrorFallback';
+import { PROJECT_TYPES } from '../../types/template';
+import ReadFailure from '../../components/UI/ReadFailure';
 
 const ProjectEditorContent: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const askedChapterId = (useLocation().state as { chapterId?: string } | null)?.chapterId;
   const [searchParams, setSearchParams] = useSearchParams();
   const dispatch = useAppDispatch();
   const notification = useNotification();
@@ -45,12 +47,15 @@ const ProjectEditorContent: React.FC = () => {
   const _isReadingMode = useAppSelector(selectIsReadingMode);
   const _isFocusWritingMode = useAppSelector(selectIsFocusWritingMode);
   const selectedChapterId = currentChapter?.id ?? null;
+  const position = useAppSelector(selectCurrentPosition);
   const [showAIPanel, setShowAIPanel] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
+  const [loadFailure, setLoadFailure] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [currentEditor, setCurrentEditor] = useState<Editor | undefined>(undefined); // 新增：存儲當前編輯器實例
   
   // 編輯器統計數據
-  const editorStats = useEditorStats(currentEditor, currentChapter?.content);
+  const editorStats = useEditorStats(currentEditor);
   
   // 同步編輯器統計數據到 Redux store
   useEffect(() => {
@@ -83,6 +88,8 @@ const ProjectEditorContent: React.FC = () => {
 
   // 載入專案和章節資料
   useEffect(() => {
+    let isCurrent = true;
+    setLoadFailure(null);
     const loadProjectData = async () => {
       if (!id) return;
       
@@ -98,20 +105,18 @@ const ProjectEditorContent: React.FC = () => {
         setLoadingProgress(100);
       } catch (error) {
         ErrorHandler.handleDatabaseError(error, { projectId: id });
-        notification.error('載入失敗', '無法載入專案資料，請重試');
-        
-        // 如果載入失敗，返回首頁
-        setTimeout(() => navigate('/'), 3000);
+        if (isCurrent) setLoadFailure((error as Error).message);
       }
     };
 
     loadProjectData();
-    // 移除 notification 依賴項，避免因為 notification 對象變化導致重複載入
-  }, [id, dispatch, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { isCurrent = false; };
+  }, [id, dispatch, attempt]);
 
   useEffect(() => {
-    if (!currentChapter && chapters.length > 0) dispatch(setCurrentChapter(chapters[0]));
-  }, [chapters, currentChapter, dispatch]);
+    if (currentChapter || chapters.length === 0) return;
+    dispatch(setCurrentChapter(chapters.find(c => c.id === askedChapterId) ?? chapters[0]));
+  }, [chapters, currentChapter, askedChapterId, dispatch]);
 
   // 檢查 URL 參數，自動開啟劇情線索
   useEffect(() => {
@@ -132,24 +137,6 @@ const ProjectEditorContent: React.FC = () => {
     if (chapter) dispatch(setCurrentChapter(chapter));
   }, [chapters, dispatch]);
   
-  // 處理章節重新排序
-  const handleReorderChapters = useCallback(async (reorderedChapters: Chapter[]) => {
-    try {
-      // 更新所有章節的順序
-      for (const chapter of reorderedChapters) {
-        await dispatch(updateChapter(chapter)).unwrap();
-      }
-      
-      // 移除重新獲取章節列表的調用，避免無限循環
-      // 章節順序已通過 updateChapter 在 Redux 中更新
-      
-      notification.success('排序完成', '章節順序已更新');
-    } catch (error) {
-      ErrorHandler.handleDatabaseError(error, { action: 'reorder_chapters', projectId: id });
-      notification.error('排序失敗', '無法更新章節順序，請重試');
-    }
-  }, [dispatch, id, notification]);
-
   const handleEditorChange = useCallback((value: Descendant[]) => {
     dispatch(updateCurrentChapterContent(value));
   }, [dispatch]);
@@ -175,7 +162,17 @@ const ProjectEditorContent: React.FC = () => {
     dispatch(openModal('characterAnalysis'));
   }, [dispatch]);
 
-  if (loading) {
+  if (loadFailure !== null) {
+    return (
+      <div className="mx-auto max-w-2xl p-8">
+        <ReadFailure title="讀不到這本書" reason={loadFailure} onRetry={() => setAttempt(n => n + 1)}>
+          <button type="button" className="btn-secondary" onClick={() => navigate('/')}>回專案總覽</button>
+        </ReadFailure>
+      </div>
+    );
+  }
+
+  if (loading || !currentProject) {
     return (
       <div className="h-full flex items-center justify-center">
         <div className="text-center max-w-md">
@@ -200,16 +197,6 @@ const ProjectEditorContent: React.FC = () => {
     );
   }
 
-  if (!currentProject) {
-    return (
-      <MiniErrorFallback
-        error={new Error('專案不存在或載入失敗')}
-        resetError={() => navigate('/')}
-        title="專案不存在"
-      />
-    );
-  }
-
   const editorContent = (
     <div className="h-full flex" style={{ overflowX: 'auto' }}>
       {/* 章節列表側邊欄 */}
@@ -220,12 +207,7 @@ const ProjectEditorContent: React.FC = () => {
             {currentProject.name}
           </h1>
           <div className="flex items-center justify-between">
-            <p className="text-sm text-gray-400">
-              {currentProject.type === 'isekai' && '異世界'}
-              {currentProject.type === 'school' && '校園'}
-              {currentProject.type === 'scifi' && '科幻'}
-              {currentProject.type === 'fantasy' && '奇幻'}
-            </p>
+            <p className="text-sm text-gray-400">{PROJECT_TYPES[currentProject.type]}</p>
             <div className="flex items-center space-x-2">
               <span className="text-xs px-2 py-1 rounded-full bg-bg-light/50 backdrop-blur-sm text-warm-gold" style={{ backgroundColor: '#2a2139' }}>
                 {currentProject?.novelLength === 'short' && '短篇'}
@@ -244,7 +226,6 @@ const ProjectEditorContent: React.FC = () => {
             selectedChapterId={selectedChapterId}
             onSelectChapter={handleChapterSelect}
             onCreateChapter={handleCreateChapter}
-            onReorderChapters={handleReorderChapters}
           />
         </div>
 
@@ -271,11 +252,11 @@ const ProjectEditorContent: React.FC = () => {
               <div className="bg-bg-light/50 backdrop-blur-sm border-b border-warm-gold/10 px-6 py-4 flex items-center justify-between" style={{ backgroundColor: '#2a2139', borderColor: '#3d3557', zIndex: 10 }}>
                 <div className="flex items-center">
                   <div className="w-8 h-8 rounded-full bg-warm-gold text-bg-dark flex items-center justify-center font-bold text-sm mr-3">
-                    {currentChapter?.chapterNumber || currentChapter?.order || '1'}
+                    {position}
                   </div>
                   <div>
                     <h2 className="text-lg font-serif-tc text-warm-gold">
-                      第 {currentChapter?.chapterNumber || currentChapter?.order || '1'} 章
+                      第 {position} 章
                     </h2>
                     <h3 className="text-white font-medium">
                       {currentChapter?.title || '章節標題'}

@@ -11,7 +11,7 @@ use super::request::send;
 use super::security::validate;
 use crate::services::http;
 
-const OFFICIAL: &str = "https://api.openai.com/v1";
+pub(super) const OFFICIAL: &str = "https://api.openai.com/v1";
 const TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Deserialize)]

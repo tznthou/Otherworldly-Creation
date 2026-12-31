@@ -51,9 +51,12 @@ pub fn data_root() -> &'static DataRoot {
     static ROOT: OnceLock<DataRoot> = OnceLock::new();
     ROOT.get_or_init(|| {
         #[cfg(test)]
-        let isolated = Some(
-            std::env::temp_dir().join(format!("genesis-chronicle-test-{}", std::process::id())),
-        );
+        let isolated = {
+            let dir = std::env::temp_dir().join(format!("genesis-chronicle-test-{}", std::process::id()));
+            // 行程編號會重複，先清掉以前同編號的測試留下的資料
+            let _ = std::fs::remove_dir_all(&dir);
+            Some(dir)
+        };
         #[cfg(not(test))]
         let isolated = std::env::var_os(DATA_DIR_ENV).map(PathBuf::from);
 
@@ -100,18 +103,31 @@ pub fn database_path() -> Result<PathBuf, Box<dyn Error>> {
     }
 }
 
-pub fn images_dir() -> Result<PathBuf, Box<dyn Error>> {
-    ensure_dir(match data_root() {
+fn images_location() -> Result<PathBuf, Box<dyn Error>> {
+    Ok(match data_root() {
         DataRoot::Isolated(dir) | DataRoot::DevTree(dir) => dir.join("generated-images"),
         DataRoot::UserData => user_images_dir()?,
     })
 }
 
-pub fn trash_dir() -> Result<PathBuf, Box<dyn Error>> {
-    ensure_dir(match data_root() {
+fn trash_location() -> Result<PathBuf, Box<dyn Error>> {
+    Ok(match data_root() {
         DataRoot::Isolated(dir) | DataRoot::DevTree(dir) => dir.join("deleted-images"),
         DataRoot::UserData => user_data_dir()?.join("deleted-images"),
     })
+}
+
+pub fn images_dir() -> Result<PathBuf, Box<dyn Error>> {
+    ensure_dir(images_location()?)
+}
+
+pub fn trash_dir() -> Result<PathBuf, Box<dyn Error>> {
+    ensure_dir(trash_location()?)
+}
+
+/// 畫面可以讀圖的資料夾。這裡只算位置，資料夾現在能不能用都一樣
+pub fn picture_folders() -> [Result<PathBuf, Box<dyn Error>>; 2] {
+    [images_location(), trash_location()]
 }
 
 /// PDF、EPUB 的輸出位置
@@ -197,6 +213,13 @@ mod tests {
             classify(Some(&exe), Some(PathBuf::from("relative")), true),
             DataRoot::DevTree(src_tauri)
         );
+    }
+
+    /// 啟動時只允許畫面讀這兩個資料夾。和真正放圖的位置不一樣的話，整個圖庫都是破圖
+    #[test]
+    fn the_page_may_read_exactly_where_pictures_are_kept() {
+        let folders = picture_folders().map(|folder| folder.unwrap());
+        assert_eq!(folders, [images_dir().unwrap(), trash_dir().unwrap()]);
     }
 
     /// 這條守的是「測試不碰真正的作品」。資料庫、圖片、垃圾桶都要落在暫存目錄。

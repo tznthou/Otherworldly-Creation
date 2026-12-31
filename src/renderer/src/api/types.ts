@@ -3,10 +3,10 @@ import type {
   Project,
   Chapter,
   ChapterUpdate,
+  NewChapter,
   Character,
   CreateRelationshipRequest,
   AIGenerationHistory,
-  DatabaseStats,
   DatabaseHealth,
   SaveDialogOptions,
   OpenDialogOptions,
@@ -17,6 +17,7 @@ import type {
   UpdateAIProviderRequest,
   AIModelSearchRequest,
   RestoreResult,
+  DatabaseProblem,
   AIProviderResponse,
   AIProviderTestResult,
   AIGenerationResult,
@@ -32,7 +33,7 @@ import type {
   AnalysisOptions,
   AnalysisProgress
 } from '../services/novelAnalysisService';
-import type { NovelTemplate } from '../types/template';
+import type { NovelTemplate, SavedTemplates } from '../types/template';
 import type {
   BatchRenameResponse,
   DrawOutcome,
@@ -54,13 +55,22 @@ export interface API {
     delete: (id: string) => Promise<void>;
     getById: (id: string) => Promise<Project>;
   };
+
+  // 自己的模板與停用狀態，跟作品存在同一個資料庫
+  templates: {
+    getSaved: () => Promise<SavedTemplates | null>;
+    save: (templates: SavedTemplates) => Promise<void>;
+  };
   
   // 章節管理
   chapters: {
     getByProjectId: (projectId: string) => Promise<Chapter[]>;
-    create: (chapter: Omit<Chapter, 'id' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+    /** 沒給 order 就排在最後 */
+    create: (chapter: NewChapter) => Promise<string>;
     /** 只更新有給的欄位 */
     update: (chapter: ChapterUpdate) => Promise<void>;
+    /** 要給整本書的章節，照新的順序 */
+    reorder: (projectId: string, chapterIds: string[]) => Promise<void>;
     delete: (id: string) => Promise<void>;
     getById: (id: string) => Promise<Chapter>;
   };
@@ -98,19 +108,17 @@ export interface API {
 
   // 資料庫維護
   database: {
+    /** 打開資料庫，已經打開就沒事。打不開時回傳原因，排除之後可以再叫一次 */
+    open: () => Promise<DatabaseProblem | null>;
     backup: (path: string) => Promise<void>;
     /** 回傳還原前自動保留的副本路徑 */
     restore: (path: string) => Promise<RestoreResult>;
     /** 執行一次自動備份，回傳備份檔完整路徑；location 留空時落到預設目錄 */
     createAutoBackup: (location?: string, maxFiles?: number) => Promise<string>;
     getDefaultBackupDir: () => Promise<string>;
-    runMaintenance: () => Promise<string>;
-    getStats: () => Promise<DatabaseStats>;
+    /** 回傳收回的位元組數 */
+    runMaintenance: () => Promise<number>;
     healthCheck: () => Promise<DatabaseHealth>;
-    reindex: () => Promise<string>;
-    incrementalVacuum: (pages?: number) => Promise<string>;
-    getWalModeStatus: () => Promise<{ journal_mode: string; is_wal_mode: boolean; synchronous: number; wal_autocheckpoint: number; wal_info: Record<string, unknown>; benefits: Record<string, string[]>; recommendations: string }>;
-    setWalMode: (enable: boolean) => Promise<string>;
   };
 
   // 系統功能
@@ -136,7 +144,7 @@ export interface API {
   aiHistory: {
     create: (history: Omit<AIGenerationHistory, 'id' | 'createdAt'>) => Promise<AIGenerationHistory>;
     query: (params: AIHistoryQueryParams) => Promise<AIGenerationHistory[]>;
-    markSelected: (historyId: string, projectId: string) => Promise<void>;
+    markSelected: (historyId: string, projectId: string, selected: boolean) => Promise<void>;
     delete: (historyId: string) => Promise<void>;
     cleanup: (projectId: string, keepCount: number) => Promise<number>;
   };

@@ -1,11 +1,12 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
-import { Chapter, updateChapter, setCurrentChapter, deleteChapter } from '../../store/slices/chaptersSlice';
+import { Chapter, updateChapter, setCurrentChapter, deleteChapter, reorderChapters } from '../../store/slices/chaptersSlice';
 import { openModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
 import { Menu, MenuItem } from '../UI/Menu';
 import ChapterBatchActions from './ChapterBatchActions';
 import ConfirmDialog from '../UI/ConfirmDialog';
+import { inOrder, moveTo } from '../../utils/chapterOrder';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -16,7 +17,6 @@ interface ChapterListProps {
   selectedChapterId: string | null;
   onSelectChapter: (chapterId: string) => void;
   onCreateChapter: () => void;
-  onReorderChapters: (chapters: Chapter[]) => void;
 }
 
 const ChapterList: React.FC<ChapterListProps> = ({
@@ -24,10 +24,10 @@ const ChapterList: React.FC<ChapterListProps> = ({
   selectedChapterId,
   onSelectChapter,
   onCreateChapter,
-  onReorderChapters,
 }) => {
   const dispatch = useAppDispatch();
   const [draggedChapterId, setDraggedChapterId] = useState<string | null>(null);
+  const [previousOrder, setPreviousOrder] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const renameCancelled = useRef(false);
@@ -36,9 +36,15 @@ const ChapterList: React.FC<ChapterListProps> = ({
     chapter: null
   });
 
+  const ordered = useMemo(() => inOrder(chapters), [chapters]);
+  const positions = useMemo(() => new Map(ordered.map(({ id }, index) => [id, index + 1])), [ordered]);
+  // 之後有新增或刪除章節，就退不回那個順序了
+  const canUndo = previousOrder.length === ordered.length;
+
   const handleDragStart = (e: React.DragEvent<HTMLDivElement>, chapterId: string) => {
     setDraggedChapterId(chapterId);
-    e.dataTransfer.setData('text/plain', chapterId);
+    // 放純文字的話，拖到稿子或輸入框上放開會多出一串編號
+    e.dataTransfer.setData('application/x-genesis-chapter', chapterId);
     e.dataTransfer.effectAllowed = 'move';
   };
 
@@ -47,38 +53,25 @@ const ChapterList: React.FC<ChapterListProps> = ({
     e.dataTransfer.dropEffect = 'move';
   };
 
+  const reorder = async (ids: string[]) => {
+    const before = ordered.map(chapter => chapter.id);
+    if (ids.join() === before.join()) return;
+    try {
+      await dispatch(reorderChapters({ projectId: ordered[0].projectId, ids })).unwrap();
+      setPreviousOrder(before);
+    } catch (error) {
+      log.error('章節排序失敗:', error);
+      dispatch(addNotification({
+        type: 'error', title: '章節順序沒有變動', message: (error as Error)?.message ?? String(error),
+      }));
+    }
+  };
+
   const handleDrop = (e: React.DragEvent<HTMLDivElement>, targetChapterId: string) => {
     e.preventDefault();
-    
-    if (!draggedChapterId || draggedChapterId === targetChapterId) return;
-    
-    const sourceChapter = chapters.find(c => c.id === draggedChapterId);
-    const targetChapter = chapters.find(c => c.id === targetChapterId);
-    
-    if (!sourceChapter || !targetChapter) return;
-    
-    // 創建新的章節數組，按照當前順序排序
-    const updatedChapters = [...chapters].sort((a, b) => a.order - b.order);
-    
-    // 移除拖動的章節
-    const filteredChapters = updatedChapters.filter(c => c.id !== draggedChapterId);
-    
-    // 找到目標章節的索引
-    const targetIndex = filteredChapters.findIndex(c => c.id === targetChapterId);
-    
-    // 在目標位置插入拖動的章節
-    filteredChapters.splice(targetIndex, 0, sourceChapter);
-    
-    // 更新所有章節的順序
-    const reorderedChapters = filteredChapters.map((c, index) => ({
-      ...c,
-      order: index + 1,
-    }));
-    
-    // 更新章節順序
-    onReorderChapters(reorderedChapters);
-    
     setDraggedChapterId(null);
+    if (!draggedChapterId) return;
+    reorder(moveTo(ordered.map(chapter => chapter.id), draggedChapterId, positions.get(targetChapterId)!));
   };
 
   const handleDragEnd = () => {
@@ -129,13 +122,13 @@ const ChapterList: React.FC<ChapterListProps> = ({
   
   // 過濾章節列表
   const filteredChapters = useMemo(() => {
-    if (!searchQuery.trim()) return chapters;
+    if (!searchQuery.trim()) return ordered;
     
-    return chapters.filter(chapter => 
+    return ordered.filter(chapter => 
       chapter.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      chapter.order.toString().includes(searchQuery)
+      String(positions.get(chapter.id)).includes(searchQuery)
     );
-  }, [chapters, searchQuery]);
+  }, [ordered, positions, searchQuery]);
 
   return (
     <>
@@ -144,10 +137,11 @@ const ChapterList: React.FC<ChapterListProps> = ({
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-medium text-warm-gold">章節列表</h2>
           <div className="flex space-x-2">
-            {chapters.length > 0 && (
-              <ChapterBatchActions 
-                chapters={chapters}
-                onReorderChapters={onReorderChapters}
+            {chapters.length > 1 && (
+              <ChapterBatchActions
+                chapters={ordered}
+                onReorder={reorder}
+                onUndo={canUndo ? () => reorder(previousOrder) : undefined}
               />
             )}
             <button
@@ -206,9 +200,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
           </div>
         ) : (
           <div className="space-y-2">
-            {[...filteredChapters]
-              .sort((a, b) => a.order - b.order)
-              .map((chapter) => (
+            {filteredChapters.map((chapter) => (
                 <div
                   key={chapter.id}
                   draggable={renaming?.id !== chapter.id}
@@ -226,7 +218,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center">
                       <span className="w-6 h-6 flex items-center justify-center rounded-full bg-bg-dark/80 text-xs text-warm-gold mr-2">
-                        {chapter.chapterNumber || chapter.order}
+                        {positions.get(chapter.id)}
                       </span>
                       {renaming?.id === chapter.id ? (
                         <input
@@ -289,7 +281,7 @@ const ChapterList: React.FC<ChapterListProps> = ({
                         <MenuItem icon="✏️" onClick={() => {
                           renameCancelled.current = false;
                           setRenaming({ id: chapter.id, title: chapter.title });
-                        }}>重命名</MenuItem>
+                        }}>重新命名</MenuItem>
                         <MenuItem icon="⚙️" onClick={() => handleEditChapter(chapter)}>管理章節</MenuItem>
                         <MenuItem icon="📋" onClick={() => navigator.clipboard.writeText(chapter.title)}>複製標題</MenuItem>
                         <MenuItem 

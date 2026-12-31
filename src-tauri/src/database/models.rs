@@ -97,8 +97,6 @@ pub struct UpdateChapterRequest {
     pub id: String,
     pub title: Option<String>,
     pub content: Option<String>,
-    pub order_index: Option<i32>,
-    pub chapter_number: Option<i32>, // 章節編號
     pub metadata: Option<String>, // JSON 格式的元數據（包含筆記等）
 }
 

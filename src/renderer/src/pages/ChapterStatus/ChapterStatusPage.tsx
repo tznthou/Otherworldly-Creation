@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAppDispatch } from '../../hooks/redux';
+import { setCurrentChapter } from '../../store/slices/chaptersSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
 import { Card, CardContent } from '../../components/UI/Card';
 import { chapterStatusService, ChapterStatus } from '../../services/chapterStatusService';
 import { Chapter } from '../../api/models';
+import { countWords, plainText } from '../../utils/wordCount';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -36,29 +38,6 @@ const ChapterStatusPage: React.FC = () => {
         const { api } = await import('../../api');
         const chaptersData = await api.chapters.getByProjectId(projectId);
         
-        // 計算字數的輔助函數
-        const calculateWordCount = (content: unknown[]): number => {
-          if (!content || !Array.isArray(content)) return 0;
-          
-          let totalCount = 0;
-          const processNode = (node: Record<string, unknown>) => {
-            if (node.text && typeof node.text === 'string') {
-              // 計算中文字符數，移除空白字符
-              totalCount += node.text.replace(/\s/g, '').length;
-            }
-            if (node.children && Array.isArray(node.children)) {
-              node.children.forEach(processNode);
-            }
-          };
-          
-          content.forEach((item: unknown) => {
-            if (typeof item === 'object' && item !== null) {
-              processNode(item as Record<string, unknown>);
-            }
-          });
-          return totalCount;
-        };
-
         // 確保章節有狀態屬性和正確的字數
         const chaptersWithStatus = chaptersData.map(chapter => {
           // 從 metadata 中讀取狀態
@@ -88,7 +67,7 @@ const ChapterStatusPage: React.FC = () => {
           return {
             ...chapter,
             status,
-            wordCount: chapter.wordCount || calculateWordCount(chapter.content)
+            wordCount: countWords(plainText(chapter.content))
           };
         });
         
@@ -114,7 +93,7 @@ const ChapterStatusPage: React.FC = () => {
         
       } catch (err) {
         log.error('載入章節失敗:', err);
-        setError('載入章節資料失敗，請稍後再試');
+        setError(`讀不到章節：${(err as Error).message}`);
       } finally {
         setLoading(false);
       }
@@ -141,6 +120,11 @@ const ChapterStatusPage: React.FC = () => {
 
   const _getStatusLabel = (status: string) => {
     return chapterStatusService.getStatusLabel(status as ChapterStatus);
+  };
+
+  const openChapter = (chapterId: string) => {
+    dispatch(setCurrentChapter(null));
+    navigate(`/project/${projectId}`, { state: { chapterId } });
   };
 
   // 🔧 修復：使用 Redux updateChapter action 來更新章節狀態
@@ -389,7 +373,7 @@ const ChapterStatusPage: React.FC = () => {
                           ))}
                         </select>
                         <button
-                          onClick={() => navigate(`/project/${projectId}`)}
+                          onClick={() => openChapter(chapter.id)}
                           className="bg-warm-gold hover:bg-warm-gold px-3 py-1 rounded text-xs transition-colors"
                         >
                           編輯

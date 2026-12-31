@@ -145,25 +145,22 @@ pub async fn query_ai_history(request: QueryAIHistoryRequest) -> Result<Vec<AIGe
     Ok(histories)
 }
 
-/// 標記某個歷史記錄為已選擇
+/// 標記或取消標記一筆歷史記錄
 #[command]
-pub async fn mark_ai_history_selected(history_id: String, project_id: String) -> Result<(), String> {
+pub async fn mark_ai_history_selected(history_id: String, project_id: String, selected: bool) -> Result<(), String> {
     let db = get_db().map_err(|e| e.to_string())?;
     let conn = db.lock().map_err(|e| format!("無法獲取資料庫鎖: {}", e))?;
-    
-    // 首先將該專案的所有歷史記錄標記為未選擇
+    mark(&conn, &history_id, &project_id, selected)
+}
+
+/// 一本作品最多留一個標記
+fn mark(conn: &Connection, history_id: &str, project_id: &str, selected: bool) -> Result<(), String> {
     conn.execute(
-        "UPDATE ai_generation_history SET selected = 0 WHERE project_id = ?1",
-        [&project_id],
-    ).map_err(|e| format!("更新歷史記錄失敗: {}", e))?;
-    
-    // 然後將指定的歷史記錄標記為已選擇
-    conn.execute(
-        "UPDATE ai_generation_history SET selected = 1 WHERE id = ?1",
-        [&history_id],
-    ).map_err(|e| format!("標記歷史記錄失敗: {}", e))?;
-    
-    Ok(())
+        "UPDATE ai_generation_history SET selected = (id = ?1 AND ?3) WHERE project_id = ?2",
+        params![history_id, project_id, selected],
+    )
+    .map(|_| ())
+    .map_err(|e| format!("標記歷史記錄失敗: {}", e))
 }
 
 /// 刪除 AI 生成歷史記錄
@@ -224,4 +221,36 @@ pub async fn cleanup_ai_history(project_id: String, keep_count: i32) -> Result<i
     ).map_err(|e| format!("清理歷史記錄失敗: {}", e))?;
     
     Ok(deleted_count as i32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::migrations::run_migrations;
+
+    #[test]
+    fn a_book_keeps_one_mark_and_it_can_be_taken_back() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        for (book, record) in [("p1", "a"), ("p1", "b"), ("p2", "c")] {
+            conn.execute_batch(&format!(
+                "INSERT OR IGNORE INTO projects (id, name) VALUES ('{book}', '{book}');
+                 INSERT OR IGNORE INTO chapters (id, project_id, title, order_index) VALUES ('{book}-1', '{book}', '一', 1);
+                 INSERT INTO ai_generation_history (id, project_id, chapter_id, model, prompt, generated_text)
+                 VALUES ('{record}', '{book}', '{book}-1', 'm', '接著寫', '內容');"
+            ))
+            .unwrap();
+        }
+        let marked = || -> String {
+            conn.query_row("SELECT COALESCE(group_concat(id), '') FROM ai_generation_history WHERE selected = 1", [], |row| row.get(0))
+                .unwrap()
+        };
+
+        mark(&conn, "c", "p2", true).unwrap();
+        mark(&conn, "a", "p1", true).unwrap();
+        mark(&conn, "b", "p1", true).unwrap();
+        assert_eq!(marked(), "b,c");
+        mark(&conn, "b", "p1", false).unwrap();
+        assert_eq!(marked(), "c", "別本書的標記不受影響");
+    }
 }

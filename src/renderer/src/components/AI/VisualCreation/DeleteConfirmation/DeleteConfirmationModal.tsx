@@ -89,7 +89,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
           <button
             onClick={onClose}
             disabled={isDeleting}
-            className="p-2 text-text-secondary/80 hover:text-text-secondary/40 hover:bg-bg-dark/80 rounded-lg transition-colors disabled:opacity-50"
+            className="p-2 text-text-secondary/80 hover:text-text-primary hover:bg-bg-dark/80 rounded-lg transition-colors disabled:opacity-50"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -119,7 +119,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
             <div className="flex items-center space-x-4 text-sm text-text-secondary/80 mb-4">
               <span>使用的服務:</span>
               {Object.entries(stats.byProvider).map(([provider, count]) => (
-                <span key={provider} className="px-2 py-1 bg-bg-dark/80/50 rounded">
+                <span key={provider} className="px-2 py-1 bg-bg-dark/50 rounded">
                   {serviceName(provider)}: {count} 張
                 </span>
               ))}
@@ -236,7 +236,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
                 value={deleteReason}
                 onChange={(e) => setDeleteReason(e.target.value)}
                 placeholder="例如: 品質不佳、不符合需求、重複圖片..."
-                className="w-full px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 text-text-secondary/20 placeholder-gray-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-gold-500 focus:border-transparent"
+                className="w-full px-3 py-2 bg-bg-dark/80 border border-warm-gold/10 text-text-primary placeholder-gray-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-gold-500 focus:border-transparent"
                 disabled={isDeleting}
               />
             </div>
@@ -275,7 +275,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
               <button
                 onClick={onClose}
                 disabled={isDeleting}
-                className="px-4 py-2 text-text-secondary hover:text-text-secondary/20 hover:bg-bg-dark/80 rounded-lg transition-colors disabled:opacity-50"
+                className="px-4 py-2 text-text-secondary hover:text-text-primary hover:bg-bg-dark/80 rounded-lg transition-colors disabled:opacity-50"
               >
                 取消
               </button>

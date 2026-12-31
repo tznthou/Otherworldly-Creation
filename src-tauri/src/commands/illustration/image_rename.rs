@@ -27,8 +27,8 @@ fn validate_rename_name(new_name: &str) -> Result<(), String> {
         return Err("新名稱不能為空".to_string());
     }
 
-    if new_name.len() > 200 {
-        return Err("名稱過長，請限制在200字符內".to_string());
+    if new_name.chars().count() > 200 {
+        return Err("名稱太長，最多 200 個字".to_string());
     }
 
     if new_name.contains(['/', '\\']) || new_name.contains("..") {
@@ -149,6 +149,8 @@ mod tests {
         assert!(validate_rename_name("   ").is_err());
         assert!(validate_rename_name(&"a".repeat(201)).is_err());
         assert!(validate_rename_name(&"a".repeat(200)).is_ok());
+        assert!(validate_rename_name(&"城".repeat(200)).is_ok(), "中文也要能取到 200 個字");
+        assert!(validate_rename_name(&"城".repeat(201)).is_err());
     }
 
     #[test]

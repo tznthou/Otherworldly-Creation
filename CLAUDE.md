@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> 新 session 開始前，先讀取 `.claude/RESUME.md`
+> 新 session 開始前，先讀自動記憶目錄裡的 `RESUME.md`（`MEMORY.md` 第一條）。專案內的 `.claude/RESUME.md` 是舊檔，只有「不要做的事」那段還有效
 
 ## 📐 動工前必讀
 
@@ -33,7 +33,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Genesis Chronicle v2.0.1** - AI-powered Chinese light novel writing application
 - **Stack**: Tauri v2 + Rust + React/TypeScript + SQLite
-- **Scale**: 109,509 lines of code across 457 files (3 languages)
+- **Scale**: 47,508 lines of code across 290 tracked files (TypeScript, Rust, JavaScript; `cloc`, 2026-12-30)
 - **AI**: 5 providers (Ollama, OpenAI, Gemini, Claude, OpenRouter)
 - **Security**: OS-native Keyring encryption for API keys (v1.2.8+)
 - **Design**: Human-centered warm design system (v2.0.0+)
@@ -79,7 +79,7 @@ npm run pre-release            # Complete pre-release quality check
 # Development
 npm run dev                    # Start Tauri desktop app
 npm run dev:renderer          # Frontend only (for UI development)
-npm run lint                  # ESLint check & auto-fix
+npm run lint                  # ESLint check (does not fix anything)
 npx tsc --noEmit             # TypeScript type check
 cargo check --manifest-path src-tauri/Cargo.toml  # Rust compile check
 
@@ -164,9 +164,9 @@ npm run setup              # Quick project setup
 - **Dynamic Model Discovery**: Auto-discovery of available models from all five services. Claude and Gemini fall back to a short built-in list only when a compatible server has no model list
 
 ### Security & API Key Management
-- **Keychain only**: the database holds a marker (`keychain:v1`), never the key. Plaintext left by old versions is moved at startup
+- **Keychain only**: the database holds a marker (`keychain:v2` for AI services, `keychain:v1` for Pollinations), never the key. Plaintext left by old versions is moved at startup
 - **Backups carry no keys**: `leave_keys_out_of_copy` runs on every copy. After a restore, a service whose custom address changed does not get its key back
-- **A saved key never follows a new address**: changing the host requires typing the key again
+- **A saved key never follows a new address**: the keychain account name ends with the host the key is sent to (`provider_account`), so changing the host or the service type requires typing the key again
 - **Dialogs**: `window.confirm` returns a Promise under Tauri and is always truthy. Use `confirmAction()` from `utils/confirmAction.ts`; ESLint `no-alert` blocks the rest
 - **Dependencies**: `.github/workflows/audit.yml` runs weekly. See [docs/TOOLING.md](docs/TOOLING.md)
 - **Documentation**: [docs/KEYRING_IMPLEMENTATION_SUMMARY.md](docs/KEYRING_IMPLEMENTATION_SUMMARY.md), [docs/KEYRING_TEST.md](docs/KEYRING_TEST.md)
@@ -182,7 +182,7 @@ npm run setup              # Quick project setup
 
 **Scope**: TDD applies **forward only**. New code gets tests first; existing code gets tests only when you touch it. Never retrofit tests across the codebase.
 
-**Baseline (must stay green)**: frontend 123 passed / Rust 186 passed / **0 failed** (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
+**Baseline (must stay green)**: **0 failed**. As of 2026-12-30 (`1640f94`): frontend 241 passed, Rust 220 passed on macOS and 215 on Windows (1 Rust test is `#[ignore]`d: it writes sample EPUBs for a human to open). For later numbers read the latest CI run on `main`, not this line. CI runs on every push to `main` and every PR — `frontend` on ubuntu + windows, `rust` on windows + macos. A red CI is a real signal now.
 
 ```bash
 npm test                                          # jest (unit + integration projects)

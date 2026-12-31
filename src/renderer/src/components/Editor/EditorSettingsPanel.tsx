@@ -53,7 +53,7 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
               onClick={() => dispatch(setFontFamily(font.value))}
               className={`p-3 rounded-lg border text-left transition-all ${
                 settings.fontFamily === font.value
-                  ? 'border-warm-gold bg-warm-gold/50/10 text-warm-gold'
+                  ? 'border-warm-gold bg-warm-gold/10 text-warm-gold'
                   : 'border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm text-gray-300 hover:border-warm-gold/20'
               }`}
             >
@@ -95,7 +95,7 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
               onClick={() => dispatch(setFontWeight(weight))}
               className={`p-2 rounded-lg border text-sm transition-all ${
                 settings.fontWeight === weight
-                  ? 'border-warm-gold bg-warm-gold/50/10 text-warm-gold'
+                  ? 'border-warm-gold bg-warm-gold/10 text-warm-gold'
                   : 'border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm text-gray-300 hover:border-warm-gold/20'
               }`}
               style={{ fontWeight: FONT_WEIGHTS[weight] }}
@@ -180,7 +180,7 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
               onClick={() => dispatch(setTextAlign(align))}
               className={`p-2 rounded-lg border text-sm transition-all ${
                 settings.textAlign === align
-                  ? 'border-warm-gold bg-warm-gold/50/10 text-warm-gold'
+                  ? 'border-warm-gold bg-warm-gold/10 text-warm-gold'
                   : 'border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm text-gray-300 hover:border-warm-gold/20'
               }`}
             >
@@ -225,7 +225,7 @@ const EditorSettingsPanel: React.FC<EditorSettingsPanelProps> = ({ className = '
               onClick={() => dispatch(setTheme(theme.value))}
               className={`p-3 rounded-lg border text-left transition-all ${
                 settings.theme === theme.value
-                  ? 'border-warm-gold bg-warm-gold/50/10'
+                  ? 'border-warm-gold bg-warm-gold/10'
                   : 'border-warm-gold/10 bg-bg-light/50 backdrop-blur-sm hover:border-warm-gold/20'
               }`}
             >

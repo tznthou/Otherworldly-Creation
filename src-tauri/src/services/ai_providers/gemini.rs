@@ -13,6 +13,7 @@ use super::security::validate;
 use super::story_text::{story_text, Ending};
 use crate::services::http;
 
+pub(super) const OFFICIAL: &str = "https://generativelanguage.googleapis.com/v1beta";
 const TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Serialize)]
@@ -130,7 +131,7 @@ impl GeminiProvider {
     pub fn new(config: &ProviderConfig) -> Result<Self> {
         Ok(Self {
             api_key: config.required_key("Gemini")?,
-            endpoint: config.address("https://generativelanguage.googleapis.com/v1beta"),
+            endpoint: config.address(OFFICIAL),
             client: http::client(TIMEOUT).map_err(|e| anyhow!(e))?,
         })
     }

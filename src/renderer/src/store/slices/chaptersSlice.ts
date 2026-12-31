@@ -2,10 +2,12 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { Descendant } from 'slate';
 import { api } from '../../api';
 import { Chapter } from '../../api/models';
+import { inOrder } from '../../utils/chapterOrder';
+import { countWords, plainText } from '../../utils/wordCount';
 import { deleteProject } from './projectsSlice';
 
 /** 打了但還沒寫進資料庫的稿子。edit 用來分辨「寫完的是不是最新那一版」 */
-export type UnsavedChapters = Record<string, { projectId: string; content: Descendant[]; edit: number }>;
+export type UnsavedChapters = Record<string, { projectId: string; title: string; content: Descendant[]; edit: number }>;
 
 interface ChaptersState {
   chapters: Chapter[];
@@ -44,26 +46,30 @@ export const createChapter = createAsyncThunk(
     projectId: string;
     title: string;
     content?: Descendant[];
-    order?: number;
   }) => {
     const chapterId = await api.chapters.create({
       ...chapterData,
       content: chapterData.content || [{ type: 'paragraph', children: [{ text: '' }] }],
-      order: chapterData.order ?? 0,
     });
     const chapter = await api.chapters.getById(chapterId);
     return chapter;
   }
 );
 
-/** 改名稱、順序、狀態、筆記。不送稿子：呼叫端手上的稿子可能是舊的 */
+/** 改名稱、狀態、筆記。不送稿子和順序：呼叫端手上的可能是舊的 */
 export const updateChapter = createAsyncThunk(
   'chapters/update',
   async (chapter: Chapter) => {
-    const { id, title, order, chapterNumber, metadata } = chapter;
-    await api.chapters.update({ id, title, order, chapterNumber, metadata });
+    const { id, title, metadata } = chapter;
+    await api.chapters.update({ id, title, metadata });
     return chapter;
   }
+);
+
+/** ids 要包含整本書的章節 */
+export const reorderChapters = createAsyncThunk(
+  'chapters/reorder',
+  ({ projectId, ids }: { projectId: string; ids: string[] }) => api.chapters.reorder(projectId, ids)
 );
 
 /** 只由 store/chapterSaving.ts 呼叫，它負責排隊與重試 */
@@ -80,9 +86,11 @@ export const deleteChapter = createAsyncThunk(
   }
 );
 
+const wordsIn = (content: Descendant[]) => countWords(plainText(content));
+
 const withLatestContent = (chapter: Chapter, unsaved: UnsavedChapters): Chapter => {
   const content = unsaved[chapter.id]?.content ?? chapter.content;
-  return { ...chapter, content, wordCount: calculateWordCount(content) };
+  return { ...chapter, content, wordCount: wordsIn(content) };
 };
 
 const forgetUnsaved = (state: ChaptersState, id: string) => {
@@ -101,12 +109,12 @@ const chaptersSlice = createSlice({
       const current = state.currentChapter;
       if (!current) return;
       const content = action.payload;
-      const wordCount = calculateWordCount(content);
+      const wordCount = wordsIn(content);
       Object.assign(current, { content, wordCount });
       const listed = state.chapters.find(c => c.id === current.id);
       if (listed) Object.assign(listed, { content, wordCount });
       state.edits += 1;
-      state.unsaved[current.id] = { projectId: current.projectId, content, edit: state.edits };
+      state.unsaved[current.id] = { projectId: current.projectId, title: current.title, content, edit: state.edits };
     },
   },
   extraReducers: (builder) => {
@@ -137,7 +145,7 @@ const chaptersSlice = createSlice({
         // 🔥 修復：新建章節時也要重新計算字數
         const newChapter = {
           ...action.payload,
-          wordCount: calculateWordCount(action.payload.content)
+          wordCount: wordsIn(action.payload.content)
         };
         state.chapters.push(newChapter);
         // 自動選擇新創建的章節
@@ -152,9 +160,19 @@ const chaptersSlice = createSlice({
       .addCase(updateChapter.fulfilled, (state, { payload }) => {
         for (const chapter of [state.chapters.find(c => c.id === payload.id), state.currentChapter]) {
           if (chapter?.id === payload.id) {
-            Object.assign(chapter, payload, { content: chapter.content, wordCount: chapter.wordCount });
+            const { content, wordCount, order } = chapter;
+            Object.assign(chapter, payload, { content, wordCount, order });
           }
         }
+      })
+
+      // reorderChapters
+      .addCase(reorderChapters.fulfilled, (state, { meta }) => {
+        for (const chapter of [...state.chapters, state.currentChapter]) {
+          const index = chapter ? meta.arg.ids.indexOf(chapter.id) : -1;
+          if (chapter && index >= 0) chapter.order = index + 1;
+        }
+        state.chapters = inOrder(state.chapters);
       })
 
       // saveChapterContent
@@ -190,33 +208,13 @@ const chaptersSlice = createSlice({
   },
 });
 
-// 輔助函數：計算字數
-const calculateWordCount = (content: Descendant[]): number => {
-  const getText = (nodes: Descendant[]): string => {
-    return nodes
-      .map(node => {
-        if ('text' in node) {
-          return node.text;
-        } else if ('children' in node) {
-          return getText(node.children);
-        }
-        return '';
-      })
-      .join('');
-  };
-
-  const text = getText(content);
-  // 中文字符計算
-  const chineseChars = text.match(/[\u4e00-\u9fff]/g) || [];
-  // 英文單詞計算
-  const englishWords = text.match(/[a-zA-Z]+/g) || [];
-  
-  return chineseChars.length + englishWords.length;
-};
-
 export const {
   setCurrentChapter,
   updateCurrentChapterContent,
 } = chaptersSlice.actions;
+
+/** 使用中的這一章是第幾章。照現在的順序算，刪掉或搬動別章之後也對得上 */
+export const selectCurrentPosition = ({ chapters: { chapters, currentChapter } }: { chapters: ChaptersState }): number =>
+  inOrder(chapters).findIndex(chapter => chapter.id === currentChapter?.id) + 1;
 
 export default chaptersSlice.reducer;

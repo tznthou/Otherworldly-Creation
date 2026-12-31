@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
-import { updateChapter, deleteChapter, Chapter } from '../../store/slices/chaptersSlice';
+import { updateChapter, deleteChapter, reorderChapters, Chapter } from '../../store/slices/chaptersSlice';
 import { closeModal } from '../../store/slices/uiSlice';
 import { addNotification } from '../../store/slices/notificationSlice';
 import ConfirmDialog from '../UI/ConfirmDialog';
+import { inOrder, moveTo } from '../../utils/chapterOrder';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -12,18 +13,17 @@ const log = createLogger('ChapterManageModal');
 interface ChapterManageModalProps {
   chapter: Chapter;
   allChapters: Chapter[];
-  onReorder: (chapters: Chapter[]) => void;
 }
 
 const ChapterManageModal: React.FC<ChapterManageModalProps> = ({
   chapter,
   allChapters,
-  onReorder,
 }) => {
   const dispatch = useAppDispatch();
+  const position = inOrder(allChapters).findIndex(c => c.id === chapter.id) + 1;
   
   const [chapterTitle, setChapterTitle] = useState(chapter.title);
-  const [chapterOrder, setChapterOrder] = useState(chapter.order);
+  const [chapterOrder, setChapterOrder] = useState(position);
   const [chapterStatus, setChapterStatus] = useState<'draft' | 'in_progress' | 'review' | 'completed'>(() => {
     try {
       const metadata = chapter.metadata ? JSON.parse(chapter.metadata) : {};
@@ -41,14 +41,14 @@ const ChapterManageModal: React.FC<ChapterManageModalProps> = ({
   // 當章節變更時更新表單
   useEffect(() => {
     setChapterTitle(chapter.title);
-    setChapterOrder(chapter.order);
+    setChapterOrder(position);
     try {
       const metadata = chapter.metadata ? JSON.parse(chapter.metadata) : {};
       setChapterStatus(metadata.status || 'draft');
     } catch {
       setChapterStatus('draft');
     }
-  }, [chapter]);
+  }, [chapter, position]);
 
   const handleClose = () => {
     dispatch(closeModal('chapterManage'));
@@ -69,37 +69,22 @@ const ChapterManageModal: React.FC<ChapterManageModalProps> = ({
     if (!validate()) return;
 
     setIsSubmitting(true);
+    let saved = false;
 
     try {
       await dispatch(updateChapter({
         ...chapter,
         title: chapterTitle,
-        order: chapterOrder,
         metadata: JSON.stringify({
           ...(chapter.metadata ? JSON.parse(chapter.metadata) : {}),
           status: chapterStatus,
         }),
       })).unwrap();
+      saved = true;
 
-      // 如果順序變更，重新排序所有章節
-      if (chapterOrder !== chapter.order) {
-        const updatedChapters = [...allChapters]
-          .filter(c => c.id !== chapter.id)
-          .sort((a, b) => a.order - b.order);
-        
-        // 在新位置插入章節
-        updatedChapters.splice(chapterOrder - 1, 0, {
-          ...chapter,
-          order: chapterOrder,
-        });
-        
-        // 更新所有章節的順序
-        const reorderedChapters = updatedChapters.map((c, index) => ({
-          ...c,
-          order: index + 1,
-        }));
-        
-        onReorder(reorderedChapters);
+      if (chapterOrder !== position) {
+        const ids = moveTo(inOrder(allChapters).map(c => c.id), chapter.id, chapterOrder);
+        await dispatch(reorderChapters({ projectId: chapter.projectId, ids })).unwrap();
       }
 
       dispatch(addNotification({
@@ -112,9 +97,8 @@ const ChapterManageModal: React.FC<ChapterManageModalProps> = ({
       handleClose();
     } catch (error) {
       log.error('更新章節失敗:', error);
-      setErrors({
-        title: '更新章節失敗，請稍後再試',
-      });
+      const reason = (error as Error)?.message ?? String(error);
+      setErrors({ title: saved ? `名稱和狀態已經存好，順序沒有變動：${reason}` : `沒有存進去：${reason}` });
     } finally {
       setIsSubmitting(false);
     }

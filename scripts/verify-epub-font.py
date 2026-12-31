@@ -196,6 +196,7 @@ def probe(chrome: str, epub_path: Path):
                     "--headless",
                     "--disable-gpu",
                     "--no-sandbox",
+                    "--use-mock-keychain",
                     "--dump-dom",
                     "--virtual-time-budget=8000",
                     f"http://127.0.0.1:{port}/probe.html",

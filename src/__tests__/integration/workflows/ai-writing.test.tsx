@@ -61,14 +61,6 @@ async function openPanel(editor: HistoryEditor & Editor) {
 const start = () => fireEvent.click(screen.getByRole('button', { name: /開始 AI 續寫/ }));
 const slider = (name: RegExp) => screen.getByText(name).parentElement!.querySelector('input')!;
 
-// fetchAIProviders 兩秒內不會重抓，每個測試往後推一點
-let now = Date.now();
-beforeEach(() => {
-  now += 10_000;
-  jest.spyOn(Date, 'now').mockReturnValue(now);
-});
-afterEach(() => jest.restoreAllMocks());
-
 describe('AI 續寫', () => {
   it('把游標前後的故事和使用者的設定送出去', async () => {
     const { requests } = answerWith('好。');

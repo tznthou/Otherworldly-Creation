@@ -5,6 +5,7 @@ import { useAppDispatch } from '../../../../../hooks/redux';
 import { IllustrationHistoryItem } from '../../../../../types/illustration';
 import { EbookImagePosition } from '../../../../../types/ebookPreparation';
 import { SafeImage } from '../../../../UI/SafeImage';
+import { POSITION_LABELS } from './positions';
 import { createLogger } from '../../../../../utils/logger';
 import { useEbookPreparationPersistence } from '../../../../../hooks/useEbookPreparationPersistence';
 import {
@@ -18,15 +19,17 @@ const log = createLogger('ChapterConfigurationPanel');
 
 interface ChapterConfigurationPanelProps {
   selectedImages: IllustrationHistoryItem[];
+  illustrations: IllustrationHistoryItem[];
   projectId: string;
 }
 
 const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
   selectedImages,
+  illustrations,
   projectId
 }) => {
   const dispatch = useAppDispatch();
-  const chapters = useSelector((state: RootState) => state.chapters.chapters);
+  const { chapters, loading: loadingChapters, error: chaptersError } = useSelector((state: RootState) => state.chapters);
   const currentProject = useSelector((state: RootState) => state.projects.currentProject);
   const ebookConfig = useSelector((state: RootState) => state.ebookPreparation.currentConfig);
   // 持久化 hook 的三處 setError 全寫進這裡。在此之前沒有任何元件讀它，
@@ -79,11 +82,11 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
   }, [chapters, projectId]);
 
   const positionOptions = [
-    { value: EbookImagePosition.ChapterHeader, label: '章節開頭', icon: '📖', color: 'bg-blue-500' },
-    { value: EbookImagePosition.ChapterEnd, label: '章節結尾', icon: '📄', color: 'bg-green-500' },
-    { value: EbookImagePosition.InlineText, label: '文中插圖', icon: '🖼️', color: 'bg-purple-500' },
-    { value: EbookImagePosition.FullPage, label: '全頁插圖', icon: '🎨', color: 'bg-orange-500' },
-    { value: EbookImagePosition.SceneIllustration, label: '場景插圖', icon: '🏞️', color: 'bg-teal-500' }
+    { value: EbookImagePosition.ChapterHeader, icon: '📖' },
+    { value: EbookImagePosition.ChapterEnd, icon: '📄' },
+    { value: EbookImagePosition.InlineText, icon: '🖼️' },
+    { value: EbookImagePosition.FullPage, icon: '🎨' },
+    { value: EbookImagePosition.SceneIllustration, icon: '🏞️' }
   ];
 
   // 從 Redux config 計算已分配的圖片 IDs
@@ -170,17 +173,12 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
   }, [ebookConfig, dispatch]);
 
   const getImageById = useCallback((imageId: string) => {
-    return selectedImages.find(img => img.id === imageId);
-  }, [selectedImages]);
+    return illustrations.find(img => img.id === imageId);
+  }, [illustrations]);
 
-  const stats = useMemo(() => {
-    const totalImages = selectedImages.length;
-    const assignedCount = assignedImageIds.size;
-    const unassignedCount = totalImages - assignedCount;
-    const configuredChapters = ebookConfig?.chapterConfigurations.filter(c => c.images.length > 0).length || 0;
-
-    return { totalImages, assignedCount, unassignedCount, configuredChapters };
-  }, [selectedImages.length, assignedImageIds, ebookConfig]);
+  const configuredChapters = projectChapters.filter(chapter =>
+    ebookConfig?.chapterConfigurations.some(c => c.chapterId === chapter.id && c.images.length > 0)
+  ).length;
 
   // 手動儲存配置
   //
@@ -237,7 +235,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
         {errorBanner}
         <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-6 text-center">
           <div className="text-5xl mb-3">🛑</div>
-          <h4 className="text-lg font-semibold text-text-secondary/40 mb-2">排版配置暫時無法使用</h4>
+          <h4 className="text-lg font-semibold text-text-secondary mb-2">排版配置暫時無法使用</h4>
           <p className="text-sm text-text-secondary/80 mb-4">
             為避免覆寫尚未備份的排版設定，已暫停載入。請清出瀏覽器儲存空間後重試。
           </p>
@@ -258,8 +256,13 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
         {errorBanner}
         <div className="text-center py-8">
           <div className="text-4xl mb-3">📚</div>
-          <p className="text-text-secondary/80">此專案尚無章節</p>
-          <p className="text-sm text-text-secondary mt-2">請先在編輯器中建立章節</p>
+          {chaptersError ? (
+            <p className="text-red-400">讀不到章節：{chaptersError}</p>
+          ) : loadingChapters ? (
+            <p className="text-text-secondary">讀取章節中…</p>
+          ) : (
+            <p className="text-text-secondary">這本書還沒有章節，先到編輯器新增一章</p>
+          )}
         </div>
       </div>
     );
@@ -281,26 +284,26 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
 
       {/* 統計資訊 */}
       <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-4">
-        <h4 className="text-base font-medium text-text-secondary/20 mb-3 flex items-center">
+        <h4 className="text-base font-medium text-text-primary mb-3 flex items-center">
           <span className="text-xl mr-2">📊</span>
           配置統計
         </h4>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div className="bg-bg-light/40 p-3 rounded">
-            <div className="text-text-secondary/80">總圖片數</div>
-            <div className="text-lg font-semibold text-text-secondary/20">{stats.totalImages}</div>
+            <div className="text-text-secondary/80">這次勾選</div>
+            <div className="text-lg font-semibold text-text-primary">{selectedImages.length}</div>
           </div>
           <div className="bg-bg-light/40 p-3 rounded">
             <div className="text-text-secondary/80">已分配</div>
-            <div className="text-lg font-semibold text-green-400">{stats.assignedCount}</div>
+            <div className="text-lg font-semibold text-green-400">{selectedImages.length - unassignedImages.length}</div>
           </div>
           <div className="bg-bg-light/40 p-3 rounded">
             <div className="text-text-secondary/80">未分配</div>
-            <div className="text-lg font-semibold text-orange-400">{stats.unassignedCount}</div>
+            <div className="text-lg font-semibold text-orange-400">{unassignedImages.length}</div>
           </div>
           <div className="bg-bg-light/40 p-3 rounded">
             <div className="text-text-secondary/80">已配置章節</div>
-            <div className="text-lg font-semibold text-text-secondary/20">{stats.configuredChapters}/{projectChapters.length}</div>
+            <div className="text-lg font-semibold text-text-primary">{configuredChapters}/{projectChapters.length}</div>
           </div>
         </div>
       </div>
@@ -312,10 +315,9 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
           使用說明
         </h4>
         <ul className="text-warm-gold/80 text-sm space-y-1">
-          <li>• 從左側未分配圖片區拖動圖片到章節的位置區域</li>
-          <li>• 每個章節可以設定多張圖片，不同位置</li>
-          <li>• 點擊章節查看該章節的圖片配置詳情</li>
-          <li>• 可以調整圖片在章節中的顯示順序</li>
+          <li>• 先點開一章，再把左邊的圖片拖到想放的位置</li>
+          <li>• 一章可以放很多張，同一個位置的圖用「順序」決定先後</li>
+          <li>• <strong>匯出還不會照這裡放圖：</strong>EPUB 把插畫集中放在第一章前面，PDF 照匯出視窗選的位置。安排好的結果目前只看得到「排版預覽」</li>
         </ul>
       </div>
 
@@ -323,7 +325,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
         {/* 左側：未分配圖片區 */}
         <div className="lg:col-span-1">
           <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-4 sticky top-4">
-            <h4 className="text-base font-medium text-text-secondary/20 mb-4 flex items-center">
+            <h4 className="text-base font-medium text-text-primary mb-4 flex items-center">
               <span className="text-xl mr-2">🖼️</span>
               未分配圖片 ({unassignedImages.length})
             </h4>
@@ -351,6 +353,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                       className="w-full aspect-video object-cover rounded mb-2"
                       loading="lazy"
                       fallbackIcon="🎨"
+                      draggable={false}
                     />
                     <p className="text-xs text-text-secondary truncate">
                       {image.display_name || image.original_prompt?.slice(0, 50) || `圖片 ${index + 1}`}
@@ -381,7 +384,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                       <div className="flex items-center space-x-3">
                         <span className="text-2xl">{isSelected ? '📖' : '📕'}</span>
                         <div>
-                          <h5 className="font-medium text-text-secondary/40">
+                          <h5 className="font-medium text-text-secondary">
                             第 {index + 1} 章：{chapter.title}
                           </h5>
                           <p className="text-xs text-text-secondary/80">
@@ -423,7 +426,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                             >
                               <div className="flex items-center space-x-2 mb-2">
                                 <span className="text-lg">{pos.icon}</span>
-                                <span className="text-sm font-medium text-text-secondary/40">{pos.label}</span>
+                                <span className="text-sm font-medium text-text-secondary">{POSITION_LABELS[pos.value]}</span>
                                 <span className="text-xs text-text-secondary/80">({posImages.length})</span>
                               </div>
 
@@ -457,7 +460,7 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
                                               min="0"
                                               value={imgConfig.order}
                                               onChange={(e) => handleUpdateImageOrder(chapter.id, imgConfig.imageId, parseInt(e.target.value) || 0)}
-                                              className="w-12 px-1 py-0.5 bg-bg-light/40 text-text-secondary/20 rounded text-xs"
+                                              className="w-12 px-1 py-0.5 bg-bg-light/40 text-text-primary rounded text-xs"
                                             />
                                           </div>
                                         </div>
@@ -490,20 +493,12 @@ const ChapterConfigurationPanel: React.FC<ChapterConfigurationPanelProps> = ({
       <div className="bg-bg-light/50 backdrop-blur-sm rounded-lg p-4">
         <div className="flex items-center justify-between">
           <div className="text-sm text-text-secondary/80">
-            配置完成度: {stats.configuredChapters}/{projectChapters.length} 章節
+            配置完成度: {configuredChapters}/{projectChapters.length} 章節
           </div>
           <div className="flex items-center space-x-3">
             <button
-              onClick={() => {
-                log.debug('📋 [章節配置] 目前配置:', ebookConfig);
-              }}
-              className="px-4 py-2 text-sm font-medium text-text-secondary bg-bg-light/50 backdrop-blur-sm hover:bg-bg-dark/80 rounded-lg transition-colors"
-            >
-              查看配置
-            </button>
-            <button
               onClick={handleSaveConfig}
-              disabled={stats.assignedCount === 0}
+              disabled={assignedImageIds.size === 0}
               className="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
             >
               保存配置

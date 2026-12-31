@@ -13,6 +13,7 @@ use super::security::validate;
 use super::story_text::{story_text, Ending};
 use crate::services::http;
 
+pub(super) const OFFICIAL: &str = "http://127.0.0.1:11434";
 /// 本機模型第一次要載入，又可能只靠 CPU，要給它時間
 const TIMEOUT: Duration = Duration::from_secs(600);
 const LIST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -67,7 +68,7 @@ impl OllamaProvider {
     pub fn new(config: &ProviderConfig) -> Result<Self> {
         Ok(Self {
             // localhost 在部分系統會先解析成 IPv6，而 Ollama 只聽 IPv4
-            endpoint: config.address("http://127.0.0.1:11434").replace("://localhost", "://127.0.0.1"),
+            endpoint: config.address(OFFICIAL).replace("://localhost", "://127.0.0.1"),
             client: http::client(TIMEOUT).map_err(|e| anyhow!(e))?,
         })
     }

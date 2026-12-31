@@ -1,12 +1,13 @@
 import React, { useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '../../../hooks/redux';
 import { useTutorialManager } from '../../../hooks/visual-creation/useTutorialManager';
-import { fetchAIProviders } from '../../../store/slices/aiSlice';
+import { connectAI } from '../../../store/slices/aiSlice';
 import { fetchCharactersByProjectId } from '../../../store/slices/charactersSlice';
 import { addNotification } from '../../../store/slices/notificationSlice';
 import { setCurrentProject } from '../../../store/slices/projectsSlice';
 import { enterProject, fetchDrafts, setActiveTab } from '../../../store/slices/visualCreationSlice';
 import { saveDrawingPreferences } from '../../../utils/drawingPreferences';
+import ProjectListFailure from '../../UI/ProjectListFailure';
 import { CreateTab } from './CreateTab';
 import GalleryTab from './GalleryTab/GalleryTab';
 import ImagePreviewModal from './ImagePreviewModal';
@@ -20,11 +21,13 @@ const TABS = [
 
 const ChooseProject: React.FC = () => {
   const dispatch = useAppDispatch();
-  const projects = useAppSelector(state => state.projects.projects);
+  const { projects, loading, error } = useAppSelector(state => state.projects);
+  const hasNoBooks = projects.length === 0 && !loading && error === null;
   return (
     <div className="mx-auto max-w-lg space-y-3 p-10">
-      <h3 className="text-xl font-serif-tc text-warm-gold">{projects.length > 0 ? '要幫哪一本書畫？' : '還沒有書'}</h3>
-      {projects.length === 0 && <p className="text-text-secondary">先到總覽建立一本書，再回來畫插畫。</p>}
+      <h3 className="text-xl font-serif-tc text-warm-gold">{hasNoBooks ? '還沒有書' : '要幫哪一本書畫？'}</h3>
+      <ProjectListFailure />
+      {hasNoBooks && <p className="text-text-secondary">先到總覽建立一本書，再回來畫插畫。</p>}
       {projects.map(project => (
         <button
           key={project.id}
@@ -61,7 +64,7 @@ const VisualCreationCenter: React.FC = () => {
 
   // 「翻成英文」要用寫作的那個 AI
   useEffect(() => {
-    if (!hasLoadedProviders) dispatch(fetchAIProviders());
+    if (!hasLoadedProviders) dispatch(connectAI());
   }, [dispatch, hasLoadedProviders]);
 
   useEffect(() => saveDrawingPreferences({ provider, models }), [provider, models]);

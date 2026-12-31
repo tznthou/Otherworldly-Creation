@@ -72,7 +72,7 @@ class Logger {
     const parts: string[] = [];
 
     if (this.config.includeTimestamp) {
-      const timestamp = new Date().toISOString().split('T')[1].split('.')[0]; // HH:MM:SS
+      const timestamp = new Date().toTimeString().slice(0, 8); // HH:MM:SS
       parts.push(`[${timestamp}]`);
     }
 

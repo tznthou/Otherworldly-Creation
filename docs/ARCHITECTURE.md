@@ -68,7 +68,7 @@ services/         ──┘                          ├──▶ services/     
 | Ollama | 本地執行、隱私優先 | llama3.2、qwen2.5 |
 | OpenAI | 通用品質基準 | gpt-4o、gpt-4o-mini |
 | Google Gemini | 多模態、長上下文 | gemini-2.5-flash、gemini-2.5-pro |
-| Anthropic Claude | 角色心理與邏輯 | claude-3.5-sonnet、claude-3.5-haiku |
+| Anthropic Claude | 角色心理與邏輯 | claude-opus-5-6、claude-sonnet-5-6 |
 | OpenRouter | 統一接口 | 100+ 模型 |
 
 ### 資料層 `database/`
@@ -99,7 +99,7 @@ SQLite，目前 schema 版本 **v22**（`migrations.rs` 的 `MIGRATIONS` 表）�
 
 ### 頁面
 
-`Dashboard`、`ProjectEditor`、`CharacterManager`、`ChapterStatus`、`Statistics`、`Settings`、`DatabaseMaintenance`
+`Dashboard`、`ProjectEditor`、`CharacterManager`、`ChapterStatus`、`Statistics`、`Settings`
 
 ### 狀態管理
 

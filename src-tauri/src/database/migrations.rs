@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::{Connection, params};
 
 type Migration = fn(&Connection) -> Result<()>;
@@ -60,29 +60,24 @@ fn apply_pending(conn: &Connection, current_version: i32) -> Result<()> {
         [],
     )?;
     for (version, migrate) in MIGRATIONS.iter().filter(|(v, _)| *v > current_version) {
-        migrate(&tx).map_err(|e| anyhow::anyhow!("升級到版本 {} 失敗: {}", version, e))?;
+        migrate(&tx).with_context(|| format!("升級到版本 {} 失敗", version))?;
         update_version(&tx, *version)?;
     }
     tx.commit()?;
     Ok(())
 }
 
-/// 獲取當前資料庫版本
+/// 獲取當前資料庫版本。全新的資料庫還沒有這張表，算版本 0
 pub fn get_current_version(conn: &Connection) -> Result<i32> {
-    match conn.prepare("SELECT version FROM db_version ORDER BY version DESC LIMIT 1") {
-        Ok(mut stmt) => {
-            match stmt.query_row([], |row| row.get::<_, i32>(0)) {
-                Ok(version) => Ok(version),
-                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(0),
-                Err(e) => Err(anyhow::anyhow!("查詢版本失敗: {}", e)),
-            }
-        }
-        Err(e) => {
-            // 如果表不存在，返回版本 0
-            log::info!("db_version 表不存在，返回版本 0: {}", e);
-            Ok(0)
-        }
+    let recorded: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'db_version')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !recorded {
+        return Ok(0);
     }
+    Ok(conn.query_row("SELECT coalesce(max(version), 0) FROM db_version", [], |row| row.get(0))?)
 }
 
 /// 更新資料庫版本
@@ -2465,5 +2460,19 @@ mod migration_smoke_tests {
 
         assert_eq!(get_current_version(&conn).unwrap(), 2);
         assert_eq!(schema(&conn), before);
+    }
+
+    /// 讀不到版本和「沒有版本」是兩回事。當成新的資料庫，就會從頭建表並報出不相干的錯誤
+    #[test]
+    fn an_unreadable_version_is_not_mistaken_for_a_new_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("live.db");
+        run_migrations(&Connection::open(&path).unwrap()).unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[100..108].fill(0xff);
+        std::fs::write(&path, bytes).unwrap();
+
+        assert!(get_current_version(&Connection::open(&path).unwrap()).is_err());
+        assert_eq!(get_current_version(&Connection::open_in_memory().unwrap()).unwrap(), 0);
     }
 }

@@ -10,23 +10,11 @@ import {
   setSortOptions,
   deleteTemplate,
   cloneTemplate,
-  updateTemplate
+  setTemplateActive
 } from '../../store/slices/templatesSlice';
 import { TemplateImportWizard } from './TemplateImportWizard';
-import { createLogger } from '../../utils/logger';
 
-// 創建模組專用 logger
-const log = createLogger('TemplateManager');
-
-interface TemplateManagerProps {
-  onEditTemplate?: (template: NovelTemplate) => void;
-  onCreateTemplate?: () => void;
-}
-
-export const TemplateManager: React.FC<TemplateManagerProps> = ({
-  onEditTemplate,
-  onCreateTemplate,
-}) => {
+export const TemplateManager: React.FC = () => {
   const dispatch = useAppDispatch();
   const templates = useAppSelector(selectFilteredAndSortedTemplates);
   const loading = useAppSelector(selectTemplateLoading);
@@ -40,19 +28,7 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
   const [showImportWizard, setShowImportWizard] = useState(false);
 
   useEffect(() => {
-    // 添加錯誤處理，避免卡住整個設定頁面
-    const loadTemplates = async () => {
-      try {
-        log.debug('TemplateManager: 開始載入模板...');
-        await dispatch(fetchAllTemplates()).unwrap();
-        log.debug('TemplateManager: 模板載入成功');
-      } catch (error) {
-        log.error('TemplateManager: 模板載入失敗，使用空列表:', error);
-        // 不要讓錯誤傳播，使用空列表繼續運行
-      }
-    };
-    
-    loadTemplates();
+    dispatch(fetchAllTemplates());
   }, [dispatch]);
 
   useEffect(() => {
@@ -85,16 +61,10 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
     setShowDeleteConfirm(true);
   };
 
-  const handleConfirmDelete = async () => {
-    if (selectedTemplate) {
-      try {
-        await dispatch(deleteTemplate(selectedTemplate.id)).unwrap();
-        setShowDeleteConfirm(false);
-        setSelectedTemplate(null);
-      } catch (error) {
-        log.error('刪除模板失敗:', error);
-      }
-    }
+  // 失敗的原因由 slice 收著，顯示在清單上方
+  const handleConfirmDelete = () => {
+    if (selectedTemplate) dispatch(deleteTemplate(selectedTemplate.id));
+    handleCancelDelete();
   };
 
   const handleCancelDelete = () => {
@@ -102,26 +72,12 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
     setSelectedTemplate(null);
   };
 
-  const handleCloneTemplate = async (template: NovelTemplate) => {
-    try {
-      await dispatch(cloneTemplate({ 
-        id: template.id, 
-        newName: `${template.name} (副本)` 
-      })).unwrap();
-    } catch (error) {
-      log.error('複製模板失敗:', error);
-    }
+  const handleCloneTemplate = (template: NovelTemplate) => {
+    dispatch(cloneTemplate({ id: template.id, newName: `${template.name} (副本)` }));
   };
 
-  const handleToggleActive = async (template: NovelTemplate) => {
-    try {
-      await dispatch(updateTemplate({
-        id: template.id,
-        updates: { isActive: !template.isActive }
-      })).unwrap();
-    } catch (error) {
-      log.error('更新模板狀態失敗:', error);
-    }
+  const handleToggleActive = (template: NovelTemplate) => {
+    dispatch(setTemplateActive({ id: template.id, isActive: template.isActive === false }));
   };
 
   const getTemplateTypeColor = (type: TemplateType): string => {
@@ -154,18 +110,6 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
           </p>
         </div>
         <div className="flex items-center space-x-3">
-          {onCreateTemplate && (
-            <button
-              onClick={onCreateTemplate}
-              className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-lg shadow-sm text-white bg-warm-gold/50 hover:bg-gold-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gold-500"
-            >
-              <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-              </svg>
-              新增模板
-            </button>
-          )}
-          
           <button
             onClick={() => setShowImportWizard(true)}
             className="inline-flex items-center px-4 py-2 border border-warm-gold/10 text-sm font-medium rounded-lg shadow-sm text-gray-300 bg-bg-dark/80 hover:bg-bg-light focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gold-500"
@@ -353,16 +297,6 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
                           複製
                         </button>
 
-                        {/* 編輯 */}
-                        {onEditTemplate && (
-                          <button
-                            onClick={() => onEditTemplate(template)}
-                            className="text-warm-gold hover:text-warm-gold text-xs"
-                          >
-                            編輯
-                          </button>
-                        )}
-
                         {/* 刪除（僅自定義模板） */}
                         {template.isCustom && (
                           <button
@@ -430,12 +364,6 @@ export const TemplateManager: React.FC<TemplateManagerProps> = ({
       <TemplateImportWizard
         isOpen={showImportWizard}
         onClose={() => setShowImportWizard(false)}
-        onComplete={(template) => {
-          log.debug('模板匯入完成:', template);
-          setShowImportWizard(false);
-          // 重新載入模板列表
-          dispatch(fetchAllTemplates());
-        }}
       />
     </div>
   );

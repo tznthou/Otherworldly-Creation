@@ -10,8 +10,9 @@ use commands::system::{
     read_image_as_base64, get_image_path, show_in_folder,
     get_log_directory, open_log_directory, get_recent_logs, delete_old_logs,
 };
+use commands::templates::{get_saved_templates, save_templates};
 use commands::project::{get_all_projects, get_project_by_id, create_project, update_project, delete_project};
-use commands::chapter::{get_chapters_by_project_id, get_chapter_by_id, create_chapter, update_chapter, delete_chapter};
+use commands::chapter::{get_chapters_by_project_id, get_chapter_by_id, create_chapter, update_chapter, reorder_chapters, delete_chapter};
 use commands::character::{
     get_characters_by_project_id, create_character, update_character, delete_character, create_character_relationship,
 };
@@ -22,7 +23,8 @@ use commands::ai_providers::{
     get_ai_providers, create_ai_provider, update_ai_provider, delete_ai_provider,
     test_ai_provider, ask_ai, generate_ai_text, get_supported_ai_provider_types, get_available_models, search_ai_models
 };
-use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, get_database_stats, health_check, reindex_database, incremental_vacuum, get_wal_mode_status, set_wal_mode};
+use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, health_check};
+use commands::recovery::open_database;
 use commands::ai_history::{create_ai_history, query_ai_history, mark_ai_history_selected, delete_ai_history, cleanup_ai_history};
 use commands::epub::generate_epub;
 use commands::pdf_chrome::generate_pdf_chrome;
@@ -102,15 +104,18 @@ pub fn run() {
       log::info!("日誌級別: {:?}", log_level);
       log::info!("========================================");
 
-      // 初始化資料庫
+      // 打不開也要讓視窗出現：畫面會問 open_database，說明原因並帶使用者從備份還原
       if let Err(e) = database::init_database() {
-        log::error!("資料庫初始化失敗: {}", e);
-        return Err(e.into());
+        log::error!("資料庫初始化失敗: {:#}", e);
       }
 
-      // 畫面只能讀到插畫與垃圾桶，讀不到電腦上的其他檔案
-      for dir in [utils::app_paths::images_dir()?, utils::app_paths::trash_dir()?] {
-        app.asset_protocol_scope().allow_directory(dir, true)?;
+      // 畫面只能讀到插畫與垃圾桶，讀不到電腦上的其他檔案。資料夾這時還不能用也要先允許，
+      // 使用者排除問題、按「再試一次」之後才看得到圖
+      for dir in utils::app_paths::picture_folders() {
+        match dir {
+          Ok(dir) => app.asset_protocol_scope().allow_directory(dir, true)?,
+          Err(e) => log::error!("找不到插畫的資料夾，畫面會看不到圖: {}", e),
+        }
       }
 
       #[cfg(target_os = "macos")]
@@ -122,6 +127,7 @@ pub fn run() {
       // System commands
       get_app_version,
       reload_app,
+      open_database,
       show_save_dialog,
       show_open_dialog,
       open_external,
@@ -140,11 +146,15 @@ pub fn run() {
       create_project,
       update_project,
       delete_project,
+      // Template commands
+      get_saved_templates,
+      save_templates,
       // Chapter commands
       get_chapters_by_project_id,
       get_chapter_by_id,
       create_chapter,
       update_chapter,
+      reorder_chapters,
       delete_chapter,
       // Character commands
       get_characters_by_project_id,
@@ -170,12 +180,7 @@ pub fn run() {
       create_auto_backup,
       get_default_backup_dir,
       run_database_maintenance,
-      get_database_stats,
       health_check,
-      reindex_database,
-      incremental_vacuum,
-      get_wal_mode_status,
-      set_wal_mode,
       // AI History commands
       create_ai_history,
       query_ai_history,
@@ -202,6 +207,11 @@ pub fn run() {
       test_pollinations_token,
       // Context Optimization commands
     ])
-    .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while running tauri application")
+    .run(|_app, event| {
+      if let tauri::RunEvent::Exit = event {
+        database::backup::finish_replacing_before_exit();
+      }
+    });
 }

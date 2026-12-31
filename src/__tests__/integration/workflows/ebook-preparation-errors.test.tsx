@@ -31,6 +31,7 @@ const createImage = (overrides: Partial<IllustrationHistoryItem> = {}): Illustra
   status: 'completed',
   created_at: '2026-08-05T00:00:00Z',
   provider: 'pollinations',
+  image_path: '/圖/貓.png',
   ...overrides,
 });
 
@@ -88,7 +89,7 @@ const validConfig = (projectId: string) => ({
 
 const renderPanel = () =>
   renderWithProviders(
-    <ChapterConfigurationPanel selectedImages={[createImage()]} projectId={PROJECT_ID} />,
+    <ChapterConfigurationPanel selectedImages={[createImage()]} illustrations={[createImage()]} projectId={PROJECT_ID} />,
     { preloadedState }
   );
 
@@ -205,4 +206,10 @@ describe('電子書排版設定的失敗路徑對使用者可見', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
+});
+
+it('抓著縮圖拖，拖的是那張卡片', async () => {
+  renderPanel();
+  // 圖檔自己被拖起來會帶著 Files，和從外面拖進視窗的檔案分不出來，會被擋掉
+  expect(await screen.findByAltText('Image 1')).toHaveAttribute('draggable', 'false');
 });

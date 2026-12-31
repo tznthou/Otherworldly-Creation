@@ -85,6 +85,16 @@ interface TauriChapter {
   updated_at: string;
 }
 
+// 資料庫的原文使用者看不懂，也不知道接下來要做什麼。整句就是這些時才換，原文留在日誌
+const PLAIN_WORDS: Record<string, string> = {
+  'database disk image is malformed': '存放作品的檔案已經損壞，請到「設定 → 備份」從備份還原',
+  'file is not a database': '存放作品的檔案已經損壞，請到「設定 → 備份」從備份還原',
+  'database is locked': '另一個程式正在使用存放作品的檔案，請稍後再試',
+  'database or disk is full': '磁碟沒有空間了，請先清出一些空間',
+  'attempt to write a readonly database': '沒有權限寫入存放作品的檔案',
+  'disk I/O error': '讀寫磁碟時出錯，磁碟可能有問題',
+};
+
 // Tauri 用純文字（或純物件）拒絕，畫面各處卻是照 Error 在讀，原因就這樣不見了。
 // 統一在這裡轉成 Error；toString 不帶 "Error:" 前綴，直接印給使用者看也讀得順。
 class BackendError extends Error {
@@ -92,7 +102,7 @@ class BackendError extends Error {
     const message = typeof reason === 'object' && reason !== null && 'message' in reason
       ? String(reason.message)
       : String(reason);
-    super(message);
+    super(PLAIN_WORDS[message] ?? message);
     this.name = 'BackendError';
   }
 
@@ -175,6 +185,11 @@ export const tauriAPI: API = {
     },
   },
   
+  templates: {
+    getSaved: () => safeInvoke('get_saved_templates'),
+    save: (templates) => safeInvoke('save_templates', { templates }),
+  },
+
   chapters: {
     getByProjectId: async (projectId) => {
       log.debug('🔍 [API] 調用 Tauri 後端獲取章節:', projectId);
@@ -237,7 +252,6 @@ export const tauriAPI: API = {
           title: chapter.title,
           content: content,
           order: chapter.order_index,
-          chapterNumber: chapter.chapter_number,
           metadata: chapter.metadata, // 🔧 添加遺失的 metadata 欄位！
           createdAt: chapter.created_at,
           updatedAt: chapter.updated_at
@@ -272,8 +286,7 @@ export const tauriAPI: API = {
         project_id: chapter.projectId,
         title: chapter.title,
         content: JSON.stringify(chapter.content),
-        order_index: chapter.order,
-        chapter_number: chapter.chapterNumber
+        order_index: chapter.order
       }
     }),
     update: (chapter) => safeInvoke('update_chapter', {
@@ -281,11 +294,10 @@ export const tauriAPI: API = {
         id: chapter.id,
         title: chapter.title,
         content: chapter.content && JSON.stringify(chapter.content),
-        order_index: chapter.order,
-        chapter_number: chapter.chapterNumber,
         metadata: chapter.metadata
       }
     }),
+    reorder: (projectId, chapterIds) => safeInvoke('reorder_chapters', { projectId, chapterIds }),
     delete: (id) => safeInvoke('delete_chapter', { id }),
     getById: async (id) => {
       const chapter = await safeInvoke<TauriChapter>('get_chapter_by_id', { id });
@@ -320,7 +332,6 @@ export const tauriAPI: API = {
         title: chapter.title,
         content: content,
         order: chapter.order_index,
-        chapterNumber: chapter.chapter_number,
         metadata: chapter.metadata, // 🔧 添加遺失的 metadata 欄位！
         createdAt: chapter.created_at,
         updatedAt: chapter.updated_at
@@ -382,17 +393,13 @@ export const tauriAPI: API = {
   },
 
   database: {
+    open: () => safeInvoke('open_database'),
     backup: (path) => safeInvoke('backup_database', { path }),
     restore: (path) => safeInvoke('restore_database', { path }),
     createAutoBackup: (location, maxFiles) => safeInvoke('create_auto_backup', { location, maxFiles }),
     getDefaultBackupDir: () => safeInvoke('get_default_backup_dir'),
     runMaintenance: () => safeInvoke('run_database_maintenance'),
-    getStats: () => safeInvoke('get_database_stats'),
     healthCheck: () => safeInvoke('health_check'),
-    reindex: () => safeInvoke('reindex_database'),
-    incrementalVacuum: (pages?: number) => safeInvoke('incremental_vacuum', { pages }),
-    getWalModeStatus: () => safeInvoke('get_wal_mode_status'),
-    setWalMode: (enable: boolean) => safeInvoke('set_wal_mode', { enable }),
   },
 
   system: {
@@ -541,8 +548,8 @@ export const tauriAPI: API = {
         createdAt: result.created_at,
       }));
     },
-    markSelected: (historyId, projectId) => 
-      safeInvoke('mark_ai_history_selected', { historyId, projectId }),
+    markSelected: (historyId, projectId, selected) =>
+      safeInvoke('mark_ai_history_selected', { historyId, projectId, selected }),
     delete: (historyId) => 
       safeInvoke('delete_ai_history', { historyId }),
     cleanup: (projectId, keepCount) => 

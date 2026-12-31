@@ -7,7 +7,7 @@ const TemplateManagementSettings: React.FC = () => {
       <div className="mb-6">
         <h2 className="text-2xl font-serif-tc text-warm-gold mb-2">📋 模板管理</h2>
         <p className="text-gray-300">
-          管理您的輕小說創作模板，包括預設模板和自定義模板。您可以在這裡匯入新的模板或編輯現有模板。
+          從小說匯入自己的模板，或複製、停用、刪除。停用的模板不會出現在挑選畫面，建立新書時也不會用到。
         </p>
       </div>
       

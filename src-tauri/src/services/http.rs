@@ -117,13 +117,12 @@ pub fn check_endpoint(endpoint: Option<&str>, sends_key: bool) -> Result<Option<
     Ok(Some(text.trim_end_matches('/').to_string()))
 }
 
-/// 兩個位址是不是同一個服務。None 是預設位址，只和 None 相同。
-pub fn same_origin(a: Option<&str>, b: Option<&str>) -> bool {
-    let origin = |text: &str| Url::parse(text.trim()).ok().map(|url| url.origin());
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => origin(a).is_some() && origin(a) == origin(b),
-        _ => false,
+/// 位址裡決定「連到誰」的那一段，不含路徑。讀不懂的照原樣回傳
+pub fn site_of(address: &str) -> String {
+    let text = address.trim();
+    match Url::parse(text).map(|url| url.origin()) {
+        Ok(origin) if origin.is_tuple() => origin.ascii_serialization(),
+        _ => text.to_string(),
     }
 }
 
@@ -291,10 +290,12 @@ mod tests {
 
     #[test]
     fn a_different_host_scheme_or_port_is_a_different_service() {
-        assert!(same_origin(None, None));
-        assert!(same_origin(Some("https://a.com/v1"), Some("https://a.com:443/v2")));
-        for other in [Some("https://b.com/v1"), Some("http://a.com/v1"), Some("https://a.com:8443"), None] {
-            assert!(!same_origin(Some("https://a.com/v1"), other), "{:?}", other);
+        let site = site_of("https://a.com/v1");
+        assert_eq!(site, "https://a.com");
+        assert_eq!(site_of(" HTTPS://A.com:443/v2 "), site);
+        for other in ["https://b.com/v1", "http://a.com/v1", "https://a.com:8443", "https://a.com.b.com", "a.com", "data:a"] {
+            assert_ne!(site_of(other), site, "{}", other);
         }
+        assert_ne!(site_of("data:a"), site_of("data:b"));
     }
 }

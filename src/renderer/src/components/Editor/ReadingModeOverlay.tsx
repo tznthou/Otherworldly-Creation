@@ -5,6 +5,7 @@ import { Descendant } from 'slate';
 import { ReactEditor } from 'slate-react';
 import SlateEditor from './SlateEditor';
 import { useFullscreen } from '../../hooks/useFullscreen';
+import { selectCurrentPosition } from '../../store/slices/chaptersSlice';
 import { countWords, plainText } from '../../utils/wordCount';
 import { createLogger } from '../../utils/logger';
 
@@ -17,8 +18,6 @@ interface ReadingModeOverlayProps {
     id: string;
     title: string;
     content: Descendant[];
-    chapterNumber?: number;
-    order?: number;
     wordCount?: number;
   } | null;
   onEditorReady?: (editor: ReactEditor) => void;
@@ -31,6 +30,7 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
 }) => {
   const dispatch = useAppDispatch();
   const settings = useAppSelector(selectEditorSettings);
+  const position = useAppSelector(selectCurrentPosition);
   const isReadingMode = useAppSelector(selectIsReadingMode);
   const toggleFullscreen = useFullscreen(isReadingMode);
   const [showControls, setShowControls] = useState(false);
@@ -120,7 +120,7 @@ const ReadingModeOverlay: React.FC<ReadingModeOverlayProps> = ({
                       fontFamily: settings.fontFamily 
                     }}
                   >
-                    第 {currentChapter.chapterNumber || currentChapter.order || '1'} 章 - {currentChapter.title}
+                    第 {position} 章 - {currentChapter.title}
                   </h1>
                 </div>
                 <div className="flex items-center space-x-4 text-sm" style={{ color: settings.textColor }}>

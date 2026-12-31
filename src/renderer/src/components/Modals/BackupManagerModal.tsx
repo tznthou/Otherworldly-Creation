@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { useAppDispatch } from '../../hooks/redux';
+import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { closeModal } from '../../store/slices/uiSlice';
 import api from '../../api';
-import type { RestoreResult } from '../../api/models';
+import { useRestoreBackup, type BackupMessage } from '../../hooks/useRestoreBackup';
 import ConfirmDialog from '../UI/ConfirmDialog';
-import RestoreCompleteDialog from '../UI/RestoreCompleteDialog';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -13,10 +12,10 @@ const log = createLogger('BackupManagerModal');
 const BackupManagerModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const [isBackingUp, setIsBackingUp] = useState(false);
-  const [isRestoring, setIsRestoring] = useState(false);
-  const [pendingRestore, setPendingRestore] = useState<string | null>(null);
-  const [restoreResult, setRestoreResult] = useState<RestoreResult | null>(null);
-  const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
+  const [message, setMessage] = useState<BackupMessage | null>(null);
+  const { chosen, choose, restore, cancel } = useRestoreBackup(setMessage);
+  const unsaved = useAppSelector(state => state.chapters.unsaved);
+  const unsavedTitles = Object.values(unsaved).map(({ title }) => `〈${title}〉`).join('、');
 
   const handleClose = () => {
     dispatch(closeModal('backupManager'));
@@ -30,7 +29,7 @@ const BackupManagerModal: React.FC = () => {
       // 顯示儲存對話框
       const saveResult = await api.system.showSaveDialog({
         title: '選擇備份檔案位置',
-        defaultPath: `創世紀元備份_${new Date().toISOString().split('T')[0]}.db`,
+        defaultPath: `創世紀元備份_${new Date().toLocaleDateString('sv-SE')}.db`,
         filters: [
           { name: '資料庫檔案', extensions: ['db'] },
           { name: '所有檔案', extensions: ['*'] }
@@ -59,51 +58,6 @@ const BackupManagerModal: React.FC = () => {
       setIsBackingUp(false);
     }
   };
-
-  const handleChooseBackup = async () => {
-    try {
-      setMessage({ type: 'info', text: '正在選擇備份檔案...' });
-      
-      // 顯示開啟對話框
-      const openResult = await api.system.showOpenDialog({
-        title: '選擇要還原的備份檔案',
-        filters: [
-          { name: '資料庫檔案', extensions: ['db'] },
-          { name: '所有檔案', extensions: ['*'] }
-        ],
-        properties: ['openFile']
-      });
-      
-      const filePaths = openResult.filePaths || openResult.filePaths;
-      if (openResult.canceled || !filePaths || filePaths.length === 0) {
-        setMessage(null);
-        return;
-      }
-      
-      setMessage(null);
-      setPendingRestore(filePaths[0]);
-    } catch (error: unknown) {
-      log.error('選擇備份檔案失敗:', error);
-      setMessage({ type: 'error', text: (error as Error)?.message || '無法選擇檔案，請稍後再試' });
-    }
-  };
-
-  const handleRestore = async (backupPath: string) => {
-    setPendingRestore(null);
-    setIsRestoring(true);
-    setMessage({ type: 'info', text: '正在還原備份...' });
-    try {
-      setRestoreResult(await api.database.restore(backupPath));
-      setMessage(null);
-    } catch (error: unknown) {
-      log.error('還原失敗:', error);
-      setMessage({ type: 'error', text: (error as Error)?.message || '還原失敗，請稍後再試' });
-    } finally {
-      setIsRestoring(false);
-    }
-  };
-
-  if (restoreResult) return <RestoreCompleteDialog result={restoreResult} />;
 
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
@@ -147,7 +101,7 @@ const BackupManagerModal: React.FC = () => {
                 </p>
                 <button 
                   onClick={handleBackup}
-                  disabled={isBackingUp || isRestoring}
+                  disabled={isBackingUp}
                   className="btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isBackingUp ? (
@@ -167,18 +121,11 @@ const BackupManagerModal: React.FC = () => {
                   從備份檔案還原專案
                 </p>
                 <button 
-                  onClick={handleChooseBackup}
-                  disabled={isBackingUp || isRestoring}
+                  onClick={choose}
+                  disabled={isBackingUp}
                   className="btn-secondary w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isRestoring ? (
-                    <span className="flex items-center justify-center">
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2"></div>
-                      還原中...
-                    </span>
-                  ) : (
-                    '選擇備份檔案'
-                  )}
+                  選擇備份檔案
                 </button>
               </div>
             </div>
@@ -197,12 +144,13 @@ const BackupManagerModal: React.FC = () => {
       </div>
 
       <ConfirmDialog
-        isOpen={pendingRestore !== null}
+        isOpen={chosen !== null}
         title="用備份取代目前的資料"
-        message={`目前所有作品會換成這份備份的內容：${pendingRestore}。還原前會先自動另存一份目前的資料。`}
+        message={`目前所有作品會換成這份備份的內容：${chosen}。還原前會先自動另存一份目前的資料。${unsavedTitles
+          && `但${unsavedTitles}最後寫的字還沒存進去，不在那一份裡，還原後會不見。要留著的話先按「取消」，回到那一章把字複製出來。`}`}
         confirmText="還原"
-        onCancel={() => setPendingRestore(null)}
-        onConfirm={() => pendingRestore && handleRestore(pendingRestore)}
+        onCancel={cancel}
+        onConfirm={restore}
       />
     </div>
   );

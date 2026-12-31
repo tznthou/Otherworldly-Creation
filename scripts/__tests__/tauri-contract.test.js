@@ -106,6 +106,17 @@ function findMismatches(commands, registered, calls) {
   });
 }
 
+// Tauri 預設把視窗裡的拖放全部攔下來，網頁收不到。無頭瀏覽器與 jsdom 沒有這層攔截，測不出來
+it('畫面用到拖放時，視窗不能把拖放攔走', () => {
+  const usesDrop = walk(path.join(ROOT, 'src/renderer/src'), /\.tsx$/).some(f => /\bonDrop=/.test(fs.readFileSync(f, 'utf8')));
+  const { windows } = JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri/tauri.conf.json'), 'utf8')).app;
+  expect(usesDrop).toBe(true);
+  expect(windows.length).toBeGreaterThan(0);
+  expect(windows.map(w => w.dragDropEnabled)).toEqual(windows.map(() => false));
+  // 不攔截之後，把檔案拖進視窗會打開那個檔案，整個畫面被換掉
+  expect(fs.readFileSync(path.join(ROOT, 'src/renderer/src/main-stable.tsx'), 'utf8')).toMatch(/^ignoreDroppedFiles\(\);$/m);
+});
+
 describe('前端與 Rust 的命令契約', () => {
   it('實際程式碼完全對得上', () => {
     const commands = Object.assign(

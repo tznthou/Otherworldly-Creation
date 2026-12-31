@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Descendant, Editor } from 'slate';
+import { Editor } from 'slate';
 import { EditorStats } from '../components/Layout/StatusBar';
 import { countWords, plainText } from '../utils/wordCount';
 import { createLogger } from '../utils/logger';
@@ -7,7 +7,7 @@ import { createLogger } from '../utils/logger';
 // 創建模組專用 logger
 const log = createLogger('useEditorStats');
 
-export const useEditorStats = (editor?: Editor, content?: Descendant[]): EditorStats => {
+export const useEditorStats = (editor?: Editor): EditorStats => {
   const [stats, setStats] = useState<EditorStats>({
     wordCount: 0,
     characterCount: 0,
@@ -20,12 +20,12 @@ export const useEditorStats = (editor?: Editor, content?: Descendant[]): EditorS
   });
 
   const calculateStats = useCallback(() => {
-    if (!editor || !content) {
+    if (!editor) {
       return;
     }
 
     try {
-      const fullText = plainText(content);
+      const fullText = plainText(editor.children);
       const wordCount = countWords(fullText);
       
       // 計算字符數（不包括空格）
@@ -69,29 +69,16 @@ export const useEditorStats = (editor?: Editor, content?: Descendant[]): EditorS
     } catch (error) {
       log.error('計算編輯器統計時發生錯誤:', error);
     }
-  }, [editor, content]);
+  }, [editor]);
 
-  // 當編輯器或內容變化時重新計算統計
-  useEffect(() => {
-    calculateStats();
-  }, [calculateStats]);
-
-  // 監聽編輯器選擇變化
   useEffect(() => {
     if (!editor) return;
 
-    const handleSelectionChange = () => {
-      // 延遲計算以確保選擇已更新
-      setTimeout(calculateStats, 10);
-    };
-
-    // 監聽編輯器選擇變化事件
+    calculateStats();
     const originalOnChange = editor.onChange;
-    editor.onChange = () => {
-      if (originalOnChange) {
-        originalOnChange();
-      }
-      handleSelectionChange();
+    editor.onChange = (options) => {
+      originalOnChange(options);
+      calculateStats();
     };
 
     return () => {

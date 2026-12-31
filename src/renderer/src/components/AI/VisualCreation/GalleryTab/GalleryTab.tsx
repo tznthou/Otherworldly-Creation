@@ -45,6 +45,9 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
     updateIllustrationHistory,
   } = useGalleryData(currentProject);
   
+  // 讀不到不等於一張都沒有
+  const unreadable = loadError !== null && illustrationHistory.length === 0;
+
   // 本地狀態
   const selectedImages = useMemo(() => new Set(selectedImageIds), [selectedImageIds]);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -315,6 +318,7 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
       {/* 頂部控制欄 */}
       <GalleryHeader
         currentProject={currentProject}
+        unreadable={unreadable}
         filteredIllustrations={filteredIllustrations}
         selectedImages={selectedImages}
         searchTerm={searchTerm}
@@ -346,14 +350,16 @@ const GalleryTab: React.FC<GalleryTabProps> = ({ className = '' }) => {
 
       {/* 主要內容區域 - 添加 flex-1 來占滿剩餘高度 */}
       <div className="flex-1 min-h-0 overflow-hidden">
-        <GalleryContent
-          illustrations={filteredIllustrations}
-          selectedImages={selectedImages}
-          onToggleSelection={toggleImageSelection}
-          onPreview={handlePreviewImage}
-          deletingImages={deletingImages}
-          viewMode={viewMode}
-        />
+        {!unreadable && (
+          <GalleryContent
+            illustrations={filteredIllustrations}
+            selectedImages={selectedImages}
+            onToggleSelection={toggleImageSelection}
+            onPreview={handlePreviewImage}
+            deletingImages={deletingImages}
+            viewMode={viewMode}
+          />
+        )}
       </div>
 
       {/* 使用提示 */}

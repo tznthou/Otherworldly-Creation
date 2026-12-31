@@ -1,11 +1,12 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppSelector, useAppDispatch } from '../../hooks/redux';
 import { fetchProjects, setCurrentProject } from '../../store/slices/projectsSlice';
-import { setActiveProvider, setDefaultProvider, setDefaultModel } from '../../store/slices/aiSlice';
+import { connectAI, setActiveProvider } from '../../store/slices/aiSlice';
 import { useAIConnection, useTakingLong } from '../../hooks/useAIConnection';
 import { openModal } from '../../store/slices/uiSlice';
 import { Icon } from '../../components/UI/Icon';
+import ReadFailure from '../../components/UI/ReadFailure';
 import type { Chapter } from '../../api/models';
 // import { initStatusManager } from '../../modules/chapterStatus';
 // import { useStatusStatistics } from '../../modules/chapterStatus/hooks';
@@ -18,7 +19,7 @@ const log = createLogger('Dashboard');
 const Dashboard: React.FC = () => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const { projects, loading } = useAppSelector(state => state.projects);
+  const { projects, loading, error: projectsFailure } = useAppSelector(state => state.projects);
   const { availableModels, currentProviderId, providers } = useAppSelector(state => state.ai);
   
   // 章節統計狀態
@@ -29,9 +30,9 @@ const Dashboard: React.FC = () => {
     statusDistribution: { draft: 0, writing: 0, reviewing: 0, completed: 0 }
   });
   
-  // 將 useRef 移到組件頂層
-  const hasLoadedRef = useRef(false);
-  
+  // 讀不到的時候記下原因，數字改顯示「—」
+  const [chaptersFailure, setChaptersFailure] = useState<{ books: string[]; reason: string } | null>(null);
+
   const currentProvider = providers.find(p => p.id === currentProviderId);
   const currentProviderName = currentProvider?.name || '未選擇';
   
@@ -47,6 +48,8 @@ const Dashboard: React.FC = () => {
       
       // 獲取所有專案的章節並統一狀態解析
       let allChapters: Array<{ id: string; title: string; status: string; content?: unknown; projectId: string; order: number; createdAt: string; updatedAt: string }> = [];
+      const unreadable: string[] = [];
+      let reason = '';
       for (const project of projects) {
         try {
           const chapters = await api.chapters.getByProjectId(project.id);
@@ -75,9 +78,13 @@ const Dashboard: React.FC = () => {
           allChapters = [...allChapters, ...chaptersWithStatus];
         } catch (error) {
           log.warn(`無法載入專案 ${project.name} 的章節:`, error);
+          unreadable.push(project.name);
+          reason ||= (error as Error).message;
         }
       }
       
+      setChaptersFailure(unreadable.length > 0 ? { books: unreadable, reason } : null);
+
       // 計算統計數據
       const totalChapters = allChapters.length;
       // 確保章節數據符合 Chapter 類型
@@ -120,6 +127,10 @@ const Dashboard: React.FC = () => {
     }
   }, [projects]);
 
+  const loadProjects = useCallback(() => {
+    void dispatch(fetchProjects());
+  }, [dispatch]);
+
   useEffect(() => {
     // 初始化狀態管理系統
     const initStatusSystem = async () => {
@@ -131,72 +142,20 @@ const Dashboard: React.FC = () => {
       }
     };
     
-    // 載入專案列表，添加錯誤處理
-    const loadProjects = async () => {
-      try {
-        log.debug('Dashboard: 開始載入專案...');
-        const result = await dispatch(fetchProjects()).unwrap();
-        log.debug('Dashboard: 專案載入成功，數量:', result.length);
-      } catch (error) {
-        log.error('Dashboard: 專案載入失敗:', error);
-      }
-    };
-    
     initStatusSystem();
     loadProjects();
-    
-    // ✅ AI 提供者列表由 App.tsx 統一載入，這裡不需要重複載入
-    log.debug('Dashboard: AI 提供者列表由 App.tsx 統一管理');
-    
-    // 從 localStorage 載入保存的 AI 設定
-    const loadSavedAISettings = () => {
-      log.debug('Dashboard: 開始載入保存的 AI 設定...');
-      try {
-        const savedProvider = localStorage.getItem('ai_default_provider');
-        const savedModel = localStorage.getItem('ai_default_model');
-        
-        log.debug('Dashboard: localStorage 值:', { savedProvider, savedModel });
-        
-        if (savedProvider) {
-          log.debug('Dashboard: 載入保存的預設提供者:', savedProvider);
-          dispatch(setDefaultProvider(savedProvider));
-        }
-        
-        if (savedModel) {
-          log.debug('Dashboard: 載入保存的預設模型:', savedModel);
-          dispatch(setDefaultModel(savedModel));
-        }
-      } catch (error) {
-        log.error('Dashboard: 載入保存的 AI 設定失敗:', error);
-      }
-      log.debug('Dashboard: AI 設定載入完成');
-    };
-    
-    // 只在首次載入時執行，避免重複載入
-    if (!hasLoadedRef.current) {
-      hasLoadedRef.current = true;
-      setTimeout(loadSavedAISettings, 100);
-    }
-    
-    // AI 服務狀態完全由 App.tsx 處理，這裡不再重複調用
-    log.debug('Dashboard: AI 服務由 App.tsx 統一管理');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dispatch]); // 移除會頻繁變化的依賴項，避免無窮重繪
+  }, [loadProjects]);
 
-  // 當專案列表變化時，重新計算章節統計
+  // 當專案列表變化時，重新計算章節統計。最後一本刪掉之後也要算，數字才會歸零
   useEffect(() => {
-    if (projects.length > 0) {
-      calculateChapterStats();
-    }
+    calculateChapterStats();
   }, [projects, calculateChapterStats]);
 
   // 🔄 監聽全局統計更新通知
   useEffect(() => {
     const handleStatsRefresh = () => {
       log.debug('📊 [Dashboard] 收到全局統計更新通知，重新計算統計...');
-      if (projects.length > 0) {
-        calculateChapterStats();
-      }
+      calculateChapterStats();
     };
 
     // 使用自定義事件來實現跨組件通信
@@ -218,6 +177,8 @@ const Dashboard: React.FC = () => {
     );
   }
 
+  const chaptersUnknown = projectsFailure !== null || chaptersFailure !== null;
+
   return (
     <div className="h-screen overflow-y-auto force-scrollbar p-6 pb-16 relative">
       {/* 主要內容區域 */}
@@ -232,6 +193,18 @@ const Dashboard: React.FC = () => {
           </p>
         </div>
 
+      {chaptersUnknown && (
+        <div className="mb-12">
+          <ReadFailure
+            title={projectsFailure !== null
+              ? '讀不到作品清單'
+              : `讀不到${chaptersFailure?.books.map(name => `《${name}》`).join('')}的章節`}
+            reason={projectsFailure ?? chaptersFailure?.reason ?? ''}
+            onRetry={loadProjects}
+          />
+        </div>
+      )}
+
       {/* 統計卡片區域 */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
         {/* 專案統計卡片 */}
@@ -240,7 +213,7 @@ const Dashboard: React.FC = () => {
             <Icon name="ChartBar" variant="outline" className="w-8 h-8 text-warm-gold" />
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">總專案數</p>
-          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{projects.length}</p>
+          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{projectsFailure !== null ? '—' : projects.length}</p>
         </div>
 
         {/* 章節統計卡片 */}
@@ -249,7 +222,7 @@ const Dashboard: React.FC = () => {
             <Icon name="DocumentText" variant="outline" className="w-8 h-8 text-warm-gold" />
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">總章節數</p>
-          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{chapterStats.totalChapters}</p>
+          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{chaptersUnknown ? '—' : chapterStats.totalChapters}</p>
         </div>
 
         {/* 完成章節卡片 */}
@@ -258,7 +231,7 @@ const Dashboard: React.FC = () => {
             <Icon name="CheckCircle" variant="solid" className="w-8 h-8 text-green-500" />
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">完成章節</p>
-          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{chapterStats.completedCount}</p>
+          <p className="font-serif-tc text-4xl font-bold text-warm-gold">{chaptersUnknown ? '—' : chapterStats.completedCount}</p>
         </div>
 
         {/* 完成率卡片 */}
@@ -268,7 +241,7 @@ const Dashboard: React.FC = () => {
           </div>
           <p className="font-sans-tc text-sm text-text-secondary mb-2">完成率</p>
           <p className="font-serif-tc text-4xl font-bold text-warm-gold">
-            {(chapterStats.completionRate * 100).toFixed(1)}%
+            {chaptersUnknown ? '—' : `${(chapterStats.completionRate * 100).toFixed(1)}%`}
           </p>
         </div>
       </div>
@@ -295,13 +268,13 @@ const Dashboard: React.FC = () => {
               如果跳出鑰匙圈的授權視窗，請按「永遠允許」。
             </p>
           )}
-          {connection.reason && currentProviderId && (
+          {connection.reason && (
             <div className="flex items-center justify-between gap-4 mt-3">
               <p className="font-sans-tc text-sm text-orange-400 break-words min-w-0">{connection.reason}</p>
               <button
                 type="button"
                 className="btn-secondary shrink-0"
-                onClick={() => dispatch(setActiveProvider(currentProviderId))}
+                onClick={() => { void (currentProviderId ? dispatch(setActiveProvider(currentProviderId)) : dispatch(connectAI())); }}
               >
                 再試一次
               </button>
@@ -389,7 +362,7 @@ const Dashboard: React.FC = () => {
           <p className="font-serif-tc text-text-secondary text-sm mb-3">
             創世紀元 - 異世界創作神器
           </p>
-          <p className="font-sans-tc text-text-secondary/60 text-xs mb-4">
+          <p className="font-sans-tc text-text-secondary text-xs mb-4">
             動筆，才是思考的開始
           </p>
         </div>

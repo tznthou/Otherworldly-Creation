@@ -36,6 +36,7 @@ beforeEach(() => {
   localStorage.setItem('visualCreation_tutorialCompleted', 'true');
   sent = [];
   answer = request => ({ status: 'drawn', illustration: { ...picture(`圖${sent.length}`), original_prompt: request.description } });
+  mockTauriCommand('get_ai_providers', () => ({ success: true, providers: [] }));
   mockTauriCommand('get_characters_by_project_id', () => []);
   mockTauriCommand('get_pollinations_token_info', () => null);
   mockTauriCommand('list_image_models', () => []);
@@ -194,17 +195,42 @@ describe('畫圖', () => {
   });
 });
 
-describe('翻成英文', () => {
-  const ai = { currentProviderId: 'svc', currentModel: 'gpt-x', providers: [{ id: 'svc', name: '我的服務' }] };
+describe('選角色', () => {
+  it('讀不到角色時說讀不到，不叫人去建立；照樣能畫場景', async () => {
+    mockTauriCommand('get_characters_by_project_id', () => { throw new Error('資料庫忙碌'); });
+    await open();
+    expect(await screen.findByText(/讀不到角色：資料庫忙碌/)).toBeTruthy();
+    expect(screen.queryByText(/還沒有角色/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '去建立角色' })).toBeNull();
+    addToList('月光下的城堡');
+    expect(drawButton().disabled).toBe(false);
+  });
 
-  it('真的問使用者選的 AI，按下才取代，也換得回來', async () => {
+  it('先前讀到的角色，再讀失敗時還選得到', async () => {
+    const known = { id: 'c1', projectId: 'p1', name: '阿澄' };
+    mockTauriCommand('get_characters_by_project_id', () => { throw new Error('資料庫忙碌'); });
+    const { store } = await open({ characters: { characters: [known], loading: false, error: null } });
+    await waitFor(() => expect(store.getState().characters.error).toBe('資料庫忙碌'));
+    expect(screen.getByRole('button', { name: /阿澄/ })).toBeTruthy();
+  });
+
+  it('真的沒有角色時，可以去建立', async () => {
+    await open();
+    expect(await screen.findByText(/這本書還沒有角色/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '去建立角色' })).toBeTruthy();
+  });
+});
+
+describe('翻成英文', () => {
+  it('真的問使用中的 AI，不必另外選模型；按下才取代，也換得回來', async () => {
     const asked: unknown[] = [];
+    mockTauriCommand('get_ai_providers', () => ({
+      success: true, providers: [{ id: 'svc', name: '我的服務', model: 'gpt-x', is_enabled: true }],
+    }));
+    mockTauriCommand('get_available_models', () => ({ success: true, models: [{ id: 'gpt-x' }] }));
     mockTauriCommand('ask_ai', args => { asked.push(args); return 'a castle under moonlight\n'; });
     const { store } = await open();
-    act(() => {
-      store.dispatch({ type: 'ai/setCurrentProvider', payload: ai.currentProviderId });
-      store.dispatch({ type: 'ai/setCurrentModel', payload: ai.currentModel });
-    });
+    await waitFor(() => expect(store.getState().ai.availableModels).toEqual(['gpt-x']));
     fireEvent.change(description(), { target: { value: '月光下的城堡' } });
     fireEvent.click(screen.getByRole('button', { name: '翻成英文' }));
 
@@ -225,6 +251,16 @@ describe('翻成英文', () => {
     fireEvent.click(screen.getByRole('button', { name: '翻成英文' }));
     await screen.findByText(/還沒有選好寫作用的 AI/);
     expect(description().value).toBe('城堡');
+  });
+
+  it('讀不到 AI 服務清單時說讀不到，不說還沒有選', async () => {
+    mockTauriCommand('get_ai_providers', () => { throw new Error('資料庫忙碌'); });
+    const { store } = await open();
+    await waitFor(() => expect(store.getState().ai.connectionError).not.toBeNull());
+    fireEvent.change(description(), { target: { value: '城堡' } });
+    fireEvent.click(screen.getByRole('button', { name: '翻成英文' }));
+    await screen.findByText(/讀不到 AI 服務清單：資料庫忙碌/);
+    expect(screen.queryByText(/還沒有選好寫作用的 AI/)).toBeNull();
   });
 });
 
