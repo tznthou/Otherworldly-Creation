@@ -10,6 +10,7 @@ use commands::system::{
     read_image_as_base64, get_image_path, show_in_folder,
     get_log_directory, open_log_directory, get_recent_logs, delete_old_logs,
 };
+use commands::templates::{get_saved_templates, save_templates};
 use commands::project::{get_all_projects, get_project_by_id, create_project, update_project, delete_project};
 use commands::chapter::{get_chapters_by_project_id, get_chapter_by_id, create_chapter, update_chapter, reorder_chapters, delete_chapter};
 use commands::character::{
@@ -140,6 +141,9 @@ pub fn run() {
       create_project,
       update_project,
       delete_project,
+      // Template commands
+      get_saved_templates,
+      save_templates,
       // Chapter commands
       get_chapters_by_project_id,
       get_chapter_by_id,

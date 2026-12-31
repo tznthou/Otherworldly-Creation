@@ -1,11 +1,13 @@
-import { createSlice, createAsyncThunk, PayloadAction, createSelector } from '@reduxjs/toolkit';
+import { createSlice, createAsyncThunk, PayloadAction, createSelector, isPending, isRejected } from '@reduxjs/toolkit';
+import { defaultTemplates } from '../../data/defaultTemplates';
 import { NovelTemplate, TemplateFilters, TemplateSortOptions, TemplateState } from '../../types/template';
 import { templateService } from '../../services/templateService';
 
+// 內建模板不用讀資料庫就有，讀不到之前存的時候照樣能用。
+// 第一次讀完之前算載入中；之後再讀都留著清單，畫面才不會閃
 const initialState: TemplateState = {
-  templates: [],
-  currentTemplate: null,
-  loading: false,
+  templates: defaultTemplates,
+  loading: true,
   error: null,
   filters: {},
   sortOptions: {
@@ -14,62 +16,26 @@ const initialState: TemplateState = {
   }
 };
 
-// 異步 thunks
-export const fetchAllTemplates = createAsyncThunk(
-  'templates/fetchAll',
-  async () => {
-    return templateService.getAllTemplates();
-  }
-);
+export const fetchAllTemplates = createAsyncThunk('templates/fetchAll', () => templateService.getAllTemplates());
 
 export const createCustomTemplate = createAsyncThunk(
   'templates/createCustom',
-  async (templateData: Omit<NovelTemplate, 'id' | 'createdAt' | 'updatedAt' | 'isCustom'>) => {
-    const templateId = templateService.createCustomTemplate(templateData);
-    const template = templateService.getTemplateById(templateId);
-    if (!template) {
-      throw new Error('創建模板後無法找到');
-    }
-    return template;
-  }
+  (template: NovelTemplate) => templateService.createCustomTemplate(template)
 );
 
-export const updateTemplate = createAsyncThunk(
-  'templates/update',
-  async ({ id, updates }: { id: string; updates: Partial<NovelTemplate> }) => {
-    const success = templateService.updateTemplate(id, updates);
-    if (!success) {
-      throw new Error('更新模板失敗');
-    }
-    const template = templateService.getTemplateById(id);
-    if (!template) {
-      throw new Error('更新後無法找到模板');
-    }
-    return template;
-  }
+export const setTemplateActive = createAsyncThunk(
+  'templates/setActive',
+  ({ id, isActive }: { id: string; isActive: boolean }) => templateService.setActive(id, isActive)
 );
 
-export const deleteTemplate = createAsyncThunk(
-  'templates/delete',
-  async (id: string) => {
-    const success = templateService.deleteTemplate(id);
-    if (!success) {
-      throw new Error('刪除模板失敗');
-    }
-    return id;
-  }
-);
+export const deleteTemplate = createAsyncThunk('templates/delete', async (id: string) => {
+  await templateService.deleteTemplate(id);
+  return id;
+});
 
 export const cloneTemplate = createAsyncThunk(
   'templates/clone',
-  async ({ id, newName }: { id: string; newName?: string }) => {
-    const newTemplateId = templateService.cloneTemplate(id, newName);
-    const template = templateService.getTemplateById(newTemplateId);
-    if (!template) {
-      throw new Error('複製模板後無法找到');
-    }
-    return template;
-  }
+  ({ id, newName }: { id: string; newName: string }) => templateService.cloneTemplate(id, newName)
 );
 
 // 輔助函數：過濾和排序模板
@@ -139,6 +105,8 @@ const filterAndSortTemplates = (
   return filtered;
 };
 
+const changes = [fetchAllTemplates, createCustomTemplate, setTemplateActive, deleteTemplate, cloneTemplate] as const;
+
 const templatesSlice = createSlice({
   name: 'templates',
   initialState,
@@ -152,68 +120,30 @@ const templatesSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // fetchAllTemplates
-      .addCase(fetchAllTemplates.pending, (state) => {
-        state.loading = true;
-        state.error = null;
-      })
       .addCase(fetchAllTemplates.fulfilled, (state, action) => {
         state.loading = false;
         state.templates = action.payload;
       })
-      .addCase(fetchAllTemplates.rejected, (state, action) => {
+      .addCase(fetchAllTemplates.rejected, (state) => {
         state.loading = false;
-        state.error = action.error.message || '獲取模板列表失敗';
-      })
-
-
-
-      // createCustomTemplate
-      .addCase(createCustomTemplate.pending, (state) => {
-        state.loading = true;
-        state.error = null;
       })
       .addCase(createCustomTemplate.fulfilled, (state, action) => {
-        state.loading = false;
         state.templates.push(action.payload);
-        state.currentTemplate = action.payload;
       })
-      .addCase(createCustomTemplate.rejected, (state, action) => {
-        state.loading = false;
-        state.error = action.error.message || '創建模板失敗';
-      })
-
-      // updateTemplate
-      .addCase(updateTemplate.fulfilled, (state, action) => {
-        const index = state.templates.findIndex(t => t.id === action.payload.id);
-        if (index !== -1) {
-          state.templates[index] = action.payload;
-        }
-        if (state.currentTemplate?.id === action.payload.id) {
-          state.currentTemplate = action.payload;
-        }
-      })
-      .addCase(updateTemplate.rejected, (state, action) => {
-        state.error = action.error.message || '更新模板失敗';
-      })
-
-      // deleteTemplate
-      .addCase(deleteTemplate.fulfilled, (state, action) => {
-        state.templates = state.templates.filter(t => t.id !== action.payload);
-        if (state.currentTemplate?.id === action.payload) {
-          state.currentTemplate = null;
-        }
-      })
-      .addCase(deleteTemplate.rejected, (state, action) => {
-        state.error = action.error.message || '刪除模板失敗';
-      })
-
-      // cloneTemplate
       .addCase(cloneTemplate.fulfilled, (state, action) => {
         state.templates.push(action.payload);
       })
-      .addCase(cloneTemplate.rejected, (state, action) => {
-        state.error = action.error.message || '複製模板失敗';
+      .addCase(setTemplateActive.fulfilled, (state, action) => {
+        state.templates = state.templates.map(template => (template.id === action.payload.id ? action.payload : template));
+      })
+      .addCase(deleteTemplate.fulfilled, (state, action) => {
+        state.templates = state.templates.filter(template => template.id !== action.payload);
+      })
+      .addMatcher(isPending(...changes), (state) => {
+        state.error = null;
+      })
+      .addMatcher(isRejected(...changes), (state, action) => {
+        state.error = action.error.message ?? '不明原因';
       });
   },
 });

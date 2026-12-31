@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { api } from '../../api';
 import { selectModel, selectProvider } from '../../store/slices/aiSlice';
 import { createCustomTemplate } from '../../store/slices/templatesSlice';
+import { fillGaps } from '../../services/templateService';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import type { NovelParseResult, AnalysisOptions } from '../../services/novelAnalysisService';
 import type { AnalysisProgress } from '../../services/novelAnalysisService';
@@ -12,7 +13,6 @@ import type { NovelTemplate } from '../../types/template';
 interface TemplateImportWizardProps {
   isOpen: boolean;
   onClose: () => void;
-  onComplete?: (template: NovelTemplate) => void;
 }
 
 type WizardStep = 'upload' | 'options' | 'analyzing' | 'preview' | 'saving';
@@ -31,8 +31,7 @@ const DEFAULT_OPTIONS: ImportOptions = {
 
 export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
   isOpen,
-  onClose,
-  onComplete
+  onClose
 }) => {
   const dispatch = useAppDispatch();
   const provider = useAppSelector(selectProvider);
@@ -129,7 +128,7 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
           if (templateData.worldSetting && templateData.characterArchetypes) {
             // 直接作為模板匯入
             const template: NovelTemplate = {
-              ...templateData,
+              ...fillGaps(templateData),
               id: `import-${Date.now()}`,
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
@@ -201,20 +200,20 @@ export const TemplateImportWizard: React.FC<TemplateImportWizardProps> = ({
     if (!generatedTemplate) return;
 
     setIsProcessing(true);
+    setError(null);
     setCurrentStep('saving');
 
     try {
       await dispatch(createCustomTemplate(generatedTemplate)).unwrap();
-      onComplete?.(generatedTemplate);
       onClose();
       resetWizard();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '模板儲存失敗');
+      setError(`模板沒有存進去：${(err as Error).message}`);
       setCurrentStep('preview');
     } finally {
       setIsProcessing(false);
     }
-  }, [generatedTemplate, dispatch, onComplete, onClose, resetWizard]);
+  }, [generatedTemplate, dispatch, onClose, resetWizard]);
 
   // 關閉精靈
   const handleClose = useCallback(() => {

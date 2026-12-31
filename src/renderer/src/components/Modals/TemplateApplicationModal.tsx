@@ -5,6 +5,7 @@ import { addNotification } from '../../store/slices/notificationSlice';
 import { Icon, type IconName } from '../UI/Icon';
 import { NovelTemplate, TEMPLATE_TYPES } from '../../types/template';
 import useTemplateApplication, { TemplateApplicationOptions } from '../../hooks/useTemplateApplication';
+import { partlyBuilt } from '../../utils/newBook';
 import { useNavigate } from 'react-router-dom';
 
 interface TemplateApplicationModalProps {
@@ -39,33 +40,19 @@ const TemplateApplicationModal: React.FC<TemplateApplicationModalProps> = ({ tem
     }
 
     try {
-      const result = await applyTemplateToProject(template, options);
-      
-      if (result.success) {
-        dispatch(addNotification({
-          type: 'success',
-          title: '模板應用成功',
-          message: result.message
-        }));
-        
-        handleClose();
-        
-        // 導航到新創建的專案
-        if (result.projectId) {
-          navigate(`/project/${result.projectId}`);
-        }
-      } else {
-        dispatch(addNotification({
-          type: 'error',
-          title: '模板應用失敗',
-          message: result.message
-        }));
-      }
-    } catch (_error) {
+      const { projectId, problems } = await applyTemplateToProject(template, options);
+      dispatch(problems.length > 0 ? partlyBuilt(problems) : addNotification({
+        type: 'success',
+        title: '模板應用成功',
+        message: `成功應用「${template.name}」模板創建專案`
+      }));
+      handleClose();
+      navigate(`/project/${projectId}`);
+    } catch (error) {
       dispatch(addNotification({
         type: 'error',
-        title: '創建失敗',
-        message: '創建專案時發生未知錯誤'
+        title: '專案沒有建成',
+        message: (error as Error).message
       }));
     }
   };
@@ -131,10 +118,11 @@ const TemplateApplicationModal: React.FC<TemplateApplicationModalProps> = ({ tem
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
+              <label htmlFor="template-project-description" className="block text-sm font-medium text-gray-300 mb-2">
                 專案描述（可選）
               </label>
               <textarea
+                id="template-project-description"
                 value={options.projectDescription}
                 onChange={(e) => setOptions(prev => ({ ...prev, projectDescription: e.target.value }))}
                 className="w-full px-3 py-2 bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg text-white placeholder-gray-400 focus:ring-2 focus:ring-gold-500 focus:border-warm-gold resize-none h-20"
@@ -162,7 +150,7 @@ const TemplateApplicationModal: React.FC<TemplateApplicationModalProps> = ({ tem
                   應用世界觀設定
                 </label>
                 <p className="text-gray-400 text-sm">
-                  包含時代背景、科技水平、社會結構等世界觀設定
+                  把時代背景、科技水平、社會結構、特殊元素接在專案描述後面，AI 續寫時一起參考
                 </p>
               </div>
             </div>

@@ -32,7 +32,7 @@ import type {
   AnalysisOptions,
   AnalysisProgress
 } from '../services/novelAnalysisService';
-import type { NovelTemplate } from '../types/template';
+import type { NovelTemplate, SavedTemplates } from '../types/template';
 import type {
   BatchRenameResponse,
   DrawOutcome,
@@ -53,6 +53,12 @@ export interface API {
     update: (project: Project) => Promise<void>;
     delete: (id: string) => Promise<void>;
     getById: (id: string) => Promise<Project>;
+  };
+
+  // 自己的模板與停用狀態，跟作品存在同一個資料庫
+  templates: {
+    getSaved: () => Promise<SavedTemplates | null>;
+    save: (templates: SavedTemplates) => Promise<void>;
   };
   
   // 章節管理

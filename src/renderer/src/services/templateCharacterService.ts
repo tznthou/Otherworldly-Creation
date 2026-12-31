@@ -6,54 +6,26 @@ import { createLogger } from '../utils/logger';
 
 const log = createLogger('templateCharacterService');
 
-export interface TemplateCharacterCreationResult {
-  success: boolean;
-  createdCharacters: Character[];
-  errors: string[];
-}
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class TemplateCharacterService {
-  
-  /**
-   * 從模板角色原型創建角色
-   */
+
+  /** 一個角色沒建成，其他的照樣建；沒建成的連同原因放進 problems */
   async createCharactersFromTemplate(
-    template: NovelTemplate, 
-    projectId: string,
-    selectedArchetypes?: string[] // 可選：只創建選中的原型
-  ): Promise<TemplateCharacterCreationResult> {
-    const result: TemplateCharacterCreationResult = {
-      success: true,
-      createdCharacters: [],
-      errors: []
-    };
-
-    try {
-      const archetypesToCreate = selectedArchetypes 
-        ? template.characterArchetypes.filter(arch => selectedArchetypes.includes(arch.name))
-        : template.characterArchetypes;
-
-      for (const archetype of archetypesToCreate) {
-        try {
-          const character = await this.createCharacterFromArchetype(archetype, projectId, template);
-          result.createdCharacters.push(character);
-        } catch (error) {
-          const errorMessage = `創建角色「${archetype.name}」失敗: ${error instanceof Error ? error.message : '未知錯誤'}`;
-          result.errors.push(errorMessage);
-          log.error(errorMessage, error);
-        }
+    template: NovelTemplate,
+    projectId: string
+  ): Promise<{ characters: Character[]; problems: string[] }> {
+    const characters: Character[] = [];
+    const problems: string[] = [];
+    for (const archetype of template.characterArchetypes) {
+      try {
+        characters.push(await this.createCharacterFromArchetype(archetype, projectId, template));
+      } catch (error) {
+        log.error(`創建角色「${archetype.name}」失敗:`, error);
+        problems.push(`角色「${archetype.name}」：${reasonOf(error)}`);
       }
-
-      if (result.errors.length > 0) {
-        result.success = false;
-      }
-
-    } catch (error) {
-      result.success = false;
-      result.errors.push(`批量創建角色失敗: ${error instanceof Error ? error.message : '未知錯誤'}`);
     }
-
-    return result;
+    return { characters, problems };
   }
 
   /**
@@ -204,62 +176,29 @@ export class TemplateCharacterService {
     }
   }
 
-  /**
-   * 為已創建的角色建立關係
-   */
-  async establishCharacterRelationships(
-    characters: Character[],
-    template: NovelTemplate
-  ): Promise<void> {
-    if (characters.length < 2) {
-      return; // 需要至少兩個角色才能建立關係
-    }
-
-    try {
-      // 根據模板類型建立典型關係
-      const relationshipPatterns = this.getRelationshipPatterns(template.type);
-      
-      for (const pattern of relationshipPatterns) {
-        const sourceChar = characters.find(c => 
-          template.characterArchetypes.find(arch => 
-            arch.name === c.archetype && arch.typicalRoles.includes(pattern.sourceRole)
-          )
-        );
-        
-        const targetChar = characters.find(c => 
-          template.characterArchetypes.find(arch => 
-            arch.name === c.archetype && arch.typicalRoles.includes(pattern.targetRole)
-          )
-        );
-
-        if (sourceChar && targetChar && sourceChar.id !== targetChar.id) {
-          const relationships = [
-            {
-              targetId: targetChar.id,
-              type: pattern.relationType,
-              description: pattern.description
-            }
-          ];
-
-          // 創建角色關係 - 由於 API 不支援批量關係更新，需要逐一創建
-          for (const relationship of relationships) {
-            try {
-              await api.characters.createRelationship({
-                fromCharacterId: sourceChar.id,
-                toCharacterId: relationship.targetId,
-                relationshipType: relationship.type,
-                description: relationship.description
-              });
-            } catch (error) {
-              log.warn(`建立角色關係失敗: ${sourceChar.name} -> ${relationship.targetId}`, error);
-            }
-          }
-        }
+  /** 回傳沒連上的關係與原因 */
+  async establishCharacterRelationships(characters: Character[], template: NovelTemplate): Promise<string[]> {
+    const withRole = (role: string) => characters.find(character =>
+      template.characterArchetypes.some(archetype => archetype.name === character.archetype && archetype.typicalRoles.includes(role))
+    );
+    const problems: string[] = [];
+    for (const pattern of this.getRelationshipPatterns(template.type)) {
+      const source = withRole(pattern.sourceRole);
+      const target = withRole(pattern.targetRole);
+      if (!source || !target || source.id === target.id) continue;
+      try {
+        await api.characters.createRelationship({
+          fromCharacterId: source.id,
+          toCharacterId: target.id,
+          relationshipType: pattern.relationType,
+          description: pattern.description
+        });
+      } catch (error) {
+        log.warn(`建立角色關係失敗: ${source.name} -> ${target.name}`, error);
+        problems.push(`「${source.name}」和「${target.name}」的關係：${reasonOf(error)}`);
       }
-    } catch (error) {
-      log.error('建立角色關係失敗:', error);
-      // 不拋出錯誤，因為關係建立失敗不應該影響角色創建
     }
+    return problems;
   }
 
   /**
@@ -331,55 +270,6 @@ export class TemplateCharacterService {
     };
 
     return patterns[templateType] || patterns.isekai;
-  }
-
-  /**
-   * 獲取模板推薦的角色組合
-   */
-  getRecommendedCharacterCombination(template: NovelTemplate): {
-    essential: CharacterArchetypeTemplate[];
-    optional: CharacterArchetypeTemplate[];
-  } {
-    const essential: CharacterArchetypeTemplate[] = [];
-    const optional: CharacterArchetypeTemplate[] = [];
-
-    template.characterArchetypes.forEach(archetype => {
-      if (archetype.typicalRoles.includes('主角') || archetype.typicalRoles.includes('女主角')) {
-        essential.push(archetype);
-      } else {
-        optional.push(archetype);
-      }
-    });
-
-    return { essential, optional };
-  }
-
-  /**
-   * 預覽角色創建結果
-   */
-  previewCharacterCreation(
-    template: NovelTemplate,
-    selectedArchetypes?: string[]
-  ): Array<{
-    archetype: CharacterArchetypeTemplate;
-    previewData: Partial<CharacterFormData>;
-  }> {
-    const archetypesToPreview = selectedArchetypes 
-      ? template.characterArchetypes.filter(arch => selectedArchetypes.includes(arch.name))
-      : template.characterArchetypes;
-
-    return archetypesToPreview.map(archetype => ({
-      archetype,
-      previewData: {
-        name: archetype.name,
-        archetype: archetype.name,
-        age: this.generateAgeFromArchetype(archetype),
-        gender: this.selectGenderFromArchetype(archetype),
-        appearance: archetype.appearance || this.generateAppearanceFromArchetype(archetype, template),
-        personality: archetype.personality,
-        background: archetype.background || this.generateBackgroundFromArchetype(archetype, template)
-      }
-    }));
   }
 }
 

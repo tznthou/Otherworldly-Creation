@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useAppDispatch } from '../../hooks/redux';
 import { createProject } from '../../store/slices/projectsSlice';
 import { closeModal } from '../../store/slices/uiSlice';
-import { fetchAllTemplates } from '../../store/slices/templatesSlice';
+import { templateService } from '../../services/templateService';
+import { describeBook, partlyBuilt } from '../../utils/newBook';
 import { Icon, type IconName } from '../UI/Icon';
 import { createLogger } from '../../utils/logger';
 
@@ -101,30 +102,34 @@ const novelLengths: NovelLength[] = [
   },
 ];
 
-interface TemplateSettings {
-  // 異世界設定
-  levelSystem?: string;
-  magicSystem?: string;
-  reincarnation?: string;
-  
-  // 校園設定
-  schoolName?: string;
-  schoolType?: string;
-  
-  // 科幻設定
-  techLevel?: string;
-  worldSetting?: string;
-  
-  // 奇幻設定
-  races?: string;
+interface TemplateField {
+  label: string;
+  preset: string;
+  options?: string[];
 }
 
-interface AISettings {
-  model: string;
-  temperature: number;
-  topP: number;
-  maxTokens: number;
-}
+const templateFields: Record<ProjectType['id'], TemplateField[]> = {
+  blank: [],
+  isekai: [
+    { label: '等級系統', preset: '等級與技能系統' },
+    { label: '魔法系統', preset: '元素魔法' },
+    { label: '轉生設定', preset: '車禍後轉生' },
+  ],
+  school: [
+    { label: '學校名稱', preset: '櫻花高中' },
+    { label: '學校類型', preset: '普通高中', options: ['普通高中', '私立貴族學校', '藝術學校', '體育學校', '魔法學院'] },
+  ],
+  scifi: [
+    { label: '科技水平', preset: '近未來科技', options: ['近未來科技', '太空時代', '星際文明', '後奇點時代'] },
+    { label: '世界設定', preset: '太空殖民時代' },
+  ],
+  fantasy: [
+    { label: '魔法系統', preset: '魔法與咒語' },
+    { label: '種族設定', preset: '人類、精靈、矮人、獸人' },
+  ],
+};
+
+const fieldStyle = 'w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500';
 
 const CreateProjectModal: React.FC = () => {
   log.debug('CreateProjectModal 被渲染');
@@ -136,17 +141,9 @@ const CreateProjectModal: React.FC = () => {
   const [selectedType, setSelectedType] = useState<ProjectType['id'] | null>(null);
   const [selectedNovelLength, setSelectedNovelLength] = useState<NovelLength['id']>('medium');
   
-  // 模板設定
-  const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({});
-  
-  // AI 設定（使用預設值）
-  const aiSettings: AISettings = {
-    model: 'llama3',
-    temperature: 0.7,
-    topP: 0.9,
-    maxTokens: 200,
-  };
-  
+  const [details, setDetails] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState('');
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<{
     name?: string;
@@ -187,34 +184,13 @@ const CreateProjectModal: React.FC = () => {
   const handleNextStep = () => {
     if (step === 1 && validateStep1()) {
       setStep(2);
-
-      // 根據選擇的專案類型設置默認的模板設定
-      if (selectedType) {
-        const defaultSettings: TemplateSettings = {};
-
-        switch (selectedType) {
-          case 'isekai':
-            defaultSettings.levelSystem = '等級與技能系統';
-            defaultSettings.magicSystem = '元素魔法';
-            defaultSettings.reincarnation = '車禍後轉生';
-            break;
-          case 'school':
-            defaultSettings.schoolName = '櫻花高中';
-            defaultSettings.schoolType = '普通高中';
-            break;
-          case 'scifi':
-            defaultSettings.techLevel = '近未來科技';
-            defaultSettings.worldSetting = '太空殖民時代';
-            break;
-          case 'fantasy':
-            defaultSettings.magicSystem = '魔法與咒語';
-            defaultSettings.races = '人類、精靈、矮人、獸人';
-            break;
-        }
-
-        setTemplateSettings(defaultSettings);
-      }
     }
+  };
+
+  const chooseType = (type: ProjectType['id']) => {
+    if (type === selectedType) return;
+    setSelectedType(type);
+    setDetails(Object.fromEntries(templateFields[type].map(({ label, preset }) => [label, preset])));
   };
 
   const handlePrevStep = () => {
@@ -232,73 +208,26 @@ const CreateProjectModal: React.FC = () => {
     if (!selectedType) return;
 
     setIsSubmitting(true);
+    setFailure('');
 
     try {
-      // 1. 創建專案
-      const projectResult = await dispatch(createProject({
+      const project = await dispatch(createProject({
         name: projectName,
         type: selectedType,
-        description: projectDescription,
+        description: describeBook(projectDescription, templateFields[selectedType].map(({ label }) => [label, details[label]])),
         novelLength: selectedNovelLength,
-        settings: {
-          aiModel: aiSettings.model,
-          aiParams: {
-            temperature: aiSettings.temperature,
-            topP: aiSettings.topP,
-            maxTokens: aiSettings.maxTokens,
-          },
-        },
+        settings: {},
       })).unwrap();
 
-      // 2. 應用對應的模板（空白專案跳過）
-      if (selectedType !== 'blank') {
-        try {
-          // 載入模板
-          await dispatch(fetchAllTemplates());
-
-          // 找到對應類型的預設模板
-          const templateId = `${selectedType}-default`;
-          const { templateService } = await import('../../services/templateService');
-
-          // 應用模板到新創建的專案
-          const applicationResult = await templateService.applyTemplateToProject(
-            templateId,
-            projectResult.id,
-            {
-              createCharacters: true,
-              updateProjectSettings: true
-            }
-          );
-
-          if (!applicationResult.success) {
-            log.warn('模板應用失敗:', applicationResult.message);
-            // 不阻止專案創建，只是記錄警告
-          }
-        } catch (templateError) {
-          log.error('應用模板失敗:', templateError);
-          // 不阻止專案創建，模板應用失敗不影響專案創建
-        }
-      } else {
-        log.debug('空白專案，跳過模板應用');
-      }
-
+      const problems = await templateService.addCharacters(`${selectedType}-default`, project.id);
+      if (problems.length > 0) dispatch(partlyBuilt(problems));
       handleClose();
     } catch (error) {
       log.error('創建專案失敗:', error);
-      setErrors({
-        name: '創建專案失敗，請稍後再試',
-      });
+      setFailure((error as Error).message);
     } finally {
       setIsSubmitting(false);
     }
-  };
-  
-  // 處理模板設定變更
-  const handleTemplateSettingChange = (key: keyof TemplateSettings, value: string) => {
-    setTemplateSettings(prev => ({
-      ...prev,
-      [key]: value
-    }));
   };
 
   return (
@@ -363,7 +292,7 @@ const CreateProjectModal: React.FC = () => {
                   {projectTypes.map((type) => (
                     <div
                       key={type.id}
-                      onClick={() => setSelectedType(type.id)}
+                      onClick={() => chooseType(type.id)}
                       className={`p-4 rounded-lg cursor-pointer border ${
                         selectedType === type.id
                           ? 'border-warm-gold bg-bg-light/50 backdrop-blur-sm'
@@ -433,8 +362,9 @@ const CreateProjectModal: React.FC = () => {
           {step === 2 && (
             <div>
               <div className="mb-6">
-                <label className="block text-gray-300 mb-2">專案描述（選填）</label>
+                <label htmlFor="project-description" className="block text-gray-300 mb-2">專案描述（選填）</label>
                 <textarea
+                  id="project-description"
                   value={projectDescription}
                   onChange={(e) => setProjectDescription(e.target.value)}
                   placeholder="輸入專案描述..."
@@ -467,139 +397,53 @@ const CreateProjectModal: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-2">
                       <Icon name="Check" variant="outline" className="w-4 h-4 text-green-500" />
-                      <span>隨時可以從模板管理器導入模板</span>
+                      <span>角色和章節隨時可以再加</span>
                     </div>
                   </div>
                 </div>
               )}
 
               {/* 模板專案的設定 */}
-              {selectedType !== 'blank' && (
+              {selectedType && selectedType !== 'blank' && (
                 <div className="mb-6">
-                  <h3 className="text-lg font-medium text-warm-gold mb-4">模板設定</h3>
-                  <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg p-4">
-                  {selectedType === 'isekai' && (
-                    <div className="space-y-4">
-                      <div>
-                        <label className="block text-gray-300 mb-2">等級系統</label>
-                        <input
-                          type="text"
-                          value={templateSettings.levelSystem || ''}
-                          onChange={(e) => handleTemplateSettingChange('levelSystem', e.target.value)}
-                          placeholder="例如：等級與技能系統"
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-gray-300 mb-2">魔法系統</label>
-                        <input
-                          type="text"
-                          value={templateSettings.magicSystem || ''}
-                          onChange={(e) => handleTemplateSettingChange('magicSystem', e.target.value)}
-                          placeholder="例如：元素魔法"
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-gray-300 mb-2">轉生設定</label>
-                        <input
-                          type="text"
-                          value={templateSettings.reincarnation || ''}
-                          onChange={(e) => handleTemplateSettingChange('reincarnation', e.target.value)}
-                          placeholder="例如：車禍後轉生"
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedType === 'school' && (
-                    <div className="space-y-4">
-                      <div>
-                        <label className="block text-gray-300 mb-2">學校名稱</label>
-                        <input
-                          type="text"
-                          value={templateSettings.schoolName || ''}
-                          onChange={(e) => handleTemplateSettingChange('schoolName', e.target.value)}
-                          placeholder="例如：櫻花高中"
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-gray-300 mb-2">學校類型</label>
-                        <select
-                          value={templateSettings.schoolType || ''}
-                          onChange={(e) => handleTemplateSettingChange('schoolType', e.target.value)}
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        >
-                          <option value="">選擇學校類型</option>
-                          <option value="普通高中">普通高中</option>
-                          <option value="私立貴族學校">私立貴族學校</option>
-                          <option value="藝術學校">藝術學校</option>
-                          <option value="體育學校">體育學校</option>
-                          <option value="魔法學院">魔法學院</option>
-                        </select>
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedType === 'scifi' && (
-                    <div className="space-y-4">
-                      <div>
-                        <label className="block text-gray-300 mb-2">科技水平</label>
-                        <select
-                          value={templateSettings.techLevel || ''}
-                          onChange={(e) => handleTemplateSettingChange('techLevel', e.target.value)}
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        >
-                          <option value="">選擇科技水平</option>
-                          <option value="近未來科技">近未來科技</option>
-                          <option value="太空時代">太空時代</option>
-                          <option value="星際文明">星際文明</option>
-                          <option value="後奇點時代">後奇點時代</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-gray-300 mb-2">世界設定</label>
-                        <input
-                          type="text"
-                          value={templateSettings.worldSetting || ''}
-                          onChange={(e) => handleTemplateSettingChange('worldSetting', e.target.value)}
-                          placeholder="例如：太空殖民時代"
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedType === 'fantasy' && (
-                    <div className="space-y-4">
-                      <div>
-                        <label className="block text-gray-300 mb-2">魔法系統</label>
-                        <input
-                          type="text"
-                          value={templateSettings.magicSystem || ''}
-                          onChange={(e) => handleTemplateSettingChange('magicSystem', e.target.value)}
-                          placeholder="例如：魔法與咒語"
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-gray-300 mb-2">種族設定</label>
-                        <input
-                          type="text"
-                          value={templateSettings.races || ''}
-                          onChange={(e) => handleTemplateSettingChange('races', e.target.value)}
-                          placeholder="例如：人類、精靈、矮人、獸人"
-                          className="w-full bg-bg-dark border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
-                        />
-                      </div>
-                    </div>
-                  )}
+                  <h3 className="text-lg font-medium text-warm-gold mb-2">模板設定</h3>
+                  <p className="text-sm text-gray-300 mb-4">
+                    會接在專案描述後面，AI 續寫時一起參考。之後可以在總覽的「編輯專案」修改。
+                  </p>
+                  <div className="bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg p-4 space-y-4">
+                    {templateFields[selectedType].map(({ label, preset, options }) => (
+                      <label key={label} className="block text-gray-300">
+                        <span className="block mb-2">{label}</span>
+                        {options ? (
+                          <select
+                            value={details[label]}
+                            onChange={(e) => setDetails({ ...details, [label]: e.target.value })}
+                            className={fieldStyle}
+                          >
+                            <option value="">選擇{label}</option>
+                            {options.map(option => <option key={option} value={option}>{option}</option>)}
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            value={details[label]}
+                            onChange={(e) => setDetails({ ...details, [label]: e.target.value })}
+                            placeholder={`例如：${preset}`}
+                            className={fieldStyle}
+                          />
+                        )}
+                      </label>
+                    ))}
                   </div>
                 </div>
               )}
             </div>
+          )}
+
+          {failure && (
+            <p role="alert" className="rounded-lg border border-red-500/50 bg-red-900/40 p-3 text-sm text-red-200">
+              專案沒有建成：{failure}
+            </p>
           )}
         </div>
 

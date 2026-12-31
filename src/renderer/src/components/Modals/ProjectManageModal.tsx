@@ -3,6 +3,7 @@ import { useAppDispatch } from '../../hooks/redux';
 import { updateProject, deleteProject } from '../../store/slices/projectsSlice';
 import { closeModal } from '../../store/slices/uiSlice';
 import { Project } from '../../store/slices/projectsSlice';
+import { PROJECT_TYPES } from '../../types/template';
 import ConfirmDialog from '../UI/ConfirmDialog';
 import { createLogger } from '../../utils/logger';
 
@@ -23,6 +24,7 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
   const [errors, setErrors] = useState<{
     name?: string;
   }>({});
+  const [failure, setFailure] = useState('');
 
   const handleClose = () => {
     dispatch(closeModal('projectManage'));
@@ -43,6 +45,7 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
     if (!validate()) return;
 
     setIsSubmitting(true);
+    setFailure('');
 
     try {
       await dispatch(updateProject({
@@ -57,9 +60,7 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
       handleClose();
     } catch (error) {
       log.error('更新專案失敗:', error);
-      setErrors({
-        name: '更新專案失敗，請稍後再試',
-      });
+      setFailure(`沒有存進去：${(error as Error).message}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -67,12 +68,14 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
 
   const handleDelete = async () => {
     setIsSubmitting(true);
+    setFailure('');
 
     try {
       await dispatch(deleteProject(project.id)).unwrap();
       handleClose();
     } catch (error) {
       log.error('刪除專案失敗:', error);
+      setFailure(`專案沒有刪掉：${(error as Error).message}`);
     } finally {
       setIsSubmitting(false);
       setShowDeleteConfirm(false);
@@ -97,8 +100,9 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
           {/* 內容 */}
           <div className="p-6">
             <div className="mb-6">
-              <label className="block text-gray-300 mb-2">專案名稱</label>
+              <label htmlFor="project-name" className="block text-gray-300 mb-2">專案名稱</label>
               <input
+                id="project-name"
                 type="text"
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
@@ -113,12 +117,13 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
             </div>
 
             <div className="mb-6">
-              <label className="block text-gray-300 mb-2">專案描述（選填）</label>
+              <label htmlFor="project-description" className="block text-gray-300 mb-2">專案描述（選填）</label>
               <textarea
+                id="project-description"
                 value={projectDescription}
                 onChange={(e) => setProjectDescription(e.target.value)}
                 placeholder="輸入專案描述..."
-                rows={3}
+                rows={6}
                 className="w-full bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
               ></textarea>
             </div>
@@ -129,12 +134,7 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
                     <span className="text-gray-400">專案類型：</span>
-                    <span className="text-white">
-                      {project.type === 'isekai' && '異世界'}
-                      {project.type === 'school' && '校園'}
-                      {project.type === 'scifi' && '科幻'}
-                      {project.type === 'fantasy' && '奇幻'}
-                    </span>
+                    <span className="text-white">{PROJECT_TYPES[project.type]}</span>
                   </div>
                   <div>
                     <span className="text-gray-400">創建時間：</span>
@@ -172,6 +172,12 @@ const ProjectManageModal: React.FC<ProjectManageModalProps> = ({ project }) => {
               </div>
             </div>
           </div>
+
+          {failure && (
+            <p role="alert" className="mx-6 mb-6 rounded-lg border border-red-500/50 bg-red-900/40 p-3 text-sm text-red-200">
+              {failure}
+            </p>
+          )}
 
           {/* 底部按鈕 */}
           <div className="p-6 border-t border-warm-gold/10 flex justify-end">
