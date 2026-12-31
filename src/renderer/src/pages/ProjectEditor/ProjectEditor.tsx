@@ -50,7 +50,7 @@ const ProjectEditorContent: React.FC = () => {
   const [currentEditor, setCurrentEditor] = useState<Editor | undefined>(undefined); // 新增：存儲當前編輯器實例
   
   // 編輯器統計數據
-  const editorStats = useEditorStats(currentEditor, currentChapter?.content);
+  const editorStats = useEditorStats(currentEditor);
   
   // 同步編輯器統計數據到 Redux store
   useEffect(() => {

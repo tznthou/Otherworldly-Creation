@@ -37,7 +37,7 @@ describe('底部狀態列', () => {
     const Page = () => {
       const [ready, setReady] = useState<Editor>();
       editor = ready;
-      stats = useEditorStats(ready, content);
+      stats = useEditorStats(ready);
       return <SlateEditor value={content} onChange={() => {}} onEditorReady={setReady} />;
     };
     renderWithProviders(<Page />);
