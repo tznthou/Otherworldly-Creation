@@ -76,7 +76,7 @@ export const chapterSaving: Middleware<SavingDispatch, StateWithChapters> = stor
   const unfinishedWork = () => {
     const { ai, visualCreation } = store.getState();
     if (visualCreation.isDrawing) return '插畫還在畫，現在不能還原。等它畫完，或到插畫中心按「畫完這張就停」，再試一次';
-    return ai.generating ? 'AI 還在寫，現在不能還原。等它寫完再試一次' : null;
+    return ai.generating ? 'AI 還在寫，現在不能還原。等它寫完再試一次；剛才按了取消的，也要等它回來' : null;
   };
 
   /**

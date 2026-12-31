@@ -19,6 +19,12 @@ import type {
 // 創建模組專用 logger
 const log = createLogger('AISettingsModal');
 
+/** 這些服務可以自己填位址 */
+const ENDPOINT_EXAMPLES: Record<string, string> = {
+  ollama: 'http://127.0.0.1:11434',
+  openrouter: 'https://openrouter.ai/api/v1',
+};
+
 const AISettingsModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const currentProviderId = useAppSelector(state => state.ai.currentProviderId);
@@ -477,18 +483,14 @@ const AISettingsModal: React.FC = () => {
           </div>
         )}
 
-        {(formData.provider_type === 'ollama' || formData.provider_type === 'openrouter') && (
+        {(formData.provider_type in ENDPOINT_EXAMPLES || provider?.endpoint) && (
           <div>
             <label className="block text-gray-300 mb-2">服務端點</label>
             <input
               type="url"
               value={formData.endpoint || ''}
               onChange={(e) => setFormData({ endpoint: e.target.value })}
-              placeholder={
-                formData.provider_type === 'ollama' 
-                  ? 'http://127.0.0.1:11434' 
-                  : 'https://openrouter.ai/api/v1'
-              }
+              placeholder={ENDPOINT_EXAMPLES[formData.provider_type] ?? '留空就用官方位址'}
               className="w-full bg-bg-light/50 backdrop-blur-sm border border-warm-gold/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-gold-500"
             />
           </div>

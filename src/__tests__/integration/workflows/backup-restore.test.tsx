@@ -50,7 +50,7 @@ describe('備份還原', () => {
     expect(screen.getByText('/backups/before-restore-1.db')).toBeInTheDocument();
     expect(screen.getByText(/用這個檔案再還原一次就能回到剛才/)).toBeInTheDocument();
     expect(screen.getByText(/重新輸入.*我的 Gemini/)).toBeInTheDocument();
-    expect(screen.getByText(/確認位址.*我的 OpenAI/)).toBeInTheDocument();
+    expect(screen.getByText(/確認服務端點.*我的 OpenAI/)).toBeInTheDocument();
     expect(screen.queryByText('立即備份')).not.toBeInTheDocument();
   });
 

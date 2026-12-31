@@ -12,6 +12,7 @@ describe('AI 設定的金鑰', () => {
     provider_type: 'openai',
     has_api_key: true,
     key_needs_move: false,
+    endpoint: undefined as string | undefined,
     model: 'gpt-x',
     is_enabled: true,
     created_at: '2025-08-15T15:20:00Z',
@@ -56,6 +57,28 @@ describe('AI 設定的金鑰', () => {
     await screen.findByText(/換了服務位址，請重新輸入金鑰/);
     expect(request.id).toBe('p1');
     expect(request).not.toHaveProperty('api_key');
+  });
+
+  it('連到自訂位址的服務看得到連去哪裡，清空就是改回官方位址', async () => {
+    let request: unknown;
+    mockTauriCommand('update_ai_provider', args => {
+      request = args?.request;
+      return { success: true };
+    });
+    await open({ endpoint: 'https://somewhere.example/v1' });
+    fireEvent.click(screen.getByText('編輯'));
+    fireEvent.change(screen.getByDisplayValue('https://somewhere.example/v1'), { target: { value: '' } });
+    expect(screen.getByPlaceholderText('留空就用官方位址')).toHaveValue('');
+    fireEvent.click(screen.getByText('更新'));
+
+    await waitFor(() => expect(request).toMatchObject({ id: 'p1', endpoint: '' }));
+  });
+
+  it('用官方位址的服務不問位址', async () => {
+    await open();
+    fireEvent.click(screen.getByText('編輯'));
+    expect(screen.getByPlaceholderText(/留空保持原有金鑰/)).toBeInTheDocument();
+    expect(screen.queryByText('服務端點')).not.toBeInTheDocument();
   });
 
   it('缺金鑰或沒搬成功的服務要看得出來', async () => {

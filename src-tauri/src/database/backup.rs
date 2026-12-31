@@ -16,7 +16,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use super::connection::{apply_settings, open_existing};
 use super::migrations;
-use crate::services::key_store::leave_keys_out_of_copy;
+use crate::services::key_store::{leave_keys_out_of_copy, replace_keys_with_markers};
 use crate::utils::path_utils::move_file_safe;
 
 /// 自動備份檔名前綴。rotation 靠它辨認哪些檔案歸自己管，
@@ -196,7 +196,14 @@ fn let_others_in(live: &mut Connection, live_path: &Path) {
     let fresh = match open_existing(live_path) {
         Ok(fresh) => fresh,
         Err(e) => {
-            log::error!("還原之後換不了新的連線，其他功能會讀不到資料庫: {}", e);
+            log::error!("還原之後換不了新的連線，繼續用原本的: {}", e);
+            // 改回一般模式之後還要再寫一次，SQLite 才會真的放開
+            let released = live
+                .pragma_update(None, "locking_mode", "NORMAL")
+                .and_then(|_| live.execute_batch("BEGIN IMMEDIATE; COMMIT"));
+            if let Err(e) = released {
+                log::error!("獨佔放不掉，其他功能會讀不到資料庫: {}", e);
+            }
             return;
         }
     };
@@ -281,9 +288,8 @@ fn keep_damaged_copy(live: &Connection, dir: &Path, timestamp: &str) -> Result<P
         .and_then(|_| Connection::open(&partial).map_err(|e| e.to_string()))
         .and_then(|mut copy| {
             copy_database(live, &mut copy, -1)?;
-            // 壞掉的檔案不能重整空白頁，改成移除金鑰的當下就把原本的位置蓋掉
-            copy.pragma_update(None, "secure_delete", true).map_err(|e| e.to_string())?;
-            if let Err(e) = leave_keys_out_of_copy(&copy) {
+            // 壞掉的檔案不能重整，散落在空白處、還救得回來的內容會不見
+            if let Err(e) = replace_keys_with_markers(&copy) {
                 log::warn!("損壞的資料庫副本裡可能還有金鑰: {}", e);
             }
             close_as_single_file(copy)
@@ -1189,17 +1195,20 @@ mod backup_tests {
         }
     }
 
-    /// 作品的檔案剛好被移走時，不能換成一個空的：接下來寫的會進到那裡，看起來像作品全不見了
+    /// 作品的檔案剛好被移走時，不能換成一個空的：接下來寫的會進到那裡，看起來像作品全不見了。
+    /// 原本的連線留著用，但獨佔要還回去，不然其他功能到重開之前都連不上
     #[test]
     fn the_connection_stays_when_the_library_file_is_gone() {
         let mut t = Restore::new(&["原稿"]);
         let gone = t.path("moved/live.db");
         fs::create_dir(t.path("moved")).unwrap();
+        keep_others_out(&t.live).unwrap();
 
         let_others_in(&mut t.live, &gone);
 
         assert_eq!(contents(&t.live), ["原稿"]);
         assert!(!gone.exists());
+        assert_eq!(contents(&Connection::open(t.path("live.db")).unwrap()), ["原稿"]);
     }
 
     /// 還原途中別的連線寫成功的每一筆，不是在還原前的副本裡，就是在還原後的資料裡
@@ -1493,6 +1502,28 @@ mod backup_tests {
         let previous = t.run_at(&backup, "20261231-090000").unwrap();
 
         assert!(!contains(&previous.path, "fake-key-in-damaged-file"));
+    }
+
+    /// 壞掉的副本不重整：散落在空白處的內容，說不定就是要救的那一章
+    #[test]
+    fn the_damaged_copy_keeps_what_is_left_in_unused_space() {
+        let mut t = Restore::new(&["原稿", "已經找不到的那一章"]);
+        let backup = good_backup(t.dir.path());
+        t.live.execute("DELETE FROM chapters WHERE id = 'c1'", []).unwrap();
+        t.live.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        t.live = Connection::open_in_memory().unwrap();
+        // 檔頭記錄的空白頁數量是錯的：檢查不會過，內容都還讀得到
+        let live_path = t.path("live.db");
+        let mut bytes = fs::read(&live_path).unwrap();
+        bytes[36..40].copy_from_slice(&9u32.to_be_bytes());
+        fs::write(&live_path, bytes).unwrap();
+        t.live = Connection::open(&live_path).unwrap();
+        assert!(has_damage(&t.live) && contains(&live_path, "已經找不到的那一章"));
+
+        let previous = t.run_at(&backup, "20261231-090000").unwrap();
+
+        assert!(!previous.can_restore_again);
+        assert!(contains(&previous.path, "已經找不到的那一章"));
     }
 
     #[test]

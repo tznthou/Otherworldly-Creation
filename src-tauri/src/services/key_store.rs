@@ -18,7 +18,8 @@ pub const POLLINATIONS_ACCOUNT: &str = "pollinations-token";
 /// 名稱的最後一段是金鑰會送去的地方，金鑰就只找得到自己的位址。
 /// 資料庫裡的服務和位址不論是還原備份換掉的，還是被人改過，都拿不到給別處用的那組
 pub fn provider_account(provider_id: &str, destination: &str) -> String {
-    format!("ai-provider:{}@{}", provider_id, destination)
+    // Windows 讀名稱只讀到 NUL 為止，後面的位址會不見
+    format!("ai-provider:{}@{}", provider_id, destination).replace('\0', "")
 }
 
 pub fn is_in_keychain(stored: &str) -> bool {
@@ -311,9 +312,16 @@ pub fn move_plaintext_secrets(conn: &Connection, store: &dyn SecretStore) -> Res
     Ok(report)
 }
 
-/// 備份檔會被複製到別的地方，還沒搬走的金鑰也不能留在裡面。
-/// 改成鑰匙圈標記，還原時才知道要請使用者重新輸入哪幾個。
+/// 備份檔會被複製到別的地方，還沒搬走的金鑰也不能留在裡面
 pub fn leave_keys_out_of_copy(copy: &Connection) -> Result<(), String> {
+    replace_keys_with_markers(copy)?;
+    // 以前改掉、刪掉的還留在檔案的空白處，重整之後才真的不見
+    copy.execute_batch("VACUUM").map_err(|e| format!("無法從備份移除金鑰: {}", e))
+}
+
+/// 改成鑰匙圈標記，還原時才知道要請使用者重新輸入哪幾個。原本的位置當場蓋掉，不必重整檔案
+pub fn replace_keys_with_markers(copy: &Connection) -> Result<(), String> {
+    copy.pragma_update(None, "secure_delete", "ON").map_err(|e| e.to_string())?;
     let mut statements = Vec::new();
     if has_table(copy, "ai_providers")? {
         statements.push((
@@ -327,12 +335,8 @@ pub fn leave_keys_out_of_copy(copy: &Connection) -> Result<(), String> {
         statements.push(("UPDATE pollinations_tokens SET api_token = ?1 WHERE api_token <> ?1", IN_KEYCHAIN));
     }
 
-    let mut erased = 0;
     for (sql, marker) in statements {
-        erased += copy.execute(sql, [marker]).map_err(|e| format!("無法從備份移除金鑰: {}", e))?;
-    }
-    if erased > 0 {
-        copy.execute_batch("VACUUM").map_err(|e| format!("無法從備份移除金鑰: {}", e))?;
+        copy.execute(sql, [marker]).map_err(|e| format!("無法從備份移除金鑰: {}", e))?;
     }
     Ok(())
 }
@@ -662,12 +666,11 @@ mod tests {
     }
 
     fn files_contain(dir: &std::path::Path, needle: &str) -> bool {
-        std::fs::read_dir(dir).unwrap().any(|entry| {
-            std::fs::read(entry.unwrap().path())
-                .unwrap()
-                .windows(needle.len())
-                .any(|window| window == needle.as_bytes())
-        })
+        std::fs::read_dir(dir).unwrap().any(|entry| file_contains(&entry.unwrap().path(), needle))
+    }
+
+    fn file_contains(path: &std::path::Path, needle: &str) -> bool {
+        std::fs::read(path).unwrap().windows(needle.len()).any(|window| window == needle.as_bytes())
     }
 
     /// 搬完之後，資料庫、WAL、空白頁裡都不能再找到任何一組金鑰的任何寫法
@@ -713,6 +716,28 @@ mod tests {
         assert_eq!(decode_legacy(&stored(&conn, "a").unwrap()), KEY, "使用中的資料庫不受影響");
         let elsewhere = settle_backup_keys(&Connection::open(&copy).unwrap(), &MemoryStore::default()).unwrap();
         assert_eq!(elsewhere.to_reenter, ["a", "Pollinations"], "換一台電腦還原時，要知道少了哪幾個");
+    }
+
+    /// 金鑰還沒搬走就刪掉服務的話，內容會留在檔案的空白處。備份和還原都不能帶著走
+    #[test]
+    fn a_service_deleted_earlier_leaves_no_trace_in_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let (live, copies) = (dir.path().join("app.db"), dir.path().join("copies"));
+        let conn = old_database(&live);
+        conn.execute_batch("DELETE FROM ai_providers; DELETE FROM pollinations_tokens").unwrap();
+        let write_out = || conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        write_out();
+        let key = STANDARD.encode(KEY);
+        assert!([&key, TOKEN].iter().all(|secret| file_contains(&live, secret)), "測試資料要先真的留著殘跡");
+
+        crate::database::backup::backup_db_file(&live, &copies.join("backup.db")).unwrap();
+        settle_backup_keys(&conn, &MemoryStore::default()).unwrap();
+        write_out();
+
+        for secret in [&key, TOKEN] {
+            assert!(!files_contain(&copies, secret), "備份裡還有 {}", secret);
+            assert!(!file_contains(&live, secret), "整理過要換上去的資料裡還有 {}", secret);
+        }
     }
 
     #[test]
@@ -891,6 +916,14 @@ mod tests {
         for id in ["a@https://mine.example", "a@https://mine.example ", "b"] {
             assert_eq!(key_of(&crafted, &store, id).unwrap(), None, "{}", id);
         }
+    }
+
+    /// Windows 讀名稱只讀到 NUL 為止，後面接的位址會不見
+    #[test]
+    fn the_address_is_never_cut_off_the_account_name() {
+        let name = provider_account("a@https://mine.example.genesis-chronicle\0", "https://other.example");
+        assert!(!name.contains('\0'));
+        assert!(name.ends_with("@https://other.example"), "{:?}", name);
     }
 
     /// 一份備份，每個服務是一種情況。測試時當成還原到這台電腦
