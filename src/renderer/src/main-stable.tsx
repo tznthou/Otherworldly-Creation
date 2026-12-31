@@ -9,6 +9,7 @@ import { useSaveBeforeClose } from './hooks/useSaveBeforeClose';
 import { connectAI } from './store/slices/aiSlice';
 import { fetchProjects } from './store/slices/projectsSlice';
 import { AutoBackupService } from './services/autoBackupService';
+import { ignoreDroppedFiles } from './utils/ignoreDroppedFiles';
 import Layout from './components/Layout/Layout';
 import Dashboard from './pages/Dashboard/Dashboard';
 import ModalContainer from './components/UI/ModalContainer';
@@ -27,6 +28,7 @@ const Statistics = lazy(() => import('./pages/Statistics/Statistics'));
 const Settings = lazy(() => import('./pages/Settings/Settings'));
 const DatabaseMaintenance = lazy(() => import('./pages/DatabaseMaintenance/DatabaseMaintenanceSimple'));
 
+ignoreDroppedFiles();
 window.addEventListener('error', event => log.error('沒接住的錯誤', event.error ?? event.message));
 window.addEventListener('unhandledrejection', event => log.error('沒接住的錯誤', event.reason));
 

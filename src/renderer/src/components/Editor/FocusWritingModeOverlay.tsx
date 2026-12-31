@@ -5,6 +5,7 @@ import { Descendant } from 'slate';
 import { ReactEditor } from 'slate-react';
 import SlateEditor from './SlateEditor';
 import { useFullscreen } from '../../hooks/useFullscreen';
+import { selectCurrentPosition } from '../../store/slices/chaptersSlice';
 import { countWords, plainText } from '../../utils/wordCount';
 
 interface FocusWritingModeOverlayProps {
@@ -13,8 +14,6 @@ interface FocusWritingModeOverlayProps {
     id: string;
     title: string;
     content: Descendant[];
-    chapterNumber?: number;
-    order?: number;
     wordCount?: number;
   } | null;
   onSave?: () => void;
@@ -33,6 +32,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
 }) => {
   const dispatch = useAppDispatch();
   const settings = useAppSelector(selectEditorSettings);
+  const position = useAppSelector(selectCurrentPosition);
   const isFocusWritingMode = useAppSelector(selectIsFocusWritingMode);
   const toggleFullscreen = useFullscreen(isFocusWritingMode);
   const [showControls, setShowControls] = useState(false);
@@ -132,7 +132,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
                       fontFamily: settings.fontFamily 
                     }}
                   >
-                    第 {currentChapter.chapterNumber || currentChapter.order || '1'} 章 - {currentChapter.title}
+                    第 {position} 章 - {currentChapter.title}
                   </h1>
                 </div>
                 <div className="flex items-center space-x-4 text-sm" style={{ color: settings.textColor }}>
@@ -193,7 +193,7 @@ const FocusWritingModeOverlay: React.FC<FocusWritingModeOverlayProps> = ({
               <div className="flex items-center space-x-6">
                 <span>字數：{wordCount}</span>
                 <span>段落：{currentChapter.content?.length || 0}</span>
-                <span>章節：第 {currentChapter.chapterNumber || currentChapter.order || '1'} 章</span>
+                <span>章節：第 {position} 章</span>
               </div>
               <div className="text-xs text-gray-400">
                 按 Ctrl+Tab 隱藏統計資訊

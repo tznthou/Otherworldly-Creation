@@ -67,7 +67,7 @@ it('空白章節不會多出一個孤零零的 0', () => {
     createdAt: '2025-01-01', updatedAt: '2025-01-01',
   } as unknown as Chapter;
   renderWithProviders(<ChapterList chapters={[chapter]} selectedChapterId={null}
-    onSelectChapter={() => {}} onCreateChapter={() => {}} onReorderChapters={() => {}} />);
+    onSelectChapter={() => {}} onCreateChapter={() => {}} />);
   expect(screen.queryByText('0')).not.toBeInTheDocument();
   expect(screen.getByText('第一章')).toBeInTheDocument();
 });

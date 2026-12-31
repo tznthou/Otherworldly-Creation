@@ -2,6 +2,7 @@ use crate::database::{get_db, models::*};
 use anyhow::Result;
 use chrono::Utc;
 use rusqlite::{params, Connection};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[tauri::command]
@@ -132,17 +133,13 @@ fn write_chapter(conn: &Connection, chapter: &UpdateChapterRequest) -> Result<()
             "UPDATE chapters SET
                 title = COALESCE(?2, title),
                 content = COALESCE(?3, content),
-                order_index = COALESCE(?4, order_index),
-                chapter_number = COALESCE(?5, chapter_number),
-                metadata = COALESCE(?6, metadata),
-                updated_at = ?7
+                metadata = COALESCE(?4, metadata),
+                updated_at = ?5
              WHERE id = ?1",
             params![
                 chapter.id,
                 chapter.title,
                 chapter.content,
-                chapter.order_index,
-                chapter.chapter_number,
                 chapter.metadata,
                 now
             ],
@@ -160,6 +157,37 @@ fn write_chapter(conn: &Connection, chapter: &UpdateChapterRequest) -> Result<()
 
     log::debug!("更新章節成功: {}", chapter.id);
     Ok(())
+}
+
+/// 整本書一次排好。中途失敗就維持原來的順序，不會只排一半
+#[tauri::command]
+pub async fn reorder_chapters(project_id: String, chapter_ids: Vec<String>) -> Result<(), String> {
+    let db = get_db().map_err(|e| e.to_string())?;
+    let mut conn = db.lock().unwrap();
+    write_order(&mut conn, &project_id, &chapter_ids)
+}
+
+fn write_order(conn: &mut Connection, project_id: &str, chapter_ids: &[String]) -> Result<(), String> {
+    let failed = |e: rusqlite::Error| format!("更新章節順序失敗: {}", e);
+    let tx = conn.transaction().map_err(failed)?;
+    let in_book: HashSet<String> = tx
+        .prepare("SELECT id FROM chapters WHERE project_id = ?1")
+        .and_then(|mut stmt| stmt.query_map([project_id], |row| row.get(0))?.collect())
+        .map_err(failed)?;
+    let asked: HashSet<String> = chapter_ids.iter().cloned().collect();
+    if asked != in_book || asked.len() != chapter_ids.len() {
+        return Err("章節清單和資料庫裡的不一樣，請重新打開這本書再排".to_string());
+    }
+    for (index, id) in chapter_ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE chapters SET order_index = ?1, chapter_number = ?1 WHERE id = ?2",
+            params![index as i64 + 1, id],
+        )
+        .map_err(failed)?;
+    }
+    tx.execute("UPDATE projects SET updated_at = ?1 WHERE id = ?2", params![Utc::now(), project_id])
+        .map_err(failed)?;
+    tx.commit().map_err(failed)
 }
 
 #[tauri::command]
@@ -222,9 +250,83 @@ mod tests {
     #[test]
     fn changing_details_never_touches_the_manuscript() {
         let conn = book();
-        let details = r#"{"id":"c","title":"新名","order_index":1,"chapter_number":2,"metadata":"新筆記"}"#;
-        write_chapter(&conn, &update(details)).unwrap();
-        assert_eq!(row(&conn), ("新名".into(), "舊稿".into(), 1, 2, "新筆記".into()));
+        write_chapter(&conn, &update(r#"{"id":"c","title":"新名","metadata":"新筆記"}"#)).unwrap();
+        assert_eq!(row(&conn), ("新名".into(), "舊稿".into(), 3, 4, "新筆記".into()));
+    }
+
+    fn three_chapters() -> Connection {
+        let conn = book();
+        conn.execute_batch(
+            "UPDATE chapters SET id = 'a', order_index = 1, chapter_number = 1;
+             INSERT INTO chapters (id, project_id, title, order_index, chapter_number, created_at, updated_at)
+             VALUES ('b', 'p', '乙', 2, 2, '2020', '2020'), ('c', 'p', '丙', 3, 3, '2020', '2020');
+             UPDATE chapters SET updated_at = '2020-01-01';
+             INSERT INTO projects (id, name) VALUES ('other', '別本');
+             INSERT INTO chapters (id, project_id, title, order_index) VALUES ('x', 'other', '別本的章', 1);",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn order(conn: &Connection) -> Vec<(String, i32, i32, String)> {
+        conn.prepare("SELECT id, order_index, chapter_number, updated_at FROM chapters WHERE project_id = 'p' ORDER BY order_index, id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    fn ids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn reordering_numbers_the_whole_book_and_nothing_else() {
+        let mut conn = three_chapters();
+        write_order(&mut conn, "p", &ids(&["c", "a", "b"])).unwrap();
+        let unchanged = || "2020-01-01".to_string();
+        assert_eq!(
+            order(&conn),
+            [("c".into(), 1, 1, unchanged()), ("a".into(), 2, 2, unchanged()), ("b".into(), 3, 3, unchanged())],
+            "換順序不算改過那一章"
+        );
+        let (title, content): (String, String) =
+            conn.query_row("SELECT title, content FROM chapters WHERE id = 'a'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((title.as_str(), content.as_str()), ("舊名", "舊稿"));
+        let touched: String =
+            conn.query_row("SELECT updated_at FROM projects WHERE id = 'p'", [], |r| r.get(0)).unwrap();
+        assert_ne!(touched, "2020");
+    }
+
+    #[test]
+    fn a_list_that_does_not_match_the_book_changes_nothing() {
+        for wrong in [
+            &["a", "b"][..],
+            &["a", "b", "c", "c"],
+            &["a", "b", "b"],
+            &["a", "b", "x"],
+            &["a", "b", "none"],
+            &[],
+        ] {
+            let mut conn = three_chapters();
+            let before = order(&conn);
+            assert!(write_order(&mut conn, "p", &ids(wrong)).is_err(), "應拒絕 {:?}", wrong);
+            assert_eq!(order(&conn), before, "{:?} 被拒絕後順序卻變了", wrong);
+        }
+    }
+
+    #[test]
+    fn a_failure_halfway_leaves_the_old_order() {
+        let mut conn = three_chapters();
+        conn.execute_batch(
+            "CREATE TRIGGER full BEFORE UPDATE ON chapters WHEN NEW.id = 'b' BEGIN SELECT RAISE(ABORT, '磁碟滿了'); END;",
+        )
+        .unwrap();
+        let before = order(&conn);
+        let error = write_order(&mut conn, "p", &ids(&["c", "a", "b"])).unwrap_err();
+        assert!(error.contains("磁碟滿了"), "{error}");
+        assert_eq!(order(&conn), before);
     }
 
     #[test]

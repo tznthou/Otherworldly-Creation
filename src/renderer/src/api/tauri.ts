@@ -237,7 +237,6 @@ export const tauriAPI: API = {
           title: chapter.title,
           content: content,
           order: chapter.order_index,
-          chapterNumber: chapter.chapter_number,
           metadata: chapter.metadata, // 🔧 添加遺失的 metadata 欄位！
           createdAt: chapter.created_at,
           updatedAt: chapter.updated_at
@@ -272,8 +271,7 @@ export const tauriAPI: API = {
         project_id: chapter.projectId,
         title: chapter.title,
         content: JSON.stringify(chapter.content),
-        order_index: chapter.order,
-        chapter_number: chapter.chapterNumber
+        order_index: chapter.order
       }
     }),
     update: (chapter) => safeInvoke('update_chapter', {
@@ -281,11 +279,10 @@ export const tauriAPI: API = {
         id: chapter.id,
         title: chapter.title,
         content: chapter.content && JSON.stringify(chapter.content),
-        order_index: chapter.order,
-        chapter_number: chapter.chapterNumber,
         metadata: chapter.metadata
       }
     }),
+    reorder: (projectId, chapterIds) => safeInvoke('reorder_chapters', { projectId, chapterIds }),
     delete: (id) => safeInvoke('delete_chapter', { id }),
     getById: async (id) => {
       const chapter = await safeInvoke<TauriChapter>('get_chapter_by_id', { id });
@@ -320,7 +317,6 @@ export const tauriAPI: API = {
         title: chapter.title,
         content: content,
         order: chapter.order_index,
-        chapterNumber: chapter.chapter_number,
         metadata: chapter.metadata, // 🔧 添加遺失的 metadata 欄位！
         createdAt: chapter.created_at,
         updatedAt: chapter.updated_at

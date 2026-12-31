@@ -1,13 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Descendant, Editor } from 'slate';
 import { useAppDispatch, useAppSelector } from '../../hooks/redux';
 import { 
   fetchChaptersByProjectId, 
   setCurrentChapter, 
   updateCurrentChapterContent,
-  updateChapter,
-  Chapter
+  selectCurrentPosition
 } from '../../store/slices/chaptersSlice';
 import { fetchProjectById } from '../../store/slices/projectsSlice';
 import { openModal } from '../../store/slices/uiSlice';
@@ -34,6 +33,7 @@ import { MiniErrorFallback } from '../../components/UI/ErrorFallback';
 const ProjectEditorContent: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const askedChapterId = (useLocation().state as { chapterId?: string } | null)?.chapterId;
   const [searchParams, setSearchParams] = useSearchParams();
   const dispatch = useAppDispatch();
   const notification = useNotification();
@@ -45,6 +45,7 @@ const ProjectEditorContent: React.FC = () => {
   const _isReadingMode = useAppSelector(selectIsReadingMode);
   const _isFocusWritingMode = useAppSelector(selectIsFocusWritingMode);
   const selectedChapterId = currentChapter?.id ?? null;
+  const position = useAppSelector(selectCurrentPosition);
   const [showAIPanel, setShowAIPanel] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [currentEditor, setCurrentEditor] = useState<Editor | undefined>(undefined); // 新增：存儲當前編輯器實例
@@ -110,8 +111,9 @@ const ProjectEditorContent: React.FC = () => {
   }, [id, dispatch, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!currentChapter && chapters.length > 0) dispatch(setCurrentChapter(chapters[0]));
-  }, [chapters, currentChapter, dispatch]);
+    if (currentChapter || chapters.length === 0) return;
+    dispatch(setCurrentChapter(chapters.find(c => c.id === askedChapterId) ?? chapters[0]));
+  }, [chapters, currentChapter, askedChapterId, dispatch]);
 
   // 檢查 URL 參數，自動開啟劇情線索
   useEffect(() => {
@@ -132,24 +134,6 @@ const ProjectEditorContent: React.FC = () => {
     if (chapter) dispatch(setCurrentChapter(chapter));
   }, [chapters, dispatch]);
   
-  // 處理章節重新排序
-  const handleReorderChapters = useCallback(async (reorderedChapters: Chapter[]) => {
-    try {
-      // 更新所有章節的順序
-      for (const chapter of reorderedChapters) {
-        await dispatch(updateChapter(chapter)).unwrap();
-      }
-      
-      // 移除重新獲取章節列表的調用，避免無限循環
-      // 章節順序已通過 updateChapter 在 Redux 中更新
-      
-      notification.success('排序完成', '章節順序已更新');
-    } catch (error) {
-      ErrorHandler.handleDatabaseError(error, { action: 'reorder_chapters', projectId: id });
-      notification.error('排序失敗', '無法更新章節順序，請重試');
-    }
-  }, [dispatch, id, notification]);
-
   const handleEditorChange = useCallback((value: Descendant[]) => {
     dispatch(updateCurrentChapterContent(value));
   }, [dispatch]);
@@ -244,7 +228,6 @@ const ProjectEditorContent: React.FC = () => {
             selectedChapterId={selectedChapterId}
             onSelectChapter={handleChapterSelect}
             onCreateChapter={handleCreateChapter}
-            onReorderChapters={handleReorderChapters}
           />
         </div>
 
@@ -271,11 +254,11 @@ const ProjectEditorContent: React.FC = () => {
               <div className="bg-bg-light/50 backdrop-blur-sm border-b border-warm-gold/10 px-6 py-4 flex items-center justify-between" style={{ backgroundColor: '#2a2139', borderColor: '#3d3557', zIndex: 10 }}>
                 <div className="flex items-center">
                   <div className="w-8 h-8 rounded-full bg-warm-gold text-bg-dark flex items-center justify-center font-bold text-sm mr-3">
-                    {currentChapter?.chapterNumber || currentChapter?.order || '1'}
+                    {position}
                   </div>
                   <div>
                     <h2 className="text-lg font-serif-tc text-warm-gold">
-                      第 {currentChapter?.chapterNumber || currentChapter?.order || '1'} 章
+                      第 {position} 章
                     </h2>
                     <h3 className="text-white font-medium">
                       {currentChapter?.title || '章節標題'}
