@@ -956,6 +956,7 @@ mod tests {
             ("newly_custom", Some(OFFICIAL), mine, marker, None, check),
             ("back_to_official", Some(mine), OFFICIAL, marker, None, reenter),
             ("other_computer", None, OFFICIAL, marker, None, reenter),
+            ("other_computer_typed_in", None, Some("https://api.openai.com/v1"), marker, None, reenter),
             ("current_is_newer", Some(OFFICIAL), OFFICIAL, Some(OLD_KEY), Some(KEY), keeps),
             ("carried", None, OFFICIAL, Some(OLD_KEY), Some(OLD_KEY), keeps),
             ("carried_to_official", Some(mine), OFFICIAL, Some(OLD_KEY), Some(OLD_KEY), keeps),
