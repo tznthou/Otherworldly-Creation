@@ -145,18 +145,8 @@ jest.mock('@tauri-apps/api/core', () => {
           return [];
         case 'health_check':
           return {
-            isHealthy: true,
-            issues: [],
-            statistics: {
-              totalProjects: 0,
-              totalChapters: 0,
-              totalCharacters: 0,
-              totalTemplates: 4,
-              databaseSize: 1024,
-              lastVacuum: null,
-              fragmentationLevel: 0,
-            },
-            timestamp: new Date().toISOString(),
+            issues: [], projects: 0, chapters: 0, characters: 0,
+            size: 1024, reclaimable: 0, path: '/genesis-chronicle.db',
           };
         default:
           return null;

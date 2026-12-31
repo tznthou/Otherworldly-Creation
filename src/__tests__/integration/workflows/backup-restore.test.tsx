@@ -2,16 +2,8 @@ import React from 'react';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockTauriCommand } from '../setup';
-import { NotificationContainer } from '../../../renderer/src/components/UI/NotificationSystem';
-import DatabaseMaintenance from '../../../renderer/src/pages/DatabaseMaintenance/DatabaseMaintenance';
 import BackupManagerModal from '../../../renderer/src/components/Modals/BackupManagerModal';
 import { api } from '../../../renderer/src/api';
-import { open } from '@tauri-apps/plugin-dialog';
-
-jest.mock('@tauri-apps/plugin-dialog', () => ({
-  ...jest.requireActual('@tauri-apps/plugin-dialog'),
-  open: jest.fn(),
-}));
 
 /**
  * 還原會換掉所有作品。以前選完檔案就直接執行，選錯檔案沒有機會反悔。
@@ -80,33 +72,6 @@ describe('備份還原', () => {
     fireEvent.click(reload);
     expect(reloads()).toHaveLength(1);
   });
-
-  it('從維護頁匯入備份也要確認，完成後一樣要重新載入', async () => {
-    (open as jest.Mock).mockResolvedValue(BACKUP);
-    renderWithProviders(<DatabaseMaintenance />);
-
-    fireEvent.click(await screen.findByText('匯入備份'));
-    await screen.findByText('確認匯入備份');
-    expect(restored).toEqual([]);
-
-    fireEvent.click(screen.getByText('匯入'));
-    await screen.findByRole('alertdialog', { name: '還原完成' });
-    expect(restored).toEqual([BACKUP]);
-    expect(screen.getByText('/backups/before-restore-1.db')).toBeInTheDocument();
-  });
-
-  it('從維護頁還原失敗時說明原因', async () => {
-    (open as jest.Mock).mockResolvedValue(BACKUP);
-    mockTauriCommand('restore_database', () => {
-      throw new Error('這不是創世紀元的資料庫');
-    });
-    renderWithProviders(<><DatabaseMaintenance /><NotificationContainer /></>);
-    fireEvent.click(await screen.findByText('匯入備份'));
-    fireEvent.click(await screen.findByText('匯入'));
-
-    expect(await screen.findByText(/這不是創世紀元的資料庫/)).toBeInTheDocument();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-  });
 });
 
 describe('手動備份', () => {
@@ -131,6 +96,19 @@ describe('手動備份', () => {
 
     finish();
     expect(await screen.findByText(`備份已成功建立至：${TARGET}`)).toBeInTheDocument();
+  });
+
+  it('檔名用這台電腦的日期，半夜備份不會寫成昨天', async () => {
+    jest.useFakeTimers({ now: new Date('2026-01-02T00:30:00+08:00'), doNotFake: ['setTimeout', 'setInterval', 'setImmediate', 'queueMicrotask', 'nextTick'] });
+    try {
+      mockTauriCommand('backup_database', () => undefined);
+      renderWithProviders(<BackupManagerModal />);
+      fireEvent.click(screen.getByText('立即備份'));
+      await screen.findByText(/備份已成功/);
+      expect(api.system.showSaveDialog).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: '創世紀元備份_2026-01-02.db' }));
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('存不進去時說明原因，不說成功', async () => {

@@ -104,7 +104,7 @@ fn copy_database(source: &Connection, dest: &mut Connection, pages: i32) -> Resu
     }
 }
 
-fn check_integrity(conn: &Connection) -> Result<(), String> {
+pub(crate) fn check_integrity(conn: &Connection) -> Result<(), String> {
     let result: String = conn
         .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
         .map_err(|e| format!("無法讀取資料庫內容: {}", e))?;
@@ -230,7 +230,7 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
 
 /// SQLite 的 WAL 附屬檔命名是主檔完整檔名後綴 -wal / -shm，
 /// 不是替換副檔名——`with_extension` 會把 `foo.db` 變成 `foo-wal` 而不是 `foo.db-wal`。
-fn sidecar_path(db_path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn sidecar_path(db_path: &Path, suffix: &str) -> PathBuf {
     let mut name = db_path.as_os_str().to_os_string();
     name.push(suffix);
     PathBuf::from(name)

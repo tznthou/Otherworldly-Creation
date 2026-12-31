@@ -12,7 +12,7 @@ use tauri::async_runtime::block_on;
 
 use crate::commands::ai_providers::{ask_ai, create_ai_provider, delete_ai_provider, generate_ai_text, get_ai_providers};
 use crate::commands::chapter::get_chapters_by_project_id;
-use crate::commands::database::{backup_database, incremental_vacuum, restore_database};
+use crate::commands::database::{backup_database, health_check, restore_database, run_database_maintenance};
 use crate::commands::illustration::history::get_illustration_history;
 use crate::commands::illustration::generate::adopt_illustrations;
 use crate::commands::illustration::export::export_illustrations;
@@ -218,28 +218,18 @@ fn a_writer_upgrades_backs_up_restores_and_uses_the_gallery() {
     assert!(!block_on(remove_pollinations_token()).unwrap());
     assert_eq!(active_token(&db.lock().unwrap(), system_store()).unwrap(), None);
 
-    // 清理：第一次會切換模式並清光，之後可以指定頁數；0 與負數等於全部
-    block_on(incremental_vacuum(None)).unwrap();
-    let leave_free_pages = || {
-        db.lock()
-            .unwrap()
-            .execute_batch(
-                "CREATE TABLE junk(x); INSERT INTO junk VALUES (zeroblob(200000)); DROP TABLE junk;",
-            )
-            .unwrap()
-    };
-    leave_free_pages();
-    assert!(block_on(incremental_vacuum(Some(3))).unwrap().contains("已釋放 3 頁"));
-    for all in [Some(0), Some(-1), None] {
-        leave_free_pages();
-        block_on(incremental_vacuum(all)).unwrap();
-        let left: i64 = db
-            .lock()
-            .unwrap()
-            .query_row("PRAGMA freelist_count", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(left, 0, "{:?} 應該全部清掉", all);
-    }
+    // 整理：主連線開著也要能收回空間，而且健康檢查看得到真的數字
+    db.lock()
+        .unwrap()
+        .execute_batch("CREATE TABLE junk(x); INSERT INTO junk VALUES (zeroblob(200000)); DROP TABLE junk;")
+        .unwrap();
+    let before = block_on(health_check()).unwrap();
+    assert!(before.issues.is_empty() && before.reclaimable >= 200_000, "{:?}", before);
+    let freed = block_on(run_database_maintenance()).unwrap();
+    let after = block_on(health_check()).unwrap();
+    assert_eq!((after.reclaimable, after.size), (0, before.size - freed));
+    assert!(freed >= 200_000 && after.issues.is_empty(), "{:?}", after);
+    assert_eq!(after.projects, before.projects);
 
     // 圖片：草稿要採用才算數，列得出來也讀得回來
     let images = app_paths::images_dir().unwrap();

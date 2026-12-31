@@ -30,7 +30,7 @@ const BackupManagerModal: React.FC = () => {
       // 顯示儲存對話框
       const saveResult = await api.system.showSaveDialog({
         title: '選擇備份檔案位置',
-        defaultPath: `創世紀元備份_${new Date().toISOString().split('T')[0]}.db`,
+        defaultPath: `創世紀元備份_${new Date().toLocaleDateString('sv-SE')}.db`,
         filters: [
           { name: '資料庫檔案', extensions: ['db'] },
           { name: '所有檔案', extensions: ['*'] }

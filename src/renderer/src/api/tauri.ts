@@ -383,12 +383,7 @@ export const tauriAPI: API = {
     createAutoBackup: (location, maxFiles) => safeInvoke('create_auto_backup', { location, maxFiles }),
     getDefaultBackupDir: () => safeInvoke('get_default_backup_dir'),
     runMaintenance: () => safeInvoke('run_database_maintenance'),
-    getStats: () => safeInvoke('get_database_stats'),
     healthCheck: () => safeInvoke('health_check'),
-    reindex: () => safeInvoke('reindex_database'),
-    incrementalVacuum: (pages?: number) => safeInvoke('incremental_vacuum', { pages }),
-    getWalModeStatus: () => safeInvoke('get_wal_mode_status'),
-    setWalMode: (enable: boolean) => safeInvoke('set_wal_mode', { enable }),
   },
 
   system: {

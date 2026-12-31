@@ -99,7 +99,7 @@ SQLite，目前 schema 版本 **v22**（`migrations.rs` 的 `MIGRATIONS` 表）�
 
 ### 頁面
 
-`Dashboard`、`ProjectEditor`、`CharacterManager`、`ChapterStatus`、`Statistics`、`Settings`、`DatabaseMaintenance`
+`Dashboard`、`ProjectEditor`、`CharacterManager`、`ChapterStatus`、`Statistics`、`Settings`
 
 ### 狀態管理
 

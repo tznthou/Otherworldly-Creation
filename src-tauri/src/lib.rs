@@ -22,7 +22,7 @@ use commands::ai_providers::{
     get_ai_providers, create_ai_provider, update_ai_provider, delete_ai_provider,
     test_ai_provider, ask_ai, generate_ai_text, get_supported_ai_provider_types, get_available_models, search_ai_models
 };
-use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, get_database_stats, health_check, reindex_database, incremental_vacuum, get_wal_mode_status, set_wal_mode};
+use commands::database::{backup_database, restore_database, create_auto_backup, get_default_backup_dir, run_database_maintenance, health_check};
 use commands::ai_history::{create_ai_history, query_ai_history, mark_ai_history_selected, delete_ai_history, cleanup_ai_history};
 use commands::epub::generate_epub;
 use commands::pdf_chrome::generate_pdf_chrome;
@@ -171,12 +171,7 @@ pub fn run() {
       create_auto_backup,
       get_default_backup_dir,
       run_database_maintenance,
-      get_database_stats,
       health_check,
-      reindex_database,
-      incremental_vacuum,
-      get_wal_mode_status,
-      set_wal_mode,
       // AI History commands
       create_ai_history,
       query_ai_history,

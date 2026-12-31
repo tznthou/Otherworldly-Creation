@@ -26,7 +26,6 @@ const CharacterManager = lazy(() => import('./pages/CharacterManager/CharacterMa
 const ChapterStatusPage = lazy(() => import('./pages/ChapterStatus').then(m => ({ default: m.ChapterStatusPage })));
 const Statistics = lazy(() => import('./pages/Statistics/Statistics'));
 const Settings = lazy(() => import('./pages/Settings/Settings'));
-const DatabaseMaintenance = lazy(() => import('./pages/DatabaseMaintenance/DatabaseMaintenanceSimple'));
 
 ignoreDroppedFiles();
 window.addEventListener('error', event => log.error('沒接住的錯誤', event.error ?? event.message));
@@ -72,7 +71,6 @@ const App: React.FC = () => {
           <Routes>
             <Route path="/" element={page('專案總覽', <Dashboard />)} />
             <Route path="/settings" element={page('設定頁面', <Settings />)} />
-            <Route path="/database-maintenance" element={page('資料庫維護', <DatabaseMaintenance />)} />
             <Route path="/characters/:projectId" element={page('角色管理', <CharacterManager />)} />
             <Route path="/project/:id" element={page('寫作編輯器', <ProjectEditor />)} />
             <Route path="/statistics" element={page('創作統計', <Statistics />)} />
