@@ -5,10 +5,10 @@ import { BrowserRouter as Router, Routes, Route, useNavigate } from 'react-route
 import { store } from './store/store';
 import { useAppDispatch } from './hooks/redux';
 import { useSettings } from './hooks/useSettings';
-import { useSaveBeforeClose } from './hooks/useSaveBeforeClose';
 import { fetchAIProviders, setActiveProvider } from './store/slices/aiSlice';
 import { fetchProjects } from './store/slices/projectsSlice';
 import { AutoBackupService } from './services/autoBackupService';
+import RestoreGate from './components/Startup/RestoreGate';
 import StartupGate from './components/Startup/StartupGate';
 import Layout from './components/Layout/Layout';
 import Dashboard from './pages/Dashboard/Dashboard';
@@ -54,7 +54,6 @@ const NotFound: React.FC = () => {
 const App: React.FC = () => {
   const dispatch = useAppDispatch();
   useSettings();
-  useSaveBeforeClose();
 
   useEffect(() => {
     const connectAI = async () => {
@@ -93,8 +92,10 @@ const App: React.FC = () => {
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <Provider store={store}>
-    <StartupGate>
-      <App />
-    </StartupGate>
+    <RestoreGate>
+      <StartupGate>
+        <App />
+      </StartupGate>
+    </RestoreGate>
   </Provider>
 );

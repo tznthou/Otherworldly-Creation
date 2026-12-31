@@ -105,6 +105,7 @@ const projectsSlice = createSlice({
       })
       .addCase(fetchProjects.fulfilled, (state, action) => {
         state.loading = false;
+        state.error = null;
         state.projects = action.payload;
       })
       .addCase(fetchProjects.rejected, (state, action) => {

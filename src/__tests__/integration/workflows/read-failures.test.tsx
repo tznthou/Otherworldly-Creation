@@ -50,6 +50,24 @@ describe('讀不到的時候要說讀不到', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    it('兩次讀取重疊，前一次失敗、後一次成功，就不再說讀不到', async () => {
+      let fail = () => {};
+      let succeed = () => {};
+      const answers = [
+        new Promise((_, reject) => { fail = () => reject(new Error(MALFORMED)); }),
+        new Promise(resolve => { succeed = () => resolve([createMockTauriProject({ id: 'p1', name: '霧港' })]); }),
+      ];
+      mockTauriCommand('get_all_projects', () => answers.shift());
+      const { store } = renderWithProviders(<Dashboard />);
+      await act(async () => { void store.dispatch(fetchProjects()); });
+
+      await act(async () => fail());
+      await act(async () => succeed());
+
+      expect(await screen.findByText('霧港')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it('有一本的章節讀不到時點名是哪一本，不拿少算的數字當總數', async () => {
       broken.add('get_chapters_by_project_id:p2');
       renderWithProviders(<Dashboard />);

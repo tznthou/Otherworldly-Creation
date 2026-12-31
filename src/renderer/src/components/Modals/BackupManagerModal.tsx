@@ -4,7 +4,6 @@ import { closeModal } from '../../store/slices/uiSlice';
 import api from '../../api';
 import { useRestoreBackup, type BackupMessage } from '../../hooks/useRestoreBackup';
 import ConfirmDialog from '../UI/ConfirmDialog';
-import RestoreCompleteDialog from '../UI/RestoreCompleteDialog';
 import { createLogger } from '../../utils/logger';
 
 // 創建模組專用 logger
@@ -14,7 +13,7 @@ const BackupManagerModal: React.FC = () => {
   const dispatch = useAppDispatch();
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [message, setMessage] = useState<BackupMessage | null>(null);
-  const { chosen, isRestoring, result, choose, restore, cancel } = useRestoreBackup(setMessage);
+  const { chosen, choose, restore, cancel } = useRestoreBackup(setMessage);
   const unsaved = useAppSelector(state => state.chapters.unsaved);
   const unsavedTitles = Object.values(unsaved).map(({ title }) => `〈${title}〉`).join('、');
 
@@ -60,8 +59,6 @@ const BackupManagerModal: React.FC = () => {
     }
   };
 
-  if (result) return <RestoreCompleteDialog result={result} />;
-
   return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
       <div className="bg-bg-dark border border-warm-gold/10 rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -70,9 +67,7 @@ const BackupManagerModal: React.FC = () => {
           <h2 className="text-xl font-serif-tc text-warm-gold">💿 備份還原管理</h2>
           <button
             onClick={handleClose}
-            disabled={isRestoring}
-            aria-label="關閉視窗"
-            className="text-gray-400 hover:text-white disabled:opacity-50"
+            className="text-gray-400 hover:text-white"
           >
             ✕
           </button>
@@ -106,7 +101,7 @@ const BackupManagerModal: React.FC = () => {
                 </p>
                 <button 
                   onClick={handleBackup}
-                  disabled={isBackingUp || isRestoring}
+                  disabled={isBackingUp}
                   className="btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isBackingUp ? (
@@ -127,17 +122,10 @@ const BackupManagerModal: React.FC = () => {
                 </p>
                 <button 
                   onClick={choose}
-                  disabled={isBackingUp || isRestoring}
+                  disabled={isBackingUp}
                   className="btn-secondary w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isRestoring ? (
-                    <span className="flex items-center justify-center">
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2"></div>
-                      還原中...
-                    </span>
-                  ) : (
-                    '選擇備份檔案'
-                  )}
+                  選擇備份檔案
                 </button>
               </div>
             </div>
@@ -148,8 +136,7 @@ const BackupManagerModal: React.FC = () => {
         <div className="p-6 border-t border-warm-gold/10 flex justify-end">
           <button
             onClick={handleClose}
-            disabled={isRestoring}
-            className="btn-secondary disabled:opacity-50"
+            className="btn-secondary"
           >
             關閉
           </button>

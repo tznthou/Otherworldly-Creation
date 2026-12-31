@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { useAppDispatch } from './redux';
 import api from '../api';
-import type { RestoreResult } from '../api/models';
 import { SettingsService } from '../services/settingsService';
-import { restoreLibrary } from '../store/chapterSaving';
+import { restoreLibrary } from '../store/slices/librarySlice';
 import { createLogger } from '../utils/logger';
 
 const log = createLogger('useRestoreBackup');
@@ -19,12 +18,10 @@ const backupFolder = async (): Promise<string | undefined> => {
   return backup.backupLocation || api.database.getDefaultBackupDir().catch(() => undefined);
 };
 
-/** 從備份還原：選檔案、確認、換上去。備份視窗和「打不開作品」的畫面共用 */
+/** 從備份還原：選檔案、確認、換上去。備份視窗和「打不開作品」的畫面共用，進行中與完成的畫面在 RestoreGate */
 export const useRestoreBackup = (say: (message: BackupMessage | null) => void) => {
   const dispatch = useAppDispatch();
   const [chosen, setChosen] = useState<string | null>(null);
-  const [isRestoring, setIsRestoring] = useState(false);
-  const [result, setResult] = useState<RestoreResult | null>(null);
 
   const choose = async () => {
     try {
@@ -49,18 +46,14 @@ export const useRestoreBackup = (say: (message: BackupMessage | null) => void) =
   const restore = async () => {
     if (!chosen) return;
     setChosen(null);
-    setIsRestoring(true);
-    say({ type: 'info', text: '正在還原備份...' });
+    say(null);
     try {
-      setResult(await dispatch(restoreLibrary(chosen)));
-      say(null);
+      await dispatch(restoreLibrary(chosen));
     } catch (error: unknown) {
       log.error('還原失敗:', error);
       say({ type: 'error', text: (error as Error)?.message || '還原失敗，請稍後再試' });
-    } finally {
-      setIsRestoring(false);
     }
   };
 
-  return { chosen, isRestoring, result, choose, restore, cancel: () => setChosen(null) };
+  return { chosen, choose, restore, cancel: () => setChosen(null) };
 };

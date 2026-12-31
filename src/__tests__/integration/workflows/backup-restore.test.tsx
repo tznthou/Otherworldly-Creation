@@ -2,21 +2,19 @@ import React from 'react';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { createMockTauriChapter, mockTauriCommand } from '../setup';
-import { NotificationContainer } from '../../../renderer/src/components/UI/NotificationSystem';
 import DatabaseMaintenance from '../../../renderer/src/pages/DatabaseMaintenance/DatabaseMaintenance';
 import BackupManagerModal from '../../../renderer/src/components/Modals/BackupManagerModal';
+import RestoreGate from '../../../renderer/src/components/Startup/RestoreGate';
 import { api } from '../../../renderer/src/api';
 import { createAppStore } from '../../../renderer/src/store/store';
 import { flushChapters } from '../../../renderer/src/store/chapterSaving';
 import {
   fetchChaptersByProjectId, setCurrentChapter, updateCurrentChapterContent,
 } from '../../../renderer/src/store/slices/chaptersSlice';
-import { open } from '@tauri-apps/plugin-dialog';
 
-jest.mock('@tauri-apps/plugin-dialog', () => ({
-  ...jest.requireActual('@tauri-apps/plugin-dialog'),
-  open: jest.fn(),
-}));
+/** 還原中與還原完成的畫面在最外層，和程式裡一樣包起來 */
+const showModal = (store = createAppStore()) =>
+  renderWithProviders(<RestoreGate><BackupManagerModal /></RestoreGate>, { store });
 
 /**
  * 還原會換掉所有作品。以前選完檔案就直接執行，選錯檔案沒有機會反悔。
@@ -31,13 +29,13 @@ describe('備份還原', () => {
     jest.spyOn(api.system, 'showOpenDialog').mockResolvedValue({ canceled: false, filePaths: [BACKUP] });
     mockTauriCommand('restore_database', args => {
       restored.push(args?.path as string);
-      return { safety_copy: '/backups/before-restore-1.db', can_restore_again: true, keys_to_reenter: ['我的 Gemini'], address_changed: ['我的 OpenAI'] };
+      return { safety_copy: '/backups/before-restore-1.db', can_restore_again: true, keys_to_reenter: ['我的 Gemini'], addresses_to_check: ['我的 OpenAI'] };
     });
   });
   afterEach(() => jest.restoreAllMocks());
 
   it('確認之後才還原，並告訴使用者原本的資料存在哪', async () => {
-    renderWithProviders(<BackupManagerModal />);
+    showModal();
 
     fireEvent.click(screen.getByText('選擇備份檔案'));
     await screen.findByText('用備份取代目前的資料');
@@ -49,15 +47,15 @@ describe('備份還原', () => {
     expect(screen.getByText('/backups/before-restore-1.db')).toBeInTheDocument();
     expect(screen.getByText(/用這個檔案再還原一次就能回到剛才/)).toBeInTheDocument();
     expect(screen.getByText(/重新輸入.*我的 Gemini/)).toBeInTheDocument();
-    expect(screen.getByText(/位址和還原前不同.*我的 OpenAI/)).toBeInTheDocument();
+    expect(screen.getByText(/確認位址.*我的 OpenAI/)).toBeInTheDocument();
     expect(screen.queryByText('立即備份')).not.toBeInTheDocument();
   });
 
   it('原本的資料庫壞掉時，不能說那一份可以拿來還原', async () => {
     mockTauriCommand('restore_database', () => (
-      { safety_copy: '/backups/damaged-1.db', can_restore_again: false, keys_to_reenter: [], address_changed: [] }
+      { safety_copy: '/backups/damaged-1.db', can_restore_again: false, keys_to_reenter: [], addresses_to_check: [] }
     ));
-    renderWithProviders(<BackupManagerModal />);
+    showModal();
     fireEvent.click(screen.getByText('選擇備份檔案'));
     fireEvent.click(await screen.findByText('還原'));
 
@@ -71,7 +69,7 @@ describe('備份還原', () => {
   it('選檔案的視窗停在備份資料夾，取消選擇就什麼都不做', async () => {
     mockTauriCommand('get_default_backup_dir', () => '/data/backups');
     const pick = jest.spyOn(api.system, 'showOpenDialog').mockResolvedValue({ canceled: true, filePaths: [] });
-    renderWithProviders(<BackupManagerModal />);
+    showModal();
     fireEvent.click(screen.getByText('選擇備份檔案'));
 
     await waitFor(() => expect(pick).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: '/data/backups' })));
@@ -80,7 +78,7 @@ describe('備份還原', () => {
   });
 
   it('取消就什麼都不動', async () => {
-    renderWithProviders(<BackupManagerModal />);
+    showModal();
     fireEvent.click(screen.getByText('選擇備份檔案'));
     await screen.findByText('用備份取代目前的資料');
     fireEvent.click(screen.getByText('取消'));
@@ -92,30 +90,32 @@ describe('備份還原', () => {
     mockTauriCommand('restore_database', () => {
       throw new Error('這不是創世紀元的資料庫');
     });
-    renderWithProviders(<BackupManagerModal />);
+    showModal();
     fireEvent.click(screen.getByText('選擇備份檔案'));
     fireEvent.click(await screen.findByText('還原'));
     await waitFor(() => expect(screen.getByText(/這不是創世紀元的資料庫/)).toBeInTheDocument());
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('還原進行中不能關掉視窗，不然看不到結果，也不會重新載入', async () => {
+  it('還原進行中整個畫面都不能操作，失敗才放開', async () => {
     let finish = () => {};
     mockTauriCommand('restore_database', () => new Promise((_, reject) => {
       finish = () => reject(new Error('這不是創世紀元的資料庫'));
     }));
-    renderWithProviders(<BackupManagerModal />);
-    const closing = () => [screen.getByRole('button', { name: '關閉' }), screen.getByRole('button', { name: '關閉視窗' })];
-    closing().forEach(button => expect(button).toBeEnabled());
-
+    showModal();
+    const isUsable = () => screen.getByText('備份還原功能').closest('[inert]') === null;
     fireEvent.click(screen.getByText('選擇備份檔案'));
-    fireEvent.click(await screen.findByText('還原'));
-    await screen.findByText('還原中...');
-    closing().forEach(button => expect(button).toBeDisabled());
+    const confirm = await screen.findByText('還原');
+    expect(isUsable()).toBe(true);
+
+    fireEvent.click(confirm);
+    expect(await screen.findByRole('status')).toHaveTextContent('正在還原備份');
+    expect(isUsable()).toBe(false);
 
     finish();
     await screen.findByText(/這不是創世紀元的資料庫/);
-    closing().forEach(button => expect(button).toBeEnabled());
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(isUsable()).toBe(true);
   });
 
   /** 〈燈塔〉最後寫的字存不進去，〈退潮〉存好了 */
@@ -137,15 +137,11 @@ describe('備份還原', () => {
     return store;
   };
 
-  it.each([
-    ['備份視窗', <BackupManagerModal />, '選擇備份檔案', '還原'],
-    ['維護頁', <DatabaseMaintenance />, '匯入備份', '匯入'],
-  ])('從%s還原之後，存不進去的舊稿不會寫進剛還原的作品', async (_, entry, chooseFile, confirm) => {
-    (open as jest.Mock).mockResolvedValue(BACKUP);
+  it('還原之後，存不進去的舊稿不會寫進剛還原的作品', async () => {
     const store = await withUnsavedChapter();
-    renderWithProviders(entry, { store });
-    fireEvent.click(await screen.findByText(chooseFile));
-    fireEvent.click(await screen.findByText(confirm));
+    showModal(store);
+    fireEvent.click(screen.getByText('選擇備份檔案'));
+    fireEvent.click(await screen.findByText('還原'));
     await screen.findByRole('alertdialog', { name: '還原完成' });
 
     const written: unknown[] = [];
@@ -156,7 +152,7 @@ describe('備份還原', () => {
 
   it('有稿子還沒存進去時，確認之前先點名是哪一章', async () => {
     const store = await withUnsavedChapter();
-    renderWithProviders(<BackupManagerModal />, { store });
+    showModal(store);
     fireEvent.click(screen.getByText('選擇備份檔案'));
     const warning = await screen.findByText(/還沒存進去/);
     expect(warning).toHaveTextContent('〈燈塔〉');
@@ -166,7 +162,7 @@ describe('備份還原', () => {
   });
 
   it('稿子都存好了就不提', async () => {
-    renderWithProviders(<BackupManagerModal />);
+    showModal();
     fireEvent.click(screen.getByText('選擇備份檔案'));
     await screen.findByText('用備份取代目前的資料');
     expect(screen.queryByText(/還沒存進去/)).not.toBeInTheDocument();
@@ -176,7 +172,7 @@ describe('備份還原', () => {
     // jsdom 不支援換頁，呼叫 reload 時會回報 Not implemented: navigation
     const reported = jest.spyOn(console, 'error').mockImplementation(() => {});
     const reloads = () => reported.mock.calls.filter(([e]) => /not implemented: navigation/i.test(String(e?.message ?? e)));
-    renderWithProviders(<BackupManagerModal />);
+    showModal();
     fireEvent.click(screen.getByText('選擇備份檔案'));
     fireEvent.click(await screen.findByText('還原'));
     const reload = await screen.findByText('重新載入');
@@ -186,31 +182,17 @@ describe('備份還原', () => {
     expect(reloads()).toHaveLength(1);
   });
 
-  it('從維護頁匯入備份也要確認，完成後一樣要重新載入', async () => {
-    (open as jest.Mock).mockResolvedValue(BACKUP);
-    renderWithProviders(<DatabaseMaintenance />);
-
+  it('從維護頁匯入備份走同一個視窗：先確認，換好之後只剩重新載入', async () => {
+    renderWithProviders(<RestoreGate><DatabaseMaintenance /></RestoreGate>);
     fireEvent.click(await screen.findByText('匯入備份'));
-    await screen.findByText('確認匯入備份');
+    fireEvent.click(await screen.findByText('選擇備份檔案'));
+    await screen.findByText('用備份取代目前的資料');
     expect(restored).toEqual([]);
 
-    fireEvent.click(screen.getByText('匯入'));
+    fireEvent.click(screen.getByText('還原'));
     await screen.findByRole('alertdialog', { name: '還原完成' });
     expect(restored).toEqual([BACKUP]);
-    expect(screen.getByText('/backups/before-restore-1.db')).toBeInTheDocument();
-  });
-
-  it('從維護頁還原失敗時說明原因', async () => {
-    (open as jest.Mock).mockResolvedValue(BACKUP);
-    mockTauriCommand('restore_database', () => {
-      throw new Error('這不是創世紀元的資料庫');
-    });
-    renderWithProviders(<><DatabaseMaintenance /><NotificationContainer /></>);
-    fireEvent.click(await screen.findByText('匯入備份'));
-    fireEvent.click(await screen.findByText('匯入'));
-
-    expect(await screen.findByText(/這不是創世紀元的資料庫/)).toBeInTheDocument();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.queryByText('匯入備份')).not.toBeInTheDocument();
   });
 });
 

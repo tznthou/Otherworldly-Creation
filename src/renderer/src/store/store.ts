@@ -11,6 +11,7 @@ import editorStatsReducer from './slices/editorStatsSlice';
 import { errorReducer, progressReducer } from './slices/errorSlice';
 import notificationReducer from './slices/notificationSlice';
 import settingsReducer from './slices/settingsSlice';
+import libraryReducer from './slices/librarySlice';
 import visualCreationReducer from './slices/visualCreationSlice';
 import ebookPreparationReducer from './slices/ebookPreparationSlice';
 import { chapterSaving } from './chapterSaving';
@@ -29,6 +30,7 @@ const rootReducer = {
   progress: progressReducer,
   notification: notificationReducer,
   settings: settingsReducer,
+  library: libraryReducer,
   visualCreation: visualCreationReducer, // 新增視覺創作狀態管理
   ebookPreparation: ebookPreparationReducer, // 新增電子書排版預備狀態管理
 };

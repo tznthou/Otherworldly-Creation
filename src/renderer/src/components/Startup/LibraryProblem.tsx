@@ -3,7 +3,6 @@ import api from '../../api';
 import type { DatabaseProblem } from '../../api/models';
 import { useRestoreBackup, type BackupMessage } from '../../hooks/useRestoreBackup';
 import ConfirmDialog from '../UI/ConfirmDialog';
-import RestoreCompleteDialog from '../UI/RestoreCompleteDialog';
 
 interface LibraryProblemProps {
   problem: DatabaseProblem;
@@ -13,8 +12,7 @@ interface LibraryProblemProps {
 const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => {
   const [message, setMessage] = useState<BackupMessage | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
-  const { chosen, isRestoring, result, choose, restore, cancel } = useRestoreBackup(setMessage);
-  const isBusy = isRetrying || isRestoring;
+  const { chosen, choose, restore, cancel } = useRestoreBackup(setMessage);
   const { damaged, in_use, reason, detail, path, backup_dir } = problem;
 
   const retry = async () => {
@@ -28,8 +26,6 @@ const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => 
   const showFile = () => {
     api.system.showInFolder(path).catch((error: Error) => setMessage({ type: 'error', text: error.message }));
   };
-
-  if (result) return <RestoreCompleteDialog result={result} />;
 
   return (
     <main className="h-screen overflow-y-auto bg-bg-dark p-8 text-white">
@@ -73,7 +69,7 @@ const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => 
           {!in_use && (
             <button
               onClick={choose}
-              disabled={isBusy}
+              disabled={isRetrying}
               className={`${damaged ? 'btn-primary' : 'btn-secondary'} disabled:opacity-50`}
             >
               從備份還原
@@ -81,7 +77,7 @@ const LibraryProblem: React.FC<LibraryProblemProps> = ({ problem, onRetry }) => 
           )}
           <button
             onClick={retry}
-            disabled={isBusy}
+            disabled={isRetrying}
             className={`${damaged ? 'btn-secondary' : 'btn-primary'} disabled:opacity-50`}
           >
             再試一次

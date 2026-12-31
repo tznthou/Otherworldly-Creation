@@ -5,15 +5,12 @@ import { Button } from '../../components/UI/Button';
 import { Badge } from '../../components/UI/Badge';
 import { Progress } from '../../components/UI/Progress';
 import { Alert, AlertDescription } from '../../components/UI/Alert';
-import ConfirmDialog from '../../components/UI/ConfirmDialog';
-import RestoreCompleteDialog from '../../components/UI/RestoreCompleteDialog';
 // 🔥 Tauri v2 dialog API - 正確語法
-import { save, open } from '@tauri-apps/plugin-dialog';
+import { save } from '@tauri-apps/plugin-dialog';
 import { addNotification } from '../../store/slices/notificationSlice';
+import { openModal } from '../../store/slices/uiSlice';
 import { AppDispatch } from '../../store/store';
-import { restoreLibrary } from '../../store/chapterSaving';
 import api from '../../api';
-import type { RestoreResult } from '../../api/models';
 
 // 資料庫修復結果類型
 interface RepairResult {
@@ -78,7 +75,6 @@ const DatabaseMaintenance: React.FC = () => {
   const [isRepairing, setIsRepairing] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
   const [isReindexing, setIsReindexing] = useState(false);
   const [isIncrementalVacuuming, setIsIncrementalVacuuming] = useState(false);
   const [isRunningMaintenance, setIsRunningMaintenance] = useState(false);
@@ -100,8 +96,6 @@ const DatabaseMaintenance: React.FC = () => {
   const [showWalWarning, setShowWalWarning] = useState(false);
   const [repairResult, setRepairResult] = useState<RepairResult | null>(null);
   const [errorReport, setErrorReport] = useState<string>('');
-  const [restoreResult, setRestoreResult] = useState<RestoreResult | null>(null);
-  const [confirmImport, setConfirmImport] = useState<{show: boolean; filePath: string | null}>({show: false, filePath: null});
 
   useEffect(() => {
     // 頁面載入時自動執行健康檢查和載入 WAL 狀態
@@ -173,7 +167,7 @@ const DatabaseMaintenance: React.FC = () => {
   // 檢查是否有其他操作正在進行
   const hasActiveOperation = isRepairing || isOptimizing || isReindexing || 
                              isIncrementalVacuuming || isRunningMaintenance || 
-                             isExporting || isImporting;
+                             isExporting;
 
   const toggleWalMode = async () => {
     if (!walModeStatus) return;
@@ -465,37 +459,6 @@ const DatabaseMaintenance: React.FC = () => {
     }
   };
 
-  const importDatabase = async () => {
-    setIsImporting(true);
-    try {
-      // 🔥 使用 Tauri v2 dialog API 選擇還原檔案
-      const filePath = await open({
-        multiple: false,
-        filters: [{
-          name: 'Database',
-          extensions: ['db']
-        }]
-      });
-
-      if (filePath) {
-        // 顯示確認對話框
-        setConfirmImport({show: true, filePath: filePath as string});
-      } else {
-        // 用戶取消了文件選擇
-        log.debug('用戶取消了還原操作');
-        setIsImporting(false);
-      }
-    } catch (error) {
-      log.error('選擇還原檔案失敗:', error);
-      dispatch(addNotification({
-        type: 'error',
-        title: '選擇檔案失敗',
-        message: `選擇還原檔案失敗: ${error instanceof Error ? error.message : '未知錯誤'}`
-      }));
-      setIsImporting(false);
-    }
-  };
-
   const generateReport = async () => {
     if (!checkResult) return;
 
@@ -516,32 +479,6 @@ const DatabaseMaintenance: React.FC = () => {
         message: `生成報告失敗: ${error instanceof Error ? error.message : '未知錯誤'}`
       }));
     }
-  };
-
-  // 確認匯入操作
-  const handleConfirmImport = async () => {
-    if (!confirmImport.filePath) return;
-    
-    try {
-      // 執行資料庫還原操作
-      setRestoreResult(await dispatch(restoreLibrary(confirmImport.filePath)));
-    } catch (error) {
-      log.error('資料庫還原失敗:', error);
-      dispatch(addNotification({
-        type: 'error',
-        title: '還原失敗',
-        message: `資料庫還原失敗: ${error instanceof Error ? error.message : '未知錯誤'}`
-      }));
-    } finally {
-      setConfirmImport({show: false, filePath: null});
-      setIsImporting(false);
-    }
-  };
-
-  // 取消匯入操作
-  const handleCancelImport = () => {
-    setConfirmImport({show: false, filePath: null});
-    setIsImporting(false);
   };
 
   const getSeverityColor = (severity: string) => {
@@ -904,13 +841,12 @@ const DatabaseMaintenance: React.FC = () => {
         </Button>
         
         <Button
-          onClick={importDatabase}
-          disabled={isImporting}
+          onClick={() => dispatch(openModal('backupManager'))}
           className="bg-orange-600 hover:bg-orange-700 h-16"
         >
           <div className="text-center">
-            <Upload className={`w-6 h-6 mx-auto mb-1 ${isImporting ? 'animate-bounce' : ''}`} />
-            <div>{isImporting ? '匯入中...' : '匯入備份'}</div>
+            <Upload className="w-6 h-6 mx-auto mb-1" />
+            <div>匯入備份</div>
           </div>
         </Button>
         
@@ -939,20 +875,6 @@ const DatabaseMaintenance: React.FC = () => {
           </CardContent>
         </Card>
       )}
-
-      {/* 匯入確認對話框 */}
-      {restoreResult && <RestoreCompleteDialog result={restoreResult} />}
-
-      <ConfirmDialog
-        isOpen={confirmImport.show}
-        title="確認匯入備份"
-        message="目前所有作品會換成這份備份的內容。還原前會先自動另存一份目前的資料。"
-        confirmText="匯入"
-        cancelText="取消"
-        confirmButtonClass="bg-orange-600 hover:bg-orange-700"
-        onConfirm={handleConfirmImport}
-        onCancel={handleCancelImport}
-      />
 
       {/* 🔥 新增：WAL 模式啟用警告對話框 */}
       {showWalWarning && (

@@ -233,8 +233,8 @@ export interface RestoreResult {
   can_restore_again: boolean;
   /** 這台電腦的鑰匙圈裡沒有金鑰的服務 */
   keys_to_reenter: string[];
-  /** 備份裡的連線位址和還原前不同，金鑰沒有沿用的服務 */
-  address_changed: string[];
+  /** 同上，而且連到自訂的位址，要先請使用者確認位址 */
+  addresses_to_check: string[];
 }
 
 export interface UpdateAIProviderRequest {

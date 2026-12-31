@@ -2,7 +2,8 @@ import React from 'react';
 import { act, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { createMockTauriChapter, mockTauriCommand } from '../setup';
-import { useSaveBeforeClose } from '../../../renderer/src/hooks/useSaveBeforeClose';
+import RestoreGate from '../../../renderer/src/components/Startup/RestoreGate';
+import { restoreLibrary } from '../../../renderer/src/store/slices/librarySlice';
 import {
   fetchChaptersByProjectId, setCurrentChapter, updateCurrentChapterContent,
 } from '../../../renderer/src/store/slices/chaptersSlice';
@@ -21,17 +22,21 @@ jest.mock('@tauri-apps/plugin-dialog', () => ({
   confirm: (...args: unknown[]) => mockConfirm(...args),
 }));
 
-const App = () => { useSaveBeforeClose(); return null; };
+const start = async () => {
+  const { store } = renderWithProviders(<RestoreGate>主畫面</RestoreGate>);
+  await waitFor(() => expect(mockClose).toBeDefined());
+  return store;
+};
 
 async function typeSomething() {
   mockTauriCommand('get_chapters_by_project_id', () => [createMockTauriChapter({ id: 'c1' })]);
-  const { store } = renderWithProviders(<App />);
-  await waitFor(() => expect(mockClose).toBeDefined());
+  const store = await start();
   await act(async () => {
     await store.dispatch(fetchChaptersByProjectId('test-project-1'));
     store.dispatch(setCurrentChapter(store.getState().chapters.chapters[0]));
     store.dispatch(updateCurrentChapterContent([{ type: 'paragraph', children: [{ text: '最後一句' }] }]));
   });
+  return store;
 }
 
 async function close() {
@@ -60,5 +65,44 @@ describe('關閉程式', () => {
     const preventDefault = await close();
     expect(mockConfirm).toHaveBeenCalledTimes(1);
     expect(preventDefault).toHaveBeenCalledTimes(blocked);
+  });
+
+  /** 還原換到一半被關掉，資料會停在還沒換完的樣子 */
+  describe('正在還原備份時', () => {
+    let finish: (result: unknown) => void;
+    let fail: (reason: Error) => void;
+    beforeEach(() => {
+      mockTauriCommand('restore_database', () => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
+    });
+    const RESULT = { safety_copy: '/backups/before-restore-1.db', can_restore_again: true, keys_to_reenter: [], addresses_to_check: [] };
+
+    it('不能關，也不問稿子的事；換好之後就能關', async () => {
+      const store = await start();
+      await act(async () => { void store.dispatch(restoreLibrary('/backups/old.db')); });
+      expect(await close()).toHaveBeenCalledTimes(1);
+      expect(mockConfirm).not.toHaveBeenCalled();
+
+      await act(async () => finish(RESULT));
+      expect(await close()).not.toHaveBeenCalled();
+    });
+
+    it('先按了關閉、稿子還在存的時候開始還原，一樣要等', async () => {
+      let saved = () => {};
+      mockTauriCommand('update_chapter', () => new Promise<void>(resolve => { saved = resolve; }));
+      const store = await typeSomething();
+      const preventDefault = jest.fn();
+      const closing = mockClose!({ preventDefault });
+      await act(async () => {});
+      await act(async () => { void store.dispatch(restoreLibrary('/backups/old.db')); });
+      await act(async () => { saved(); await closing; });
+      expect(preventDefault).toHaveBeenCalledTimes(1);
+    });
+
+    it('還原失敗之後照常先存稿再關', async () => {
+      const store = await start();
+      await act(async () => { store.dispatch(restoreLibrary('/backups/old.db')).catch(() => {}); });
+      await act(async () => fail(new Error('這個檔案不是創世紀元的備份')));
+      expect(await close()).not.toHaveBeenCalled();
+    });
   });
 });

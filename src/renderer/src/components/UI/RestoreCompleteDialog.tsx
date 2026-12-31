@@ -28,10 +28,10 @@ const RestoreCompleteDialog: React.FC<RestoreCompleteDialogProps> = ({ result })
           這台電腦沒有這些服務的金鑰，請到 AI 設定重新輸入：{result.keys_to_reenter.join('、')}
         </p>
       )}
-      {result.address_changed.length > 0 && (
+      {result.addresses_to_check.length > 0 && (
         <p className="mb-6 text-sm text-gray-300">
-          備份裡這些服務的連線位址和還原前不同，金鑰沒有沿用。請先到 AI 設定確認位址，再重新輸入金鑰：
-          {result.address_changed.join('、')}
+          備份裡這些服務連到自訂的位址，這台電腦沒有給那個位址的金鑰。請先到 AI 設定確認位址是你自己設定的，再重新輸入金鑰：
+          {result.addresses_to_check.join('、')}
         </p>
       )}
       <div className="flex justify-end">

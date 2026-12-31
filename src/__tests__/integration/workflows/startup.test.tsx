@@ -5,6 +5,7 @@ import { mockTauriCommand } from '../setup';
 import { api } from '../../../renderer/src/api';
 import { SettingsService } from '../../../renderer/src/services/settingsService';
 import { DEFAULT_SETTINGS } from '../../../renderer/src/store/slices/settingsSlice';
+import RestoreGate from '../../../renderer/src/components/Startup/RestoreGate';
 import StartupGate from '../../../renderer/src/components/Startup/StartupGate';
 
 const BROKEN = {
@@ -43,7 +44,7 @@ describe('開啟程式', () => {
     mockTauriCommand('get_default_backup_dir', () => '/data/backups');
     mockTauriCommand('restore_database', args => {
       restored.push(args?.path);
-      return { safety_copy: '/data/backups/damaged-1.db', can_restore_again: false, keys_to_reenter: [], address_changed: [] };
+      return { safety_copy: '/data/backups/damaged-1.db', can_restore_again: false, keys_to_reenter: [], addresses_to_check: [] };
     });
   });
   afterEach(() => {
@@ -51,7 +52,7 @@ describe('開啟程式', () => {
     jest.restoreAllMocks();
   });
 
-  const start = () => renderWithProviders(<StartupGate><MainApp /></StartupGate>);
+  const start = () => renderWithProviders(<RestoreGate><StartupGate><MainApp /></StartupGate></RestoreGate>);
 
   it('資料庫打得開才進主程式，確認完之前什麼都不讀', async () => {
     let answer = (_: null) => {};
@@ -123,14 +124,14 @@ describe('開啟程式', () => {
     start();
     fireEvent.click(await screen.findByRole('button', { name: '從備份還原' }));
     fireEvent.click(await screen.findByRole('button', { name: '還原' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: '從備份還原' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: '再試一次' })).toBeDisabled();
+    expect(await screen.findByText('正在還原備份')).toBeInTheDocument();
     expect(screen.queryByText('用備份取代打不開的資料')).not.toBeInTheDocument();
 
     fail();
     expect(await screen.findByText(/這個檔案不是創世紀元的備份/)).toBeInTheDocument();
+    expect(screen.queryByText('正在還原備份')).not.toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: '從備份還原' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: '從備份還原' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: '再試一次' }));
     await waitFor(() => expect(screen.queryByText(/這個檔案不是創世紀元的備份/)).not.toBeInTheDocument());

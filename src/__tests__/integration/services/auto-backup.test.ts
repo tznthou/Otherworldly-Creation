@@ -206,6 +206,25 @@ describe('自動備份', () => {
     captureBackupCalls();
     await AutoBackupService.triggerManualBackup();
     expect(said()).toHaveLength(0);
+
+    failBecause('磁碟空間不足');
+    await jest.advanceTimersByTimeAsync(1 * HOUR_MS);
+    expect(said()).toHaveLength(1);
+  });
+
+  it('中間手動備份失敗過，自動備份換了原因照樣要說', async () => {
+    const said = () => store.getState().notification.notifications;
+    const failBecause = (reason: string) => mockTauriCommand('create_auto_backup', () => { throw new Error(reason); });
+    store.dispatch(clearNotifications());
+    failBecause('磁碟空間不足');
+    stubBackupSettings({ backupInterval: 1 });
+    await AutoBackupService.initialize();
+
+    failBecause('資料庫內容已經損壞');
+    await expect(AutoBackupService.triggerManualBackup()).rejects.toThrow('資料庫內容已經損壞');
+    await jest.advanceTimersByTimeAsync(1 * HOUR_MS);
+
+    expect(said().map(n => n.message)).toEqual([expect.stringContaining('資料庫內容已經損壞')]);
   });
 
   it('間隔設定會反映在排程上，而不是永遠用 24 小時', async () => {

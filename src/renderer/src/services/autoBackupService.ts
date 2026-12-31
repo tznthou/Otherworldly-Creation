@@ -19,6 +19,8 @@ export interface AutoBackupStatus {
 
 class AutoBackupServiceClass {
   private intervalId: NodeJS.Timeout | null = null;
+  /** 通知裡說過的失敗原因。同一個只說一次，不然每個間隔都會多一則；手動備份的失敗當場就看得到，不算 */
+  private toldReason: string | null = null;
   private status: AutoBackupStatus = {
     enabled: false,
     lastBackup: null,
@@ -126,6 +128,11 @@ class AutoBackupServiceClass {
     return { path, intervalHours: backupInterval };
   }
 
+  private forgetFailure(): void {
+    this.toldReason = null;
+    store.dispatch(removeNotification(FAILURE_NOTICE));
+  }
+
   /**
    * 執行自動備份
    */
@@ -144,7 +151,7 @@ class AutoBackupServiceClass {
         backupCount: this.status.backupCount + 1,
         error: null,
       });
-      store.dispatch(removeNotification(FAILURE_NOTICE));
+      this.forgetFailure();
 
       this.saveBackupHistory();
 
@@ -153,8 +160,7 @@ class AutoBackupServiceClass {
       log.error('自動備份失敗:', error);
       const reason = error instanceof Error ? error.message : '自動備份失敗';
 
-      // 同一個原因只說一次，不然每個間隔都會多一則
-      if (this.status.error !== reason) {
+      if (this.toldReason !== reason) {
         store.dispatch(removeNotification(FAILURE_NOTICE));
         store.dispatch(addNotification({
           id: FAILURE_NOTICE,
@@ -163,6 +169,7 @@ class AutoBackupServiceClass {
           message: `原因：${reason}。\n最近寫的還沒有備份，請到「設定 → 備份」處理。`,
           duration: 0,
         }));
+        this.toldReason = reason;
       }
 
       this.updateStatus({ error: reason });
@@ -181,7 +188,7 @@ class AutoBackupServiceClass {
         backupCount: this.status.backupCount + 1,
         error: null,
       });
-      store.dispatch(removeNotification(FAILURE_NOTICE));
+      this.forgetFailure();
 
       this.saveBackupHistory();
 
@@ -362,6 +369,7 @@ class AutoBackupServiceClass {
    */
   destroy(): void {
     this.stopAutoBackup();
+    this.toldReason = null;
     this.listeners = [];
     this.status = {
       enabled: false,

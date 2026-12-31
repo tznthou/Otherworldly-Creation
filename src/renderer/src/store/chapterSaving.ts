@@ -2,6 +2,7 @@ import { createAction, type Middleware } from '@reduxjs/toolkit';
 import { api } from '../api';
 import type { RestoreResult } from '../api/models';
 import { saveChapterContent, updateCurrentChapterContent, type UnsavedChapters } from './slices/chaptersSlice';
+import { restoreFailed, restoreFinished, restoreLibrary } from './slices/librarySlice';
 import { addNotification } from './slices/notificationSlice';
 
 const PAUSE = 500;
@@ -10,12 +11,6 @@ const RETRY = 5000;
 
 /** 立刻把還沒存的稿子寫進去；全部寫成功才回 true */
 export const flushChapters = createAction('chapters/flush');
-
-/**
- * 從備份還原。手上沒存進去的是還原前的稿子，之後再寫進去會蓋掉剛還原的內容，
- * 所以從這裡開始不再存稿，還原失敗才繼續。
- */
-export const restoreLibrary = createAction<string>('library/restore');
 
 type SavingDispatch = {
   (action: ReturnType<typeof flushChapters>): Promise<boolean>;
@@ -33,7 +28,7 @@ export const chapterSaving: Middleware<SavingDispatch, StateWithChapters> = stor
   let waitingSince: number | undefined;
   let writing: Promise<boolean> = Promise.resolve(true);
   let warned = false;
-  let replaced = false;
+  let restoring: Promise<RestoreResult> | undefined;
 
   const chapters = () => store.getState().chapters;
   const dispatch = store.dispatch as (action: unknown) => Promise<unknown>;
@@ -54,11 +49,10 @@ export const chapterSaving: Middleware<SavingDispatch, StateWithChapters> = stor
     return saveError === null;
   };
 
-  const save = () => {
+  const write = () => {
     clearTimeout(timer);
     timer = undefined;
     waitingSince = undefined;
-    if (replaced) return Promise.resolve(true);
     writing = writing.then(writeAll).then(saved => {
       if (!saved && timer === undefined) timer = setTimeout(save, RETRY);
       return saved;
@@ -66,19 +60,27 @@ export const chapterSaving: Middleware<SavingDispatch, StateWithChapters> = stor
     return writing;
   };
 
+  const save = (): Promise<boolean> => (restoring ? restoring.then(() => true, save) : write());
+
   const saveSoon = () => {
     waitingSince ??= Date.now();
     clearTimeout(timer);
     timer = setTimeout(save, Math.max(0, Math.min(PAUSE, waitingSince + LONGEST_WAIT - Date.now())));
   };
 
+  /**
+   * 手上沒存進去的是還原前的稿子，之後再寫進去會蓋掉剛還原的內容，
+   * 所以寫完最後一次就不再存稿，還原失敗才繼續。
+   */
   const restore = async (path: string) => {
-    await save();
-    replaced = true;
+    await write();
     try {
-      return await api.database.restore(path);
+      const result = await api.database.restore(path);
+      dispatch(restoreFinished(result));
+      return result;
     } catch (error) {
-      replaced = false;
+      restoring = undefined;
+      dispatch(restoreFailed());
       void save();
       throw error;
     }
@@ -87,7 +89,7 @@ export const chapterSaving: Middleware<SavingDispatch, StateWithChapters> = stor
   return next => action => {
     const result = next(action);
     if (updateCurrentChapterContent.match(action)) saveSoon();
-    if (restoreLibrary.match(action)) return restore(action.payload);
+    if (restoreLibrary.match(action)) return (restoring ??= restore(action.payload));
     return flushChapters.match(action) ? save() : result;
   };
 };
