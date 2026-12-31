@@ -9,6 +9,7 @@ type StatusFilter = 'all' | IllustrationHistoryItem['status'];
 
 interface GalleryHeaderProps {
   currentProject: Project | null;
+  unreadable: boolean;
   filteredIllustrations: IllustrationHistoryItem[];
   selectedImages: Set<string>;
   
@@ -40,6 +41,7 @@ interface GalleryHeaderProps {
 
 const GalleryHeader: React.FC<GalleryHeaderProps> = ({
   currentProject,
+  unreadable,
   filteredIllustrations,
   selectedImages,
   searchTerm,
@@ -157,7 +159,7 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = ({
       {/* 統計信息 */}
       <div className="flex items-center justify-between mt-3 pt-3 border-t border-warm-gold/10/50">
         <div className="flex items-center space-x-4 text-sm text-text-secondary/80">
-          <span>總共 {filteredIllustrations.length} 張插畫</span>
+          <span>{unreadable ? '讀不到張數' : `總共 ${filteredIllustrations.length} 張插畫`}</span>
           <span>•</span>
           <span>已選擇 {selectedImages.size} 張</span>
           {currentProject && (

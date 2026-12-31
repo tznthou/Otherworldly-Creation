@@ -14,6 +14,7 @@ const CharacterSelector: React.FC<CharacterSelectorProps> = ({ projectId, charac
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const selected = useAppSelector(state => state.visualCreation.selectedCharacters);
+  const unreadable = useAppSelector(state => state.characters.error);
   const allSelected = characters.length > 0 && characters.every(({ id }) => selected.includes(id));
 
   const goToCharacters = () => {
@@ -36,7 +37,9 @@ const CharacterSelector: React.FC<CharacterSelectorProps> = ({ projectId, charac
         )}
       </div>
 
-      {characters.length === 0 ? (
+      {characters.length === 0 && unreadable ? (
+        <p className="text-sm text-red-400">讀不到角色：{unreadable}。沒有角色也能畫場景。</p>
+      ) : characters.length === 0 ? (
         <div className="space-y-3 text-sm text-text-secondary">
           <p>這本書還沒有角色。沒有角色也能畫場景。</p>
           <button type="button" onClick={goToCharacters} className="rounded bg-bg-dark/80 px-3 py-2 text-white hover:bg-bg-light">

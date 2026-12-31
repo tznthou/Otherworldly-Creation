@@ -1,7 +1,8 @@
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '../utils/renderWithProviders';
 import { mockTauriCommand } from '../setup';
 import GalleryTab from '../../../renderer/src/components/AI/VisualCreation/GalleryTab/GalleryTab';
+import { draftsHandled } from '../../../renderer/src/store/slices/visualCreationSlice';
 
 const project = {
   id: 'p1',
@@ -30,9 +31,10 @@ const shownNames = () => screen.getAllByRole('heading', { level: 3 }).map(h => h
 
 async function openAsList() {
   mockTauriCommand('get_illustration_history', () => [image('城堡', 'flux', 1), image('海邊', 'turbo', 3), image('森林', 'anime', 2)]);
-  renderWithProviders(<GalleryTab />, { preloadedState });
+  const view = renderWithProviders(<GalleryTab />, { preloadedState });
   fireEvent.click(screen.getByText('📋 列表'));
   await screen.findByText('城堡');
+  return view;
 }
 
 describe('瀏覽圖庫', () => {
@@ -63,9 +65,22 @@ describe('瀏覽圖庫', () => {
     });
     renderWithProviders(<GalleryTab />, { preloadedState });
     expect((await screen.findByRole('alert')).textContent).toContain('資料庫正被其他程式使用');
+    expect(screen.queryByText(/總共 0 張/)).toBeNull();
+    expect(screen.queryByText('沒有找到符合條件的圖片')).toBeNull();
 
     mockTauriCommand('get_illustration_history', () => []);
     fireEvent.click(screen.getByText('再試一次'));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByText('總共 0 張插畫')).toBeTruthy();
+    expect(screen.getByText('沒有找到符合條件的圖片')).toBeTruthy();
+  });
+
+  it('列出來之後再讀失敗，原本的圖還在', async () => {
+    const { store } = await openAsList();
+    mockTauriCommand('get_illustration_history', () => { throw '資料庫正被其他程式使用'; });
+    await act(async () => { store.dispatch(draftsHandled(['剛採用的'])); });
+    expect((await screen.findByRole('alert')).textContent).toContain('資料庫正被其他程式使用');
+    expect(shownNames()).toEqual(['海邊', '森林', '城堡']);
+    expect(screen.getByText('總共 3 張插畫')).toBeTruthy();
   });
 });
