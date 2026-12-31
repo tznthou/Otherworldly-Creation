@@ -1036,13 +1036,30 @@ mod backup_tests {
         assert!(t.kept().is_empty(), "沒有要換，就不必另存一份");
         let newcomer = Connection::open(t.path("live.db")).unwrap();
         newcomer.busy_timeout(Duration::ZERO).unwrap();
-        for conn in [&other, &newcomer] {
+        // 自己先寫一次：沒有放開的話，從這裡開始其他連線都寫不進去
+        for conn in [&t.live, &other, &newcomer] {
             conn.execute("UPDATE chapters SET content = '被拒絕之後照常能寫'", []).unwrap();
         }
 
         drop((other, newcomer));
         t.run(&backup).unwrap();
         assert_eq!(contents(&t.live), ["備份裡的第一章"]);
+    }
+
+    /// 拿不到獨佔鎖，不一定是別的程式開著。說錯原因的話，使用者會一直找不存在的程式
+    #[test]
+    fn a_library_that_breaks_while_open_is_not_called_in_use() {
+        let mut t = Restore::new(&["原稿"]);
+        let backup = good_backup(t.dir.path());
+        t.live = Connection::open_in_memory().unwrap();
+        let mut bytes = fs::read(t.path("live.db")).unwrap();
+        bytes[..100].fill(b'A');
+        fs::write(t.path("live.db"), bytes).unwrap();
+        t.live = Connection::open(t.path("live.db")).unwrap();
+
+        let failed = t.run(&backup).unwrap_err();
+
+        assert!(failed.contains("損壞") && !failed.contains("別的程式"), "{}", failed);
     }
 
     /// 還原成功或中途放棄之後，其他功能自己開的連線都要能照常讀寫
